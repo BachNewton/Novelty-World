@@ -197,7 +197,7 @@ const roomHazed = (colour: Node<"vec3">) => colour;
 for (const id of INTERIOR_IDS as readonly InteriorId[]) {
   const interior = await loadInterior(id);
   const scene = new Scene();
-  // What the windows look on to is the island the walk-in captures; here it is the sky's colour.
+  // What the windows look on to is the island the walk-in shows; here it is the sky's colour.
   scene.background = new Color(token("sky"));
   scenes.set(id, scene);
   const material = dealerMaterial({ kind: "room", light: interior.light });

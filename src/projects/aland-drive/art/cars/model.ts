@@ -1,4 +1,4 @@
-import { BufferGeometry, Group, Mesh, type Node, type Object3D, type Scene } from "three/webgpu";
+import { BufferGeometry, Group, Mesh, type Node, type Object3D } from "three/webgpu";
 import type { CarState } from "../../sim/car-state";
 import { axleY, buildCarParts, groundY, lampCentres, type CarDetail, type CarSpec, type LampCentres } from "./build";
 import { carMaterial, geometryOf, glassMaterial, type CarLights } from "./material";
@@ -158,7 +158,7 @@ export function createCarModel(art: CarArt, sun: Sun, options: CarViewOptions = 
 export type CarModel = ReturnType<typeof createCarModel>;
 
 /** A car in the scene, with `setLights` for what a `CarState` doesn't carry. */
-export function createCarView(scene: Scene, sun: Sun, spec: CarSpec, detail: CarDetail = "hero", options: CarViewOptions = {}) {
+export function createCarView(scene: Object3D, sun: Sun, spec: CarSpec, detail: CarDetail = "hero", options: CarViewOptions = {}) {
   const art = buildCarArt(spec, detail);
   const view = carOnRoad(scene, sun, art, options);
   return {
@@ -172,7 +172,7 @@ export function createCarView(scene: Scene, sun: Sun, spec: CarSpec, detail: Car
 }
 
 /** A car in the scene from art other cars share, which outlives it. */
-export function carOnRoad(scene: Scene, sun: Sun, art: CarArt, options: CarViewOptions = {}) {
+export function carOnRoad(scene: Object3D, sun: Sun, art: CarArt, options: CarViewOptions = {}) {
   const model = createCarModel(art, sun, options);
   scene.add(model.root);
   return {

@@ -192,7 +192,6 @@ export function yachtInterior(): DealerInterior {
   bulkheads(s);
   lounge(s);
   lampFaces(s, LAMPS);
-  const middle = (CAR_DECK_PANES[0][0] + CAR_DECK_PANES[CAR_DECK_PANES.length - 1][1]) / 2;
   return {
     ...LISTINGS.yacht,
     origin: [0, CAR_DECK.floorY, 0],
@@ -202,7 +201,6 @@ export function yachtInterior(): DealerInterior {
     floor: [[AFT + 0.1, -WALL + 0.1], [FORE - 0.1, -WALL + 0.1], [FORE - 0.1, WALL - 0.1], [AFT + 0.1, WALL - 0.1]],
     solids: SOLIDS,
     windows: WINDOWS,
-    viewFrom: [middle, 1.62, 0],
     light: { ambient: 0.22, ambientPaint: "dealer-light-warm", lamps: LAMPS, mirrors: ["dealer-timber", "dealer-ceiling"] },
     door: { at: [DOOR.x, DOOR.z], yaw: -Math.PI / 4, reachM: 1.5 },
   };

@@ -189,7 +189,6 @@ export function deliveryHallInterior(): DealerInterior {
       { corners: [[X0, 0.1, GLASS_Z], [X1, 0.1, GLASS_Z], [X1, GLASS_TOP, GLASS_Z], [X0, GLASS_TOP, GLASS_Z]] },
       { corners: [[pane, 0, d0], [pane, 0, d1], [pane, tall, d1], [pane, tall, d0]] },
     ],
-    viewFrom: [0, 1.65, -0.6],
     light: { ambient: 0.75, ambientPaint: "dealer-light-cool", lamps: lamps(), mirrors: ["dealer-tile", "dealer-light-cool"] },
     door: { at: [0, -1.4], yaw: 0, reachM: 1.6 },
   };

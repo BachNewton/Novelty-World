@@ -68,7 +68,7 @@ import { DETAIL_SEEN_M, distanceToTile, FAR_LOAD_M, TileFetcher, TileStream, typ
 import { tileBase } from "./tile-address";
 import { TileLayers } from "./tile-layers";
 import { createDriveAudio } from "../audio/graph";
-import { bellStrikesBetween, stateFromCar, type Listener, type Mix, type Place as PlaceHeard, type SeasonHeard } from "../audio/model";
+import { bellStrikesBetween, stateFromCar, type DriveAudioState, type Listener, type Mix, type Place as PlaceHeard, type SeasonHeard, type WeatherHeard } from "../audio/model";
 import { yearDay } from "../climate/calendar";
 import { useDriveSoundSettings } from "../audio/settings";
 import { audioContext } from "@/shared/lib/sound";
@@ -356,7 +356,7 @@ export interface GameProbe {
   /** Starts a challenge solo, wherever the car is, resolving once the car is on its start line. */
   startChallenge: (id: string) => Promise<void>;
   /** Walking round a dealership: going in at one by its site, standing, sitting, leaving, and where things stand. */
-  dealership: Pick<WalkIn, "enterAt" | "standAt" | "sitAt" | "leave" | "state" | "peek" | "doors" | "leaveOut">;
+  dealership: Pick<WalkIn, "enterAt" | "standAt" | "sitAt" | "leave" | "state" | "doors">;
   /** The challenge being played, as its run stands, or null. */
   challenge: () => ChallengeProbe | null;
   /** The scripted driver along the challenge's route, from where the car is on it. */
@@ -642,6 +642,23 @@ const HAZE_M = 16000;
 const CHURCH_MODELS = new Set(["church", "eckero", "finstrom", "foglo", "geta", "hammarland", "jomala", "lemland", "saltvik", "sund", "vardo"]);
 /** A church bell as loud as this 8 m off: heard over a village, faintly a kilometre away. */
 const BELL_LOUDNESS = 5;
+/** How much of the world's sound comes through a room's walls to the player walking in it. */
+const HEARD_INDOORS = 0.35;
+/** A car in a room, standing still, heard as such: only its engine is ever revved there. */
+const STANDING_STILL = {
+  speedMS: 0,
+  brake: 0,
+  handbrake: true,
+  slip: 0,
+  wheels: ["asphalt", "asphalt", "asphalt", "asphalt"],
+  condition: "dry",
+  tyres: "summer",
+  suspension: [0, 0, 0, 0],
+} as const satisfies Partial<DriveAudioState>;
+/** The places round a room, heard through its walls. */
+const indoors = (place: PlaceHeard): PlaceHeard => ({ ...place, forest: place.forest * HEARD_INDOORS, shore: place.shore * HEARD_INDOORS, town: place.town * HEARD_INDOORS, lake: (place.lake ?? 0) * HEARD_INDOORS });
+/** The weather heard indoors: the rain on the roof as ever, the wind through the walls. */
+const indoorsWeather = (weather: WeatherHeard | null): WeatherHeard | undefined => weather === null ? undefined : { ...weather, windMS: weather.windMS * HEARD_INDOORS };
 /** Haze thins with the camera's height above this, so the island stays clear from above. */
 const HAZE_CLEARS_FROM_M = 120;
 /** Past this height the mask's mips blur a road into a band, so the paint fades out, and the overlay's roads fade in. */
@@ -1380,15 +1397,14 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     scene,
     camera,
     worldOrigin: manifest.worldOrigin,
-    standsAt: (site) => dealers.standsAt(site),
-    leaveOut: (site) => dealers.leaveOut(site),
+    frameOf: (site) => dealers.frameOf(site),
+    daylight: { sun, light: landAtHour(night, vec3(1, 1, 1)) },
     car: () => drive.stateAt(1),
     carId: () => drive.carId,
     takeCar: (id) => {
       keepCar(id);
       setCar(id);
     },
-    audio: () => audio,
     walk: () => controls.walk(),
     units: () => useUnits.getState().units,
     hour: () => day.time().hour,
@@ -1397,6 +1413,8 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     resumed: () => {
       chaseCamera.snap();
       cockpitCamera.snap();
+      fitCarVolume(carView.art);
+      audio.reset();
     },
     onReading: (reading) => events.onDealership?.(reading),
     cover: (covered) => (events.onDealershipCover ? events.onDealershipCover(covered) : covered()),
@@ -2280,7 +2298,6 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     viewHeight.value = renderer.domElement.height;
     camera.aspect = clientWidth / Math.max(1, clientHeight);
     camera.updateProjectionMatrix();
-    walkIn.resize(camera.aspect);
   };
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -2751,11 +2768,11 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   // Every church strikes the hour by day, heard from where it stands.
   const churches = manifest.tiles.flatMap((tile) => (tile.landmarks ?? []).filter(({ model }) => CHURCH_MODELS.has(model)));
   let bellHour: number | null = null;
-  const ringBells = () => {
+  const ringBells = (share: number) => {
     const { hour } = day.time();
     const strikes = bellHour === null ? 0 : bellStrikesBetween(bellHour, hour, GAME_DAY_S);
     bellHour = hour;
-    for (let strike = 0; strike < strikes; strike++) for (const church of churches) audio.placeOnce("bell", church.x, church.z, BELL_LOUDNESS);
+    for (let strike = 0; strike < strikes; strike++) for (const church of churches) audio.placeOnce("bell", church.x, church.z, BELL_LOUDNESS * share);
   };
 
   /** The season and hour the place beds follow, as the render draws them. */
@@ -2779,9 +2796,11 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     lastFrame = now;
     let share = 1;
     let stepped = 0;
-    const menuHolds = devMenuOpen || gameMenu?.pauses === true || walkIn.holds();
+    // A menu pauses the world; a dealership holds only the drive, and the world goes on outside its windows.
+    const menuHolds = devMenuOpen || gameMenu?.pauses === true;
+    const inside = walkIn.inside();
     if (mapFrom && !heldFlight) worldMap?.step(controls.mapSteer(), seconds);
-    if (!held && !mapFrom && !jumping && !menuHolds) {
+    if (!held && !mapFrom && !jumping && !menuHolds && !walkIn.holds()) {
       owedSeconds += seconds;
       stepped = Math.min(Math.floor(owedSeconds / STEP_S), MOST_STEPS_A_FRAME);
       owedSeconds = Math.min(owedSeconds - stepped * STEP_S, STEP_S);
@@ -2789,8 +2808,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       drive.remotes.setClock(now - (owedSeconds + stepped * STEP_S) * 1000);
       for (let step = 0; step < stepped; step++) simStep(nextInput());
       share = owedSeconds / STEP_S;
-    } else if (sharedTraffic && !held) {
-      // Paused, this page still runs its share of the shared traffic, which everyone else sees go on.
+    } else if ((sharedTraffic || (walkIn.holds() && !menuHolds)) && !held) {
+      // Paused, this page still runs its share of the shared traffic, which everyone else sees go on; and with the drive
+      // held for a dealership, the traffic goes by its windows.
       owedTrafficSeconds = Math.min(owedTrafficSeconds + seconds, MOST_STEPS_A_FRAME * STEP_S);
       for (; owedTrafficSeconds >= STEP_S * TRAFFIC_EVERY; owedTrafficSeconds -= STEP_S * TRAFFIC_EVERY) stepTraffic();
     }
@@ -2798,21 +2818,16 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     const car = drive.stateAt(share);
     carView.draw(car);
     carView.setLights(lightsOf(car.lamps));
-    placeCarVolume(car);
+    if (!inside) placeCarVolume(car);
     tyres.draw(share);
     onlineWorld?.send(stepped, drive.stateAt(1), drive.placements !== sentPlacements, steppedAt, raceProgress() ?? undefined);
     computerCars.step(stepped);
     sentPlacements = drive.placements;
-    // Inside a dealership only its room is drawn (`dealership/walk-in.ts`).
-    if (walkIn.inside()) {
-      walkIn.frame(seconds);
-      frames++;
-      return;
-    }
     const players = drawRemotes(share);
     worldMap?.setPlayers(players);
-    if (walkIn.aim(camera)) {
-      // A dealership's capture of the island holds the camera.
+    if (inside) {
+      // In a dealership the world is drawn from the walk-in's eye, its room standing in it (`dealership/walk-in.ts`).
+      walkIn.frame(seconds);
     } else if (mapFrom && worldMap) {
       const carNow = mapFrom.car;
       const pose = mapCameraAt(worldMap.flight, mapFrom, mapTarget(worldMap), groundAt);
@@ -2839,9 +2854,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       paintedShare.value = 1;
     }
     // The driver's seat is drawn, and heard from, only while no map flight has lifted the camera out of it.
-    const inCockpit = cameraMode === "cockpit" && !mapFrom;
+    const inCockpit = cameraMode === "cockpit" && !mapFrom && !inside;
     showCockpit(inCockpit);
-    setNear(inCockpit ? cockpitCamera.nearM : CAMERA_NEAR);
+    setNear(inside ? walkIn.nearM() : inCockpit ? cockpitCamera.nearM : CAMERA_NEAR);
     const lifted = mapFrom !== null;
     const [spotX, spotY, spotZ] = mapLook ? [mapLook.x, groundAt(mapLook.x, mapLook.z), mapLook.z] : mapFrom ? mapFrom.position : camera.position.toArray();
     detailSpotAt.set(spotX, spotY, spotZ);
@@ -2860,13 +2875,13 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     }
     const engine = drive.engine();
     keepInviteInRing();
-    const offer = lifted || jumping ? null : readOffer();
+    const offer = lifted || jumping || walkIn.holds() ? null : readOffer();
     const shown = day.time();
     const clock = { month: shown.calendar.month, hour: shown.hour, sunUp: shown.sun.elevationDeg > 0, temperatureC: day.weather()?.temperatureC ?? null };
     if (inCockpit) cockpit.read(car, { engine, hour: shown.hour, outsideC: clock.temperatureC ?? 12 });
     walkIn.tellOutside();
     events.onHud({ speedKmh: speed * 3.6, gear: engine.reversing ? "R" : String(engine.gear + 1), revs: Math.min(engine.rpm / TUNINGS[drive.carId].gearbox.redlineRpm, 1), toGoM, challenge: readChallenge(), offer, coop: readCoop(), clock });
-    // A dealership's own ring is left out of the island it captures.
+    // The dealerships' rings are put away while the player is in one.
     if (challengeBoard.revision !== marksRevision || walkIn.holds() === dealerMarksShown) {
       marksRevision = challengeBoard.revision;
       dealerMarksShown = !walkIn.holds();
@@ -2882,9 +2897,17 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       trafficLife.reset();
     }
     const [carX, , carZ] = car.position;
-    audio.placeLoops(mapFrom !== null || jumping || menuHolds ? [] : trafficLife.sound(heardFrom(), conditionUnderCar(), seconds));
-    audio.update(stateFromCar(car, lastInput, { vehicle: drive.carId, engine, wheels: drive.player.surfaces(), condition: conditionUnderCar(), tyres: drive.tyres, place: placeAround(world, carX, carZ), weather: day.weather() ?? undefined, season: seasonHeard(), listener: heardFrom(), perspective: cameraMode === "cockpit" ? "inside" : "outside", paused: mapFrom !== null || jumping || menuHolds }, drive.player.treads().map((tread) => tread.spinMS)), seconds);
-    ringBells();
+    const traffic = mapFrom !== null || jumping || menuHolds ? [] : trafficLife.sound(heardFrom(), conditionUnderCar(), seconds);
+    if (inside) {
+      // Indoors the world is heard from where the player stands, through the walls.
+      const { x: earX, z: earZ } = camera.position;
+      audio.placeLoops(traffic.map((loop) => ({ ...loop, loudness: loop.loudness * HEARD_INDOORS })));
+      audio.update({ ...walkIn.heard(), ...STANDING_STILL, place: indoors(placeAround(world, earX, earZ)), weather: indoorsWeather(day.weather()), season: seasonHeard(), listener: heardFrom() }, seconds);
+    } else {
+      audio.placeLoops(traffic);
+      audio.update(stateFromCar(car, lastInput, { vehicle: drive.carId, engine, wheels: drive.player.surfaces(), condition: conditionUnderCar(), tyres: drive.tyres, place: placeAround(world, carX, carZ), weather: day.weather() ?? undefined, season: seasonHeard(), listener: heardFrom(), perspective: cameraMode === "cockpit" ? "inside" : "outside", paused: mapFrom !== null || jumping || menuHolds || walkIn.holds() }, drive.player.treads().map((tread) => tread.spinMS)), seconds);
+    }
+    ringBells(inside ? HEARD_INDOORS : 1);
     const focus = loadingAround ?? mapLook ?? (cameraMode === "free" ? { x: camera.position.x, z: camera.position.z } : { x: car.position[0], z: car.position[2] });
     stream.update(focus.x, focus.z, mapLook?.detail);
     layers.uploadStep();
@@ -2958,7 +2981,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       orderScene(scene);
       sceneOrdered = true;
     }
-    if (!walkIn.renderCapture(scene, camera)) renderer.render(scene, camera);
+    renderer.render(scene, camera);
     frames++;
     if (!resolving) {
       resolving = true;

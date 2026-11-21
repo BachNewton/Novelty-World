@@ -9,19 +9,23 @@ import { towardsSun, type Sun } from "../sun";
 import type { Lamp, RoomLight } from "../../dealership/interior";
 import type { SeasonLook } from "../season";
 import { snowfall, snowOnTop } from "../surfaces/snow";
+import { outsideCar } from "../car-volume";
 
 /*
  * One material for a dealership, outside or in. A building's colours sit on its vertices, so a dealership is one mesh
  * and one draw call. Outside it is the world's light, the same sum as the cars', the season's snow on what faces up,
- * and once the lamps are lit its signs and the rooms seen through its glass shine through the night. Inside there is no sun: a handful of
- * point lights, fixed when the room is built and summed in the fragment shader, and what a glossy floor or a window
- * mirrors is worked out from the reflected ray, with no environment map and no second pass.
+ * and once the lamps are lit its signs and the rooms seen through its glass shine through the night; what of it stands
+ * in a room the player walks (`art/car-volume.ts`) is left out, since the room's own walls stand there. Inside, the light
+ * is the room's own: its lamps, and the day through its windows (`dealership/room-light.ts`), summed in the fragment
+ * shader, and what a glossy floor mirrors is worked out from the reflected ray, with no environment map and no second pass.
  */
 
-const SUN_AMBIENT = 0.66;
-const SUN_SHARE = 0.5;
+/** The light a face gets outdoors, as a share of the hour's: from the sky whatever it faces, and from the sun it faces. */
+export const SUN_AMBIENT = 0.66;
+export const SUN_SHARE = 0.5;
 /** Where a spot's edge starts to soften, as a share of its half-angle. */
 const SPOT_SOFT_EDGE = 0.7;
+/** A gallery's room has no day outside: a little of a sky lights what faces up. */
 const ROOM_SKY_SHARE = 0.1;
 const HIGHLIGHT_POWER = 180;
 const HIGHLIGHT_SHARE = 1.4;
@@ -38,7 +42,7 @@ const PIXEL_M_PER_M = (2 * Math.tan((60 * Math.PI) / 360)) / 1007;
 export interface LampLight {
   ambient: Node<"vec3">;
   mirrors: readonly [Node<"vec3">, Node<"vec3">];
-  /** The lamps' light reaching a point: on a face turned to `normal` (or all of it, for null), and the highlight along `mirrored`. */
+  /** The light reaching a point, the lamps' and the day's: on a face turned to `normal` (or all of it, for null), and the lamps' highlight along `mirrored`. */
   at(position: Node<"vec3">, normal: Node<"vec3"> | null, mirrored: Node<"vec3"> | null): { sum: Node<"vec3">; highlight: Node<"vec3"> };
 }
 
@@ -173,7 +177,7 @@ export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) 
     if (lighting.kind === "lamps") {
       const { ambient, mirrors, at } = lighting.light;
       const { sum, highlight } = at(positionWorld, normal, mirrored);
-      const lit = painted.mul(ambient.add(normal.y.max(0).mul(ROOM_SKY_SHARE)).add(sum));
+      const lit = painted.mul(ambient.add(sum));
       const room = mix(mirrors[0], mirrors[1], smoothstep(float(0.05), float(0.5), mirrored.y));
       return mix(mix(lit, room, shine).add(highlight.mul(gloss).mul(HIGHLIGHT_SHARE)), painted, glow);
     }
@@ -195,6 +199,7 @@ export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) 
     const room = mix(linear(mirrors[0]), linear(mirrors[1]), smoothstep(float(0.05), float(0.5), mirrored.y));
     return mix(mix(lit, room, shine).add(highlight.mul(gloss).mul(HIGHLIGHT_SHARE)), painted, glow);
   })();
+  if (lighting.kind === "sun") material.maskNode = outsideCar();
   material.side = DoubleSide;
   return material;
 }

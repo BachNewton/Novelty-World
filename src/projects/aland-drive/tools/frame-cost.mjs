@@ -7,16 +7,19 @@
 // Prereq: a dev server. Usage:
 //   node src/projects/aland-drive/tools/frame-cost.mjs [--size=3440x1440] [--keys=1,2,...,0] [--folder=<tiles>]
 //     [--draws] [--list] [--top=14] [--image=<folder>] [--save=<file.json>] [--against=<file.json>] [--fragments=written|rasterized|none]
-//     [--hour=11] [--view=chase|cockpit] [name:east,north,height,yaw,pitch ...]
+//     [--hour=11] [--view=chase|cockpit] [--dealerships=town-dealer,...] [name:east,north,height,yaw,pitch ...]
 // --draws attributes the frame's fragments to each draw and so to each pipeline, redrawing the held frame once per draw
 // (a minute or two a view at 3440×1440), and --list prints every draw of the scene pass. --image saves each view's overdraw as a picture beside a screenshot of it.
 // --save keeps the run as JSON and --against prints each view's change from a saved run. Positions are ETRS-TM35FIN
 // metres, as `tools/look.mjs` takes them. --view measures each showcase spot from the chase camera or the driver's seat
-// rather than the view the game was in. ALAND_DRIVE_URL overrides the page's address.
+// rather than the view the game was in. --dealerships measures each dealership named, inside and out: the chase view
+// with the car standing in its door's ring, then the walk-in from the middle of its floor towards its windows and from
+// close to a window looking out, the world drawn through them. ALAND_DRIVE_URL overrides the page's address.
 
 /* eslint-disable security/detect-non-literal-fs-filename -- a localhost tool reading and writing the files it was told to */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { looksInside } from "./dealership-looks.mjs";
 import { openGame, settleFrames } from "./game-page.mjs";
 import { byPipeline, change, count, installGpuMeter, totalsOf } from "./gpu-meter.mjs";
 import { serveTiles } from "./serve-tiles.mjs";
@@ -35,6 +38,7 @@ const LIST = flag("list");
 const TOP = Number(option("top", "14"));
 const HOUR = Number(option("hour", "11"));
 const VIEW = option("view", "");
+const DEALERSHIPS = option("dealerships", "").split(",").filter(Boolean);
 /** The boats' clock, held at one moment so every run sees the same boats where they are then. */
 const SEA_HELD_AT = Date.parse("2026-06-21T10:00:00Z") / 1000;
 const SETTLE_FRAMES = 30;
@@ -64,7 +68,47 @@ const drawn = await page.evaluate(() => {
 });
 console.log(`${gpu?.vendor ?? "?"} ${gpu?.architecture ?? ""} ${gpu?.description ?? ""}`.trim(), `drawing ${drawn}, fragments counted as ${STENCIL}`);
 
-const views = [...KEYS.map((key) => ({ name: `view-${key}`, go: () => page.evaluate((id) => window.__alandDrive.jumpTo(id), key) })), ...LOOKS.map(({ name, at }) => ({ name, go: () => page.evaluate((place) => window.__alandDrive.look(place), at) }))];
+/** The car standing in a dealership's door's ring, seen from the chase view as a player arriving sees it. */
+const atDoor = (site) =>
+  page.evaluate(async (site) => {
+    const probe = window.__alandDrive;
+    probe.dealership.leave();
+    const { x, z } = probe.dealership.doors().find((door) => door.site === site);
+    probe.loadAround({ x, z });
+    await new Promise(requestAnimationFrame);
+    while (probe.stream().loading > 0) await new Promise(requestAnimationFrame);
+    probe.startLine([x + 4, 0, z + 4, x + 8, 0, z + 8], 0);
+    probe.loadAround(null);
+    probe.setCamera("chase");
+  }, site);
+/** In a dealership, standing at one of its looks. */
+const inside = (site, look) =>
+  page.evaluate(
+    async ({ site, look }) => {
+      const probe = window.__alandDrive;
+      if (probe.dealership.state().site !== site) {
+        probe.dealership.enterAt(site);
+        while (probe.dealership.state().phase !== "inside") await new Promise(requestAnimationFrame);
+      }
+      probe.dealership.standAt(...look);
+    },
+    { site, look },
+  );
+const lookOf = async (name) => looksInside(await page.evaluate(() => window.__alandDrive.dealership.state().room))[name];
+const views = [
+  ...KEYS.map((key) => ({ name: `view-${key}`, go: () => page.evaluate((id) => window.__alandDrive.jumpTo(id), key) })),
+  ...LOOKS.map(({ name, at }) => ({ name, go: () => page.evaluate((place) => window.__alandDrive.look(place), at) })),
+  ...DEALERSHIPS.flatMap((site) => [
+    { name: `${site}-chase`, go: () => atDoor(site) },
+    ...["middle", "window"].map((look) => ({
+      name: `${site}-${look}`,
+      go: async () => {
+        await inside(site, [0, 0, 0, 0]);
+        await inside(site, await lookOf(look));
+      },
+    })),
+  ]),
+];
 const run = { size: `${WIDTH}x${HEIGHT}`, gpu, stencil: STENCIL, hour: HOUR, views: {} };
 const before = AGAINST ? JSON.parse(readFileSync(AGAINST, "utf8")) : null;
 
@@ -77,7 +121,7 @@ for (const { name, go } of views) {
       probe.setDay({ hour, held: true });
     }, { seaHeldAt: SEA_HELD_AT, hour: HOUR });
     await go();
-    if (VIEW) await page.evaluate((view) => window.__alandDrive.setCamera(view), VIEW);
+    if (VIEW && !DEALERSHIPS.some((site) => name.startsWith(`${site}-`))) await page.evaluate((view) => window.__alandDrive.setCamera(view), VIEW);
     await settleFrames(page, SETTLE_FRAMES);
     const measured = await page.evaluate(async ({ samples, draws, image }) => {
       const probe = window.__alandDrive;

@@ -10,7 +10,7 @@ import { speedNumber, speedUnit, useUnits } from "../units";
 import type { DealershipReading } from "./walk-in";
 
 /*
- * What the page shows for a dealership: the offer at its door, the cover while the island is captured, and inside, its
+ * What the page shows for a dealership: the offer at its door, the cover while its room is built, and inside, its
  * name, the way out at the door, and at a car its figures and what can be done with it, each a glyph and an icon.
  */
 

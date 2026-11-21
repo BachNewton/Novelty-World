@@ -47,10 +47,13 @@ export type Solid =
   | { kind: "box"; centre: PlanPoint; half: PlanPoint; yaw?: number }
   | { kind: "round"; centre: PlanPoint; radiusM: number };
 
-/** A flat four-cornered pane, corners in order round it, through which the island is seen. */
+/** A flat four-cornered pane, corners in order round it, through which the island is seen and the day comes in. */
 export interface Window {
   corners: readonly [V3, V3, V3, V3];
 }
+
+/** The most windows a room may have: the day through them is summed in the one shader every room shares. */
+export const MOST_WINDOWS = 20;
 
 /**
  * One source of light. A point shines all round; a spot down a cone about its aim; a strip, a tube or a run of
@@ -66,7 +69,7 @@ export type Lamp =
 /** The most lamps a room may have: the room's light is one shader for every dealership, sized for this many. */
 export const MOST_LAMPS = 16;
 
-/** How a room is lit: by its own lamps, never the sun. */
+/** A room's own light: its lamps, and what every surface gets whatever it faces. The day comes in through its windows besides. */
 export interface RoomLight {
   /** The light every surface gets, whatever it faces: a delivery hall's bright even light is high, a yacht's evening low. 0 to 1. */
   ambient: number;
@@ -99,8 +102,6 @@ export interface DealerInterior {
   /** What stands on the floor. A car on a spot is solid by itself, from its own footprint. */
   solids: readonly Solid[];
   windows: readonly Window[];
-  /** Where the island is seen from: the middle of the windows, at the eye's height. */
-  viewFrom: V3;
   light: RoomLight;
   door: Door;
 }
