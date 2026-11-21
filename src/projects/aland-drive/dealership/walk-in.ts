@@ -19,7 +19,7 @@ import { speedOf, type CarState } from "../sim/car-state";
 import type { Units } from "../units";
 import type { DealerInterior, Solid, Spot } from "./interior";
 import { AT_CAR_M, BODY_RADIUS_M, carBox, carSpec, carsOnSpots } from "./rules";
-import { boxDistance, settle, type PlanBox } from "./plan";
+import { boxDistance, outlineClearance, settle, solidDistance, type PlanBox } from "./plan";
 import { DEALERSHIPS, type Dealership } from "./registry";
 import type { GameAction } from "../input/controls";
 import { dealerDoors, type DealerDoor } from "./doors";
@@ -560,6 +560,11 @@ export function createWalkIn(host: WalkInHost) {
     /** For the tools: where the eye stands and looks, in the room's metres. */
     standAt(x: number, z: number, yaw: number, pitch = 0) {
       Object.assign(at, { x, z, yaw, pitch });
+    },
+    /** For the tools: how far a point of the floor is from the nearest wall, solid or car, in the room's metres; negative off the floor or inside one. */
+    clearance(x: number, z: number) {
+      if (!room) throw new Error("not inside a dealership");
+      return Math.min(outlineClearance(room.interior.floor, x, z), ...solids().map((solid) => solidDistance(solid, x, z)));
     },
     /** For the tools: sits in the car on a spot, or stands up with null. */
     sitAt(spot: number | null) {
