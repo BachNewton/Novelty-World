@@ -17,6 +17,8 @@ interface Client {
   times: Map<string, number | undefined>;
   /** The race each other player last said they were in. */
   races: Map<string, RaceProgress | undefined>;
+  /** Whether each other player last said their car is away. */
+  away: Map<string, boolean | undefined>;
   others: string[];
   /** Challenge messages heard, each with who sent it. */
   challenges: { from: string; message: ChallengeMessage }[];
@@ -45,7 +47,7 @@ function createStar() {
   };
 
   function add(id: string, time = 0): Client {
-    const client: Client = { world: null as unknown as OnlineWorld, cars: new Map(), times: new Map(), races: new Map(), others: [], challenges: [], time, computerCars: [], traffic: [], destination: null };
+    const client: Client = { world: null as unknown as OnlineWorld, cars: new Map(), times: new Map(), races: new Map(), away: new Map(), others: [], challenges: [], time, computerCars: [], traffic: [], destination: null };
     client.world = createOnlineWorld(
       (events) => {
         nodes.set(id, events);
@@ -72,7 +74,8 @@ function createStar() {
         };
       },
       {
-        onCar: (peerId, carState, at, race) => {
+        onCar: (peerId, carState, at, race, away) => {
+          client.away.set(peerId, away);
           client.cars.set(peerId, carState);
           client.times.set(peerId, at);
           client.races.set(peerId, race);
@@ -191,6 +194,26 @@ describe("the online world", () => {
     a.world.send(0, STATE, false, 1200);
     star.flush();
     expect(b.races.get("a")).toBeUndefined();
+  });
+
+  it("says a car is away at once, through the host and to whoever arrives later, and as soon that it's back", () => {
+    const star = createStar();
+    const host = star.join("h");
+    const a = star.join("a");
+    const b = star.join("b");
+    drive(a, 0);
+    a.world.send(0, STATE, false, 1100, undefined, true);
+    star.flush();
+    expect([host.away.get("a"), b.away.get("a")]).toEqual([true, true]);
+
+    const late = star.join("late");
+    a.world.send(0, STATE, false, 1200, undefined, true);
+    star.flush();
+    expect(late.away.get("a")).toBe(true);
+
+    a.world.send(0, STATE, false, 1300);
+    star.flush();
+    expect([host.away.get("a"), b.away.get("a"), late.away.get("a")]).toEqual([false, false, false]);
   });
 
   it("sends a new paint at once, even from a player paused in the menu, and the others see it", () => {
