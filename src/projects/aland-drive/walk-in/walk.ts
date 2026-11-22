@@ -56,6 +56,9 @@ export function floorUnder(place: Pick<Place, "floors">, x: number, y: number, z
 }
 
 /** What is in the way of a body standing at height `y`. */
+/** Walking straight at a point that ends this near it got there. */
+const STRAIGHT_M = 1e-3;
+
 export function inTheWay<T extends Solid | PlanBox>(solids: readonly T[], y: number): T[] {
   return solids.filter((solid) => {
     const { bottom = -Infinity, top = Infinity } = solid as { bottom?: number; top?: number };
@@ -105,6 +108,26 @@ export function walk(place: Place, solids: readonly (Solid | PlanBox)[], from: F
  * Everywhere a body can get to from a place, on a grid that fine: each way on is a step the body could take and, a
  * step being the same both ways, could take back. `until` ends it early at the first place it's looking for.
  */
+/**
+ * A way of small steps as the straight legs of it that can be walked: each as far along it as walking straight at it
+ * still gets there.
+ */
+export function straightened(place: Place, solids: readonly (Solid | PlanBox)[], way: readonly Footing[], land: LandAt): Footing[] {
+  const legs = way.slice(0, 1);
+  let from = 0;
+  while (from < way.length - 1) {
+    let to = from + 1;
+    for (let next = to + 1; next < way.length; next++) {
+      const end = walk(place, solids, way[from], way[next].x - way[from].x, way[next].z - way[from].z, land);
+      if (Math.hypot(end.x - way[next].x, end.z - way[next].z) > STRAIGHT_M || Math.abs(end.y - way[next].y) > STEP_M) break;
+      to = next;
+    }
+    legs.push(way[to]);
+    from = to;
+  }
+  return legs;
+}
+
 export function reachable(place: Place, solids: readonly (Solid | PlanBox)[], from: Footing, land: LandAt, cellM: number, until?: (at: Footing) => boolean): { found: Footing | null; all: Footing[]; way: () => Footing[] } {
   const key = (column: number, row: number, y: number) => `${column},${row},${Math.round(y / STEP_M)}`;
   const all: Footing[] = [from];

@@ -10,9 +10,8 @@ const PAGE = process.env.ALAND_DRIVE_URL ?? "http://localhost:3001/games/3d-game
 /** A decision a frame of this many ticks of the tool's clock. */
 export const TICKS_A_FRAME = 2;
 const ARRIVED_M = 0.32;
-const LOOK_AHEAD_M = 0.75;
-/** And no further ahead than this much higher or lower: past a stair's foot it would aim across the rail. */
-const LOOK_UP_M = 0.2;
+/** This near the end of a straight leg of the way, it's on to the next. */
+const LEG_DONE_M = 0.18;
 const FACING = 0.05;
 const WALK_WHILE_FACING = 0.6;
 /** A leg that takes longer than this many frames has got stuck. */
@@ -188,7 +187,7 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
       const { x, y, z } = now.foot;
       if (arrivedEarly?.(now)) break;
       if (Math.hypot(toX - x, toZ - z) < ARRIVED_M && Math.abs(toY - y) < 0.45) break;
-      while (index < way.length - 1 && Math.hypot(way[index].x - x, way[index].z - z) < LOOK_AHEAD_M && Math.abs(way[index].y - y) < LOOK_UP_M) index++;
+      while (index < way.length - 1 && Math.hypot(way[index].x - x, way[index].z - z) < LEG_DONE_M && Math.abs(way[index].y - y) < 0.7) index++;
       const turn = wrap(towards([x, z], [way[index].x, way[index].z]) - now.foot.yaw);
       const keys = [];
       if (turn > FACING) keys.push("ArrowLeft");

@@ -14,7 +14,7 @@ import { compileWhole } from "../walk-in/compile";
 import type { Foot, FootCar } from "../walk-in/foot";
 import { boxCorners } from "../walk-in/plan";
 import type { Spot } from "../walk-in/place";
-import { clearanceAt, floorUnder, reachable, type Footing } from "../walk-in/walk";
+import { clearanceAt, floorUnder, reachable, straightened, type Footing } from "../walk-in/walk";
 import { carClear, carLeft, carOnSpot, firstCars, fitCar, footprintOf, isParked, spotOf, stepOut, type Footprint, type StandingCar } from "./garage";
 import type { LaidPlot } from "./plot";
 import { homeOf } from "./registry";
@@ -396,7 +396,7 @@ export function createHomeVisits(host: HomeVisitsHost) {
         const { x: fromX, y: fromY, z: fromZ } = foot.at();
         const near = (to: Footing) => Math.abs(to.y - y) < WAY_NEAR_M && Math.hypot(to.x - x, to.z - z) < WAY_NEAR_M;
         const { found, way } = reachable(at.plot.home.place, foot.solids(), { x: fromX, y: fromY, z: fromZ }, at.plot.land, WAY_CELL_M, near);
-        return found && way();
+        return found && straightened(at.plot.home.place, foot.solids(), way(), at.plot.land);
       },
       state: () => ({
         site: at?.plot.site.id ?? null,
