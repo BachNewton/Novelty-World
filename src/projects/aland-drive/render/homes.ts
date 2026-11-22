@@ -11,6 +11,7 @@ import { HOME_SITES, type HomeSite } from "../homes/sites";
 import { joinSoups } from "../homes/structure";
 import type { Built } from "../sim/built";
 import { glassMaterial, GLASS_CLOSES_M } from "../walk-in/glass";
+import type { Space } from "../walk-in/place";
 import type { RoomLighting } from "../walk-in/room-light";
 import type { RoomMaterials } from "../walk-in/room-materials";
 
@@ -43,6 +44,9 @@ const WALKER_OPEN_BY_M = 1;
 const DOOR_S = 1.1;
 /** A car standing this near a door's line holds it open. */
 const HOLDS_DOOR_M = 0.9;
+/** The chase camera keeps this far under a raised door, and clear of its ribs over it. */
+const UNDER_DOOR_M = 0.25;
+const OVER_DOOR_M = 0.1;
 
 /** What a door opens for, in the scene's metres. */
 export interface Mover {
@@ -166,7 +170,17 @@ interface Design {
   inside: BufferGeometry;
   glass: BufferGeometry;
   panels: { out: BufferGeometry; into: BufferGeometry }[];
+  /** What the chase camera keeps this side of: what stands, and a raised door under the ceiling. */
+  shuts: Space[];
   swapM: number;
+}
+
+/** Where an up-and-over door lies raised, and the room under it an eye needs not to skim along it. */
+function raisedDoor({ at: [x, y, z], yaw, wideM, tallM }: GarageDoor): Space {
+  const [acrossX, acrossZ] = [(Math.cos(yaw) * wideM) / 2, (Math.sin(yaw) * wideM) / 2];
+  const [backX, backZ] = [-Math.sin(yaw) * tallM, -Math.cos(yaw) * tallM];
+  const [xs, zs] = [[x - acrossX, x + acrossX, x + backX - acrossX, x + backX + acrossX], [z - acrossZ, z + acrossZ, z + backZ - acrossZ, z + backZ + acrossZ]];
+  return { low: [Math.min(...xs), y + tallM - UNDER_DOOR_M, Math.min(...zs)], high: [Math.max(...xs), y + tallM + OVER_DOOR_M, Math.max(...zs)] };
 }
 
 function designGeometry(home: HomeDefinition): Design {
@@ -180,7 +194,7 @@ function designGeometry(home: HomeDefinition): Design {
     const [out, into] = panelSides(panel);
     return { out: geometryOf(out), into: geometryOf(into) };
   });
-  return { home, outside, far, inside: geometryOf(art.inside), glass: glassGeometry(home), panels, swapM };
+  return { home, outside, far, inside: geometryOf(art.inside), glass: glassGeometry(home), panels, shuts: [...home.boxes, ...home.doors.map(raisedDoor)], swapM };
 }
 
 interface Door {
@@ -432,7 +446,7 @@ export function createHomeViews(scene: Scene, inputs: HomeViewInputs) {
       const { plot, design } = litHome;
       const [a, b] = [plot.toPlot([...from]), plot.toPlot([...to])];
       let first = 1;
-      for (const { low, high } of design.home.boxes) {
+      for (const { low, high } of design.shuts) {
         let [enters, leaves] = [0, first];
         for (let axis = 0; axis < 3 && enters < leaves; axis++) {
           const way = b[axis] - a[axis];

@@ -16,6 +16,9 @@ const WALK_WHILE_FACING = 0.6;
 /** A leg that takes longer than this many frames has got stuck. */
 const MOST_FRAMES = 1800;
 const BODY_M = 0.3;
+/** Held to the throttle and slower than this for this many frames is stopped by something, and backed off this far to
+ * line up again, as a player does; more often in a drive than this is stuck. */
+const STOPPED = { speed: 0.3, frames: 45, backM: 3.5, times: 3 };
 
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 export const towards = ([x, z], [toX, toZ]) => Math.atan2(-(toX - x), -(toZ - z));
@@ -111,8 +114,10 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
   /** Drives through points of the plot with W, A, D and Space, or backwards with S, and stops past the last. */
   const driveThrough = async (points, { speed = 3.4, stop = true, near = 1.4, last = 0.8, backwards = false } = {}) => {
     let now = await look();
+    let backedOff = 0;
     for (const [index, [x, z]] of points.entries()) {
       const final = index === points.length - 1;
+      let stopped = 0;
       const [fromX, fromZ] = [now.car.at[0], now.car.at[2]];
       const way = Math.hypot(x - fromX, z - fromZ) || 1;
       for (let count = 0; ; count++) {
@@ -130,6 +135,20 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
         else if (now.car.speed > wanted + 1.5) keys.push("Space");
         await hold(keys);
         now = await frame();
+        stopped = now.car.speed < STOPPED.speed && keys.includes(backwards ? "KeyS" : "KeyW") ? stopped + 1 : 0;
+        if (stopped < STOPPED.frames || backwards) continue;
+        stopped = 0;
+        const [stoodX, , stoodZ] = now.car.at;
+        const where = `${stoodX.toFixed(1)}, ${stoodZ.toFixed(1)}`;
+        if (++backedOff > STOPPED.times) throw new Error(`driving to ${x}, ${z} stuck at ${where}`);
+        console.log(`  stopped at ${where}: backing off to line up again`);
+        // The wheel the other way brings the nose round as it backs.
+        const round = turn > 0 ? "KeyD" : "KeyA";
+        for (let back = 0; Math.hypot(now.car.at[0] - stoodX, now.car.at[2] - stoodZ) < STOPPED.backM; back++) {
+          if (back > MOST_FRAMES) throw new Error(`can't back off from ${where}`);
+          await hold(["KeyS", round]);
+          now = await frame();
+        }
       }
     }
     if (!stop) return now;

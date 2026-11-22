@@ -113,11 +113,12 @@ await step("playing the home", async () => {
     const door = home.doors.reduce((best, each) => (Math.abs(each.at[0] - bay.at[0]) < Math.abs(best.at[0] - bay.at[0]) ? each : best));
     const threshold = Math.hypot(door.at[0] - bay.at[0], door.at[2] - bay.at[2]);
     const spots = [
-      { name: "bay", x: bay.at[0], z: bay.at[2], yaw: bay.yaw },
+      // From between it and the next bay's car.
+      { name: "bay", x: bay.at[0], z: bay.at[2], yaw: bay.yaw, asideM: 2.3 },
       { name: "threshold", x: bay.at[0] + outX * threshold, z: bay.at[2] + outZ * threshold, yaw: bay.yaw },
       { name: "forecourt", x: bay.at[0] + outX * (threshold + 4), z: bay.at[2] + outZ * (threshold + 4), yaw: bay.yaw },
       { name: "drive", x: home.drive.at[0], z: home.drive.at[2] + 3, yaw: bay.yaw },
-      { name: "batter", x: home.drive.at[0] - home.drive.halfWideM - 8, z: home.drive.at[2] + 1.2, yaw: bay.yaw },
+      { name: "batter", x: home.drive.at[0] - home.drive.halfWideM - 3, z: home.drive.at[2] + 0.4, yaw: bay.yaw },
     ];
     for (const spot of spots) {
       const measured = await page.evaluate(
@@ -134,7 +135,8 @@ await step("playing the home", async () => {
           const under = homes.castDown(over[0], over[2], over[1]);
           const heading = plot.yaw + spot.yaw;
           // Side on, a hand over the surface the tyres stand on, square to the car.
-          const [sideX, sideZ] = [Math.cos(heading) * 4.3, -Math.sin(heading) * 4.3];
+          const asideM = spot.asideM ?? 4.3;
+          const [sideX, sideZ] = [Math.cos(heading) * asideM, -Math.sin(heading) * asideM];
           const eyeX = x + sideX;
           const eyeZ = z + sideZ;
           const origin = homes.toScene(site, [0, 0, 0]);
