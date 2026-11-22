@@ -43,6 +43,11 @@ const RAM_EVERY_M = 2.5;
 const HOME_CRUISE_MS = 4;
 /** Coasting on the handbrake stops a car in about this from the cruise. */
 const HOME_STOPS_M = 1.4;
+/** A driver leaves the drive for a bay this far from its line. */
+const TURNS_IN_M = 10;
+/** And steers for its line a little way ahead, on past the bay: aiming at where it stops, it would circle on it. */
+const HOME_LOOK_M = 5;
+const AIMS_PAST_M = 10;
 const NOSED_STEPS = 420;
 const HOME_STEPS = 6000;
 const HOLDING = { throttle: 0, brake: 0, steer: 0, handbrake: true };
@@ -315,13 +320,16 @@ if (!QUICK) {
     const [outX, outZ] = [-Math.sin(bay.yaw), -Math.cos(bay.yaw)];
     const toScene = (x: number, z: number): [number, number, number] => plot.toScene([x, 0, z]);
     const gate = [bay.at[0] + outX * 8, bay.at[2] + outZ * 8] as const;
-    // By the drive as it's laid, then nose first, so down the line of the bay back to front.
-    const way = [...plot.wayHome.map(([x, , z]) => toScene(x, z)), toScene(...gate), toScene(bay.at[0] + outX * 4, bay.at[2] + outZ * 4), toScene(bay.at[0], bay.at[2]), toScene(bay.at[0] - outX * 0.6, bay.at[2] - outZ * 0.6)];
+    // By the drive as it's laid, turning off it for the bay while there's room to straighten, then nose first, so down
+    // the line of the bay back to front.
+    const turnOff = plot.wayHome.findIndex(([x, , z]) => Math.hypot(x - gate[0], z - gate[1]) < TURNS_IN_M);
+    const drivenAlong = plot.wayHome.slice(0, Math.max(1, turnOff < 0 ? plot.wayHome.length : turnOff));
+    const way = [...drivenAlong.map(([x, , z]) => toScene(x, z)), toScene(...gate), toScene(bay.at[0] + outX * 4, bay.at[2] + outZ * 4), toScene(bay.at[0], bay.at[2]), toScene(bay.at[0] - outX * AIMS_PAST_M, bay.at[2] - outZ * AIMS_PAST_M)];
     const line = new RoadLine(Float32Array.from(way.flat()));
     const start = line.at(0);
     drive.setCar(id);
     drive.placeAt({ ...start, y: Math.max(world.roads.nearest(start.x, start.z)?.y ?? -Infinity, world.height(start.x, start.z)) });
-    const pilot = new Autopilot(line, HOME_CRUISE_MS, 0);
+    const pilot = new Autopilot(line, HOME_CRUISE_MS, 0, undefined, HOME_LOOK_M);
     let arrived = false;
     for (let step = 0; step < HOME_STEPS; step++) {
       const state = drive.stateAt(1);
