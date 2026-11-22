@@ -251,7 +251,10 @@ export function createRoomLighting(day: Daylight): RoomLighting {
   // A car's share of what falls off smoothly and, beside it, whether it's indoors, worked out at its vertices: one
   // varying, and one node for every car's material.
   const aroundCar = varying(
-    Fn(([position]: [Node<"vec3">]) => {
+    Fn(([at]: [Node<"vec3">]) => {
+      // Read before any branch: three writes a varying where it's first read, and `positionWorld` is every fragment's
+      // too, which the haze measures from. In a branch it would be zero, the scene's origin, wherever no home is lit.
+      const position = at.toVar();
       const found = findRoom(position, int(-1));
       const indoors = select(found.lessThan(0), float(0), float(1)).toVar();
       const room = select(found.lessThan(0), elsewhere, found).toVar();
