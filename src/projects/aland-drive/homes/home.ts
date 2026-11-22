@@ -70,6 +70,8 @@ export interface HomeDefinition extends HomeListing {
   glass: readonly GlassPane[];
   place: Place;
   boxes: readonly HomeBox[];
+  /** Where no car's body goes, with nothing drawn there: over every floor a balustrade guards, all the way up. */
+  noCars: readonly Space[];
   doors: readonly GarageDoor[];
   /** Where cars stand in the garage, their noses to the doors: one more than the cars it starts with. */
   bays: readonly Spot[];

@@ -260,6 +260,7 @@ if (!QUICK) {
       const car = drive.addMovingCar(moving);
       car.input = { throttle: 0.5, brake: 0, steer: 0, handbrake: false };
       let through = false;
+      let onGuarded = false;
       for (let step = 0; step < RAM_STEPS; step++) {
         drive.step(HOLDING);
         if (step % 8 !== 0) continue;
@@ -268,6 +269,7 @@ if (!QUICK) {
         // In a room it was never driven into: its middle indoors past the garage's door.
         const inside = home.rooms.some(({ id: room, spaces }) => room !== home.doors[0]?.room && spaces.some(({ low, high }) => bodyX > low[0] && bodyX < high[0] && bodyY > low[1] && bodyY < high[1] && bodyZ > low[2] && bodyZ < high[2]));
         if (inside) through = true;
+        if (home.noCars.some(({ low, high }) => bodyX > low[0] && bodyX < high[0] && bodyY > low[1] && bodyY < high[1] && bodyZ > low[2] && bodyZ < high[2])) onGuarded = true;
       }
       const rest = car.stateAt(1);
       // Pressed against it at the end, never in it: judged on level ground, where a footprint is the body's own.
@@ -276,6 +278,7 @@ if (!QUICK) {
       const within = level ? stuckIn(rest) : null;
       if (within !== null) broken.push(`${id} at ${speed} m/s from ${x.toFixed(1)}, ${z.toFixed(1)} rests in the building, ${within}`);
       rammed++;
+      if (onGuarded) broken.push(`${id} at ${speed} m/s from ${x.toFixed(1)}, ${z.toFixed(1)} got on to a floor a balustrade guards`);
       if (through) broken.push(`${id} at ${speed} m/s from ${x.toFixed(1)}, ${z.toFixed(1)} got into a room`);
       else stoppedOutside++;
       drive.removeCar(car);
@@ -312,8 +315,8 @@ if (!QUICK) {
     const [outX, outZ] = [-Math.sin(bay.yaw), -Math.cos(bay.yaw)];
     const toScene = (x: number, z: number): [number, number, number] => plot.toScene([x, 0, z]);
     const gate = [bay.at[0] + outX * 8, bay.at[2] + outZ * 8] as const;
-    // Nose first, so down the line of the bay back to front.
-    const way = [toScene(roadX, roadZ), toScene(...gate), toScene(bay.at[0] + outX * 4, bay.at[2] + outZ * 4), toScene(bay.at[0], bay.at[2]), toScene(bay.at[0] - outX * 0.6, bay.at[2] - outZ * 0.6)];
+    // By the drive as it's laid, then nose first, so down the line of the bay back to front.
+    const way = [...plot.wayHome.map(([x, , z]) => toScene(x, z)), toScene(...gate), toScene(bay.at[0] + outX * 4, bay.at[2] + outZ * 4), toScene(bay.at[0], bay.at[2]), toScene(bay.at[0] - outX * 0.6, bay.at[2] - outZ * 0.6)];
     const line = new RoadLine(Float32Array.from(way.flat()));
     const start = line.at(0);
     drive.setCar(id);

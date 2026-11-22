@@ -5,6 +5,7 @@ import type { PlanRect } from "../walk-in/place";
 import type { LandAt } from "../walk-in/walk";
 import { layEarthworks, type Earthworks } from "./earthworks";
 import type { HomeDefinition } from "./home";
+import { joinsOf, type Top } from "./joins";
 import { inHomeSite, onHomeSite, type HomeSite } from "./sites";
 
 /*
@@ -25,6 +26,8 @@ const FOOTING_STEP_M = 0.5;
 const BODY_SKIN_M = 0.12;
 /** And that skin is at least this tall, since the highest car's box clears 0.7 m and lifts as it's pushed. */
 const BODY_SKIN_TALL_M = 1;
+/** A slab across a join is this thick. */
+const JOIN_THICK_M = 0.1;
 /** The drive is laid in points this far apart. */
 const DRIVE_STEP_M = 1;
 /** The drive lies this far over the land where it would cut into it. */
@@ -53,6 +56,8 @@ export interface LaidPlot {
   at: Vector3;
   yaw: number;
   works: Earthworks;
+  /** The drive's middle as laid, from the road to the forecourt. */
+  wayHome: readonly V3[];
   built: Built;
   /** The land, walked: the earthworks or the ground, whichever is on top, and none where it's the sea. */
   land: LandAt;
@@ -144,13 +149,32 @@ export function layPlot(site: HomeSite, home: HomeDefinition, origin: { east: nu
     return [drawn, { centre: [centre[0], centre[1] + tall - half[1], centre[2]], half: [half[0] + BODY_SKIN_M, tall, half[2] + BODY_SKIN_M], yaw, surface, bodyOnly: true }];
   });
 
+  const noCars = home.noCars.map(
+    ({ low, high }): BuiltBox => ({
+      centre: toScene([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2]),
+      half: [(high[0] - low[0]) / 2 + BODY_SKIN_M, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2 + BODY_SKIN_M],
+      yaw,
+      surface: "asphalt",
+      bodyOnly: true,
+    }),
+  );
+  const tops = [
+    ...home.boxes.filter(({ floor }) => floor).map(({ low, high, surface }): Top => ({ rect: [low[0], low[2], high[0], high[2]], y: high[1], surface })),
+    ...home.pads.map(({ rect, y }): Top => ({ rect, y, surface: "gravel" })),
+  ];
+  const joins = joinsOf(tops).map(
+    ({ rect: [x0, z0, x1, z1], y, surface }): BuiltBox => ({ centre: toScene([(x0 + x1) / 2, y - JOIN_THICK_M / 2, (z0 + z1) / 2]), half: [(x1 - x0) / 2, JOIN_THICK_M / 2, (z1 - z0) / 2], yaw, surface }),
+  );
+
   return {
     site,
     home,
     at,
     yaw,
     works,
-    built: { boxes, meshes: [{ at, yaw, positions: works.positions, indices: works.indices, surface: "gravel" }] },
+    // Without its last point, which is tucked in under the road.
+    wayHome: line.slice(0, -1).reverse(),
+    built: { boxes: [...boxes, ...joins, ...noCars], meshes: [{ at, yaw, positions: works.positions, indices: works.indices, surface: "gravel" }] },
     land(x, z) {
       const made = works.heightAt(x, z);
       const ground = landLocal(x, z);

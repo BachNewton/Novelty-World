@@ -1,6 +1,6 @@
 # Åland Drive: homes
 
-Player homes: each one real building in the live world, a living area and a garage with a door between, driven into and out of with no menu, no cover and no loading screen. Paths are relative to the project's folder, `src/projects/aland-drive/`; the project's own `CLAUDE.md` there is the overview, and `walk-in/CLAUDE.md` the system a home is walked and lit by. There is no owning, buying or fast travel: every home is everyone's.
+Player homes: each one real building in the live world, a living area and a garage with a door between, driven into and out of with no menu, no cover and no loading screen. Paths are relative to the project's folder, `src/projects/aland-drive/`; the project's own `CLAUDE.md` there is the overview, and `walk-in/CLAUDE.md` the system a home is walked and lit by. Owning, buying and fast travel to a home aren't built and aren't decided; as built, any player can use any home.
 
 ## A home is one building
 
@@ -24,7 +24,7 @@ The frame: the garage's floor about y 0, +z to the road, a yaw anticlockwise fro
 | `floor` | a slab by its top | those, and a floor to walk and drive on |
 | `window` | glass in a frame, and the rooms it lights | the panes seen through, the day, no way through |
 | `opening` | a way with no glass, always open | the day |
-| `balustrade` | glass at an edge | no way over, for a body or a car |
+| `balustrade` | glass at an edge | no way over, for a body or a car: the floor along it is no car's, all the way up |
 | `stairs` | the foot's and head's middles | treads, rails, the slope walked, no way in at the side |
 | `piece` | anything that isn't boxes: furniture, a sloped roof, a gable | its drawing, and with `solid` its footprint to both |
 | `garageDoor` | an up-and-over door in a wall's opening | its panel, opening by itself, and the day as far as it's open |
@@ -49,7 +49,7 @@ What to know writing one:
 
 - **It stands** as low as leaves no land up through a floor: the highest ground under each of its `footprints`, less that footprint's height.
 - **The forecourt and drive are one set of triangles** (`homes/earthworks.ts`): level tops (`pads`) and a way graded to the road's point, battered down at a slope every car climbs until they run under the land. They are drawn, driven on and walked on as they are, and where the land rises through them the land is all three.
-- **Whatever a car can reach is a collider as it's drawn** (`sim/built.ts`): every floor, wall, pane and step as its box, the earthworks as their triangles. No wheel rides land buried under a slab. What stands up, all but a `floor`, also has a skin for a car's body alone, as far out as a car's box is held to its drawn body and never lower than the highest car's box rides, so no drawn bumper is in a wall or over a tyre stack. So mark what a car is meant to climb, a kerb or a low step, as a floor.
+- **Whatever a car can reach is a collider as it's drawn** (`sim/built.ts`): every floor, wall, pane and step as its box, the earthworks as their triangles. No wheel rides land buried under a slab. Where surfaces at one height meet edge to edge, floors or a floor and a pad, a slab across the join (`homes/joins.ts`) leaves no edge for a wheel's ray to fall between, whatever the origin and the turn. What stands up, all but a `floor`, also has a skin for a car's body alone, as far out as a car's box is held to its drawn body and never lower than the highest car's box rides, so no drawn bumper is in a wall or over a tyre stack. So mark what a car is meant to climb, a kerb or a low step, as a floor. A floor with a balustrade along it is closed to a car's body all the way up (`noCars`), since land that rises before a deck throws a car over any rail: so never put one along a floor a car is meant to drive on.
 - **The plot is cleared as its tile lands** (`render/plot-clearing.ts`), in the tile's worker: the canopy off it and its edge in the clearing every tree, planting and outcrop keeps off.
 
 So a site's plot must have nothing of the map's on it: no building, wall, road, placed thing or water. **`tools/home-check.ts` says so of any line**, and how high it stands, and drives every car in, out and at it: run it on a line before committing the line.
@@ -62,6 +62,6 @@ So a site's plot must have nothing of the map's on it: no building, wall, road, 
 
 - **A car put anywhere is fitted** (`fitCar`, `homes/garage.ts`), never set where another stood: a menu's swap moves the new car no more than clears the walls and the cars beside it, else to a free bay.
 - **A door opens for who comes**: a car near it, quick or slow, a body at it, the car at hand behind it, and it stays open over a car in its line. It stops nothing itself, and is open before anything reaches it.
-- **The chase camera keeps this side of a wall** (`clearTo`), so a car reversed in a garage is still seen.
+- **The chase camera keeps this side of a wall and under a raised door** (`clearTo`, `headroom`), so a car in a garage is still seen: a wall pulls it in, and a door only lowers it.
 
 `?home=<id>` starts the drive on the road at a home's drive, facing it. `tools/home-film.mjs` films coming home and going out, played with the keys (`tools/home-play.mjs`).

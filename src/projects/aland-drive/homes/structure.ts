@@ -118,6 +118,13 @@ const GLASS_THICK_M = 0.05;
 /** A car meets a window this deep, as the wall round it is: its body rides over a low sill, its drawn nose doesn't. */
 const SHUT_DEEP_M = 0.3;
 const RISE_M = 0.19;
+/** A balustrade this near a floor's edge and its top guards that floor. */
+const GUARDS_M = 0.15;
+/**
+ * A guarded floor is no car's this far up: a rise in the land throws a car metres over a rail, so no height of rail
+ * stops one, and this is over any house and any jump.
+ */
+const NO_CARS_UP_M = 30;
 const TREAD_THICK_M = 0.06;
 /** A post's ends and a bar's, past what they meet, so no two share a plane. */
 const PROUD_M = 0.004;
@@ -151,6 +158,8 @@ export class House {
   private readonly shut = new Shell("far");
   private readonly solids: Solid[] = [];
   private readonly boxes: HomeBox[] = [];
+  private readonly guards: Space[] = [];
+  private readonly slabs: Space[] = [];
   private readonly floors: Floor[] = [];
   private readonly glass: GlassPane[] = [];
   private readonly doors: GarageDoor[] = [];
@@ -211,6 +220,7 @@ export class House {
     const [x0, z0, x1, z1] = rect;
     this.block([x0, y - thickM, z0], [x1, y, z1], coat, { lined: true, floor: true, ...options });
     this.floors.push({ outline: rectOutline(rect), height: y });
+    this.slabs.push({ low: [x0, y - thickM, z0], high: [x1, y, z1] });
     return this;
   }
 
@@ -268,6 +278,7 @@ export class House {
     this.glass.push({ corners: [point(along, from, y0, at), point(along, to, y0, at), point(along, to, y1, at), point(along, from, y1, at)], out: along === "x" ? [0, 0, out] : [out, 0, 0] });
     const shut = spanBox({ along, at, from, to, bottom: y, top: head }, 0.1);
     this.boxes.push({ ...shut, surface: "asphalt" });
+    this.guards.push(shut);
     this.blocksBody(shut);
     return this;
   }
@@ -361,6 +372,18 @@ export class House {
     return this;
   }
 
+  /** The room over every floor with a balustrade along it. */
+  private guardedFloors(): Space[] {
+    const guarded = ({ low, high }: Space) =>
+      this.guards.some(
+        (guard) =>
+          Math.abs(guard.low[1] - high[1]) < GUARDS_M &&
+          guard.low[0] < high[0] + GUARDS_M && guard.high[0] > low[0] - GUARDS_M &&
+          guard.low[2] < high[2] + GUARDS_M && guard.high[2] > low[2] - GUARDS_M,
+      );
+    return this.slabs.filter(guarded).map(({ low, high }) => ({ low: [low[0], high[1], low[2]], high: [high[0], high[1] + NO_CARS_UP_M, high[2]] }));
+  }
+
   build(rest: {
     /** The edge of where the player walks. */
     within: readonly (readonly [number, number])[];
@@ -399,6 +422,7 @@ export class House {
       glass: this.glass,
       place: { within, floors: [...this.floors, ...land.map((rect): Floor => ({ outline: rectOutline(rect), height: "ground" }))], solids: this.solids },
       boxes: this.boxes,
+      noCars: this.guardedFloors(),
       doors: this.doors,
     };
   }

@@ -23,6 +23,10 @@ const plot = layPlot(site, home, world.manifest.worldOrigin, { height: (x, z) =>
 
 beforeAll(initPhysics);
 
+const OVER_THE_RAIL_M = 1.6;
+const JUMP_MS = 16;
+const JUMP_UP_MS = 4;
+
 // The bug the dealerships' forecourts have: a slab drawn over land the wheels went on riding, half a metre under it.
 describe("what's built on the land", () => {
   it("is what a wheel stands on, as it's drawn, over every floor a car is driven on", () => {
@@ -37,6 +41,23 @@ describe("what's built on the land", () => {
       const hit = drive.castDown(from[0], from[2], from[1]);
       if (!hit) throw new Error(`nothing under ${x}, ${z}`);
       expect(from[1] - hit.timeOfImpact - plot.at[1], `${x}, ${z}`).toBeCloseTo(drawn, 2);
+    }
+    drive.dispose();
+  });
+
+  // The land before a deck throws a car higher than its rail, and it came to rest on the deck's furniture.
+  it("lets no car jump a balustrade on to the deck it guards", () => {
+    const drive = new Drive(world, start);
+    drive.setBuilt(site.id, plot.built);
+    drive.putBack(carOnSpot(plot, CAR_IDS[0], 0, home.bays[0]).state);
+    const deck = home.noCars.reduce((seaward, each) => (each.low[2] < seaward.low[2] ? each : seaward));
+    const from = [(deck.low[0] + deck.high[0]) / 2, deck.low[1] + OVER_THE_RAIL_M, deck.low[2] - 4] as const;
+    const still = carOnSpot(plot, CAR_IDS[0], 0, { at: from, yaw: Math.PI }).state;
+    const heading = plot.yaw + Math.PI;
+    const car = drive.addMovingCar({ ...still, velocity: [-Math.sin(heading) * JUMP_MS, JUMP_UP_MS, -Math.cos(heading) * JUMP_MS] });
+    for (let step = 0; step < 240; step++) {
+      drive.step({ throttle: 0, brake: 0, steer: 0, handbrake: true });
+      expect(spotOf(plot, car.stateAt(1)).at[2], `step ${step}`).toBeLessThan(deck.low[2]);
     }
     drive.dispose();
   });

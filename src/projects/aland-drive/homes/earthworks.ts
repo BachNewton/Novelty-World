@@ -10,8 +10,10 @@ import type { V3 } from "../art/dealers/shell";
 
 /** How steeply an edge falls away to the land: a slope every car climbs. */
 export const BATTER = 0.28;
-/** The grid it's laid on. */
+/** The grid it's laid on, with a line of its own along every edge of a pad and of a floor it stops at. */
 export const CELL_M = 0.5;
+/** A line of the grid this near an edge's own gives way to it. */
+const ON_EDGE_M = 1e-3;
 /** A cell is laid until it's this far under the land, so its edge is never seen. */
 const BURIED_M = 0.3;
 /** The most an edge falls: past it a plot is too steep for a home (`tools/home-check.ts` says so). */
@@ -53,6 +55,32 @@ function topOf(pads: readonly Pad[], ways: readonly Graded[], x: number, z: numb
   return top;
 }
 
+/**
+ * The grid's lines along one way: evenly spaced, and one exactly on every edge among them, so a top is level right up
+ * to its edge and what's left out is exactly what's under a floor.
+ */
+function linesOf(from: number, to: number, edges: readonly number[]): number[] {
+  const within = edges.filter((edge) => edge > from && edge < to);
+  const lines = [...new Set(within)];
+  for (let index = 0; index < Math.ceil((to - from) / CELL_M) + 1; index++) {
+    const line = from + index * CELL_M;
+    if (!within.some((edge) => Math.abs(edge - line) < ON_EDGE_M)) lines.push(line);
+  }
+  return lines.sort((a, b) => a - b);
+}
+
+/** The cell a coordinate is in, or -1 for none. */
+function cellOf(lines: readonly number[], at: number): number {
+  if (at < lines[0] || at >= lines[lines.length - 1]) return -1;
+  let [low, high] = [0, lines.length - 1];
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (lines[middle] <= at) low = middle;
+    else high = middle;
+  }
+  return low;
+}
+
 /** Lays the earthworks over the land, leaving out what is under a building's own floors. */
 export function layEarthworks(pads: readonly Pad[], ways: readonly Graded[], under: readonly PlanRect[], landAt: (x: number, z: number) => number): Earthworks {
   const xs = [...pads.flatMap(({ rect }) => [rect[0], rect[2]]), ...ways.flatMap(({ line, halfWideM }) => line.flatMap(([x]) => [x - halfWideM, x + halfWideM]))];
@@ -60,13 +88,15 @@ export function layEarthworks(pads: readonly Pad[], ways: readonly Graded[], und
   const reach = MOST_FILL_M / BATTER;
   const x0 = Math.floor((Math.min(...xs) - reach) / CELL_M) * CELL_M;
   const z0 = Math.floor((Math.min(...zs) - reach) / CELL_M) * CELL_M;
-  const columns = Math.ceil((Math.max(...xs) + reach - x0) / CELL_M) + 1;
-  const rows = Math.ceil((Math.max(...zs) + reach - z0) / CELL_M) + 1;
+  const edges = [...pads.map(({ rect }) => rect), ...under];
+  const acrossLines = linesOf(x0, Math.max(...xs) + reach, edges.flatMap((rect) => [rect[0], rect[2]]));
+  const downLines = linesOf(z0, Math.max(...zs) + reach, edges.flatMap((rect) => [rect[1], rect[3]]));
+  const [columns, rows] = [acrossLines.length, downLines.length];
   const tops = new Float32Array(columns * rows);
   const showing = new Uint8Array(columns * rows);
   for (let row = 0; row < rows; row++) {
     for (let column = 0; column < columns; column++) {
-      const [x, z] = [x0 + column * CELL_M, z0 + row * CELL_M];
+      const [x, z] = [acrossLines[column], downLines[row]];
       const at = row * columns + column;
       tops[at] = topOf(pads, ways, x, z);
       showing[at] = tops[at] > landAt(x, z) - BURIED_M ? 1 : 0;
@@ -81,7 +111,7 @@ export function layEarthworks(pads: readonly Pad[], ways: readonly Graded[], und
     const at = row * columns + column;
     if (numbered[at] < 0) {
       numbered[at] = positions.length / 3;
-      positions.push(x0 + column * CELL_M, tops[at], z0 + row * CELL_M);
+      positions.push(acrossLines[column], tops[at], downLines[row]);
     }
     return numbered[at];
   };
@@ -89,7 +119,7 @@ export function layEarthworks(pads: readonly Pad[], ways: readonly Graded[], und
     for (let column = 0; column < columns - 1; column++) {
       const at = row * columns + column;
       if (!showing[at] && !showing[at + 1] && !showing[at + columns] && !showing[at + columns + 1]) continue;
-      const [middleX, middleZ] = [x0 + (column + 0.5) * CELL_M, z0 + (row + 0.5) * CELL_M];
+      const [middleX, middleZ] = [(acrossLines[column] + acrossLines[column + 1]) / 2, (downLines[row] + downLines[row + 1]) / 2];
       if (under.some(([ux0, uz0, ux1, uz1]) => middleX > ux0 && middleX < ux1 && middleZ > uz0 && middleZ < uz1)) continue;
       laid[at] = 1;
       const [a, b, c, d] = [numberOf(column, row), numberOf(column + 1, row), numberOf(column, row + 1), numberOf(column + 1, row + 1)];
@@ -101,12 +131,11 @@ export function layEarthworks(pads: readonly Pad[], ways: readonly Graded[], und
     positions: Float32Array.from(positions),
     indices: Uint32Array.from(indices),
     heightAt(x, z) {
-      const [across, down] = [(x - x0) / CELL_M, (z - z0) / CELL_M];
-      const [column, row] = [Math.floor(across), Math.floor(down)];
-      if (column < 0 || row < 0 || column >= columns - 1 || row >= rows - 1) return null;
+      const [column, row] = [cellOf(acrossLines, x), cellOf(downLines, z)];
+      if (column < 0 || row < 0) return null;
       const at = row * columns + column;
       if (!laid[at]) return null;
-      const [u, v] = [across - column, down - row];
+      const [u, v] = [(x - acrossLines[column]) / (acrossLines[column + 1] - acrossLines[column]), (z - downLines[row]) / (downLines[row + 1] - downLines[row])];
       const [a, b, c, d] = [tops[at], tops[at + 1], tops[at + columns], tops[at + columns + 1]];
       return u + v <= 1 ? a + u * (b - a) + v * (c - a) : d + (1 - u) * (c - d) + (1 - v) * (b - d);
     },
