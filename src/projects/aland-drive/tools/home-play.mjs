@@ -108,8 +108,8 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
     return frame();
   };
 
-  /** Drives through points of the plot with W, A, D and Space, and stops past the last. */
-  const driveThrough = async (points, { speed = 3.4, stop = true, near = 1.4, last = 0.8 } = {}) => {
+  /** Drives through points of the plot with W, A, D and Space, or backwards with S, and stops past the last. */
+  const driveThrough = async (points, { speed = 3.4, stop = true, near = 1.4, last = 0.8, backwards = false } = {}) => {
     let now = await look();
     for (const [index, [x, z]] of points.entries()) {
       const final = index === points.length - 1;
@@ -120,12 +120,13 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
         const [carX, , carZ] = now.car.at;
         const left = ((x - carX) * (x - fromX) + (z - carZ) * (z - fromZ)) / way;
         if (left < (final ? last : near)) break;
-        const turn = wrap(towards([carX, carZ], [x, z]) - now.car.yaw);
+        const turn = wrap(towards([carX, carZ], [x, z]) + (backwards ? Math.PI : 0) - now.car.yaw);
         const keys = [];
-        if (turn > FACING) keys.push("KeyA");
-        else if (turn < -FACING) keys.push("KeyD");
+        // Going backwards the same wheel turns the car the other way.
+        if (turn > FACING) keys.push(backwards ? "KeyD" : "KeyA");
+        else if (turn < -FACING) keys.push(backwards ? "KeyA" : "KeyD");
         const wanted = final && left < 4 ? Math.min(speed, 1.6) : speed;
-        if (now.car.speed < wanted) keys.push("KeyW");
+        if (now.car.speed < wanted) keys.push(backwards ? "KeyS" : "KeyW");
         else if (now.car.speed > wanted + 1.5) keys.push("Space");
         await hold(keys);
         now = await frame();
@@ -181,18 +182,22 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
     return now;
   };
 
-  /** Walks to a standing car by any side of it that can be walked to, until it's at hand, and presses to drive it. */
+  /** Walks to a standing car's sides in turn until it, and no car nearer, is at hand, and presses to drive it. */
   const getInto = async (car) => {
     const around = await page.evaluate(
       ({ at, yaw }) => {
         const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
         const sides = [[-1.5, 0], [1.5, 0], [-1.5, 1.2], [1.5, 1.2], [0, -3.1], [0, 3.1]].map(([u, v]) => [at[0] + u * cos + v * sin, at[1], at[2] - u * sin + v * cos]);
-        return sides.find((side) => window.__alandDrive.homes.way(...side) !== null) ?? null;
+        return sides.filter((side) => window.__alandDrive.homes.way(...side) !== null);
       },
       { at: car.at, yaw: car.yaw },
     );
-    if (!around) throw new Error(`no way on foot to the ${car.id}`);
-    const now = await walkTo(around, { until: ({ reading }) => reading?.car?.id === car.id });
+    if (around.length === 0) throw new Error(`no way on foot to the ${car.id}`);
+    let now = await look();
+    for (const side of around) {
+      if (now.reading?.car?.id === car.id) break;
+      now = await walkTo(side, { until: ({ reading }) => reading?.car?.id === car.id });
+    }
     if (now.reading?.car?.id !== car.id) throw new Error(`the ${car.id} isn't at hand beside it`);
     const driving = await press("KeyF");
     if (driving.foot || driving.car.id !== car.id) throw new Error(`F beside the ${car.id} didn't put the player in it`);
@@ -200,6 +205,12 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
   };
 
   const bayOut = ([x, , z], yaw, along) => [x - Math.sin(yaw) * along, z - Math.cos(yaw) * along];
+  /** The way out of the door in front of a car or behind it, as a yaw, and whether it's behind. */
+  const outOfDoor = ({ at: [x, , z], yaw }) => {
+    const door = home.doors.reduce((best, each) => (Math.hypot(each.at[0] - x, each.at[2] - z) < Math.hypot(best.at[0] - x, best.at[2] - z) ? each : best));
+    const out = door.yaw + Math.PI;
+    return { out, backwards: Math.cos(wrap(out - yaw)) < 0 };
+  };
   const roadHere = await page.evaluate(({ site, east, north, road, origin }) => {
     const x = origin[0] + (road[0] - east);
     const z = origin[2] - (road[1] - north);
@@ -222,10 +233,14 @@ export async function playHome({ site, width, height, folder, query = "", hour, 
     async driveHome(bay = home.bays[0]) {
       return driveThrough([[home.drive.at[0], home.drive.at[2] + 1.5], bayOut(bay.at, bay.yaw, 6.5), bayOut(bay.at, bay.yaw, 3), [bay.at[0], bay.at[2]]]);
     },
-    /** Straight out of the garage and down the drive to the road. */
+    /** Straight out of the garage and down the drive to the road, backing out where the car was left nose in. */
     async driveOut(from) {
-      return driveThrough([bayOut(from.at, from.yaw, 8), [home.drive.at[0], home.drive.at[2] + 2], [roadHere[0], roadHere[2]]], { speed: 4, last: 1.5 });
+      const { out, backwards } = outOfDoor(from);
+      const way = [bayOut(from.at, out, 8), [home.drive.at[0], home.drive.at[2] + 2], [roadHere[0], roadHere[2]]];
+      return driveThrough(way, { speed: backwards ? 2.4 : 4, last: 1.5, backwards });
     },
+    /** Whether a standing car faces out of its door, to drive straight out. */
+    facesOut: (car) => !outOfDoor(car).backwards,
     record(next) {
       onFrame = next;
     },

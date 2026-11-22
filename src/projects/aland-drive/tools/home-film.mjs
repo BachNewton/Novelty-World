@@ -1,5 +1,6 @@
 // A video of coming home and going out, played with the keys (`home-play.mjs`): up the drive and in at the garage door,
-// out of the car, through the house to the terrace and up to the balcony, back down into a car and out to the road.
+// out of the car, through the house to the terrace and up to the balcony, back down into a car that faces the door and
+// straight out to the road.
 // The page runs on the tool's clock, so it plays at real speed with the world going on as it would. ffmpeg, which must
 // be on the PATH, encodes it, and a contact sheet of its frames is laid beside it, to look at every one.
 //
@@ -27,7 +28,7 @@ const FPS = 1000 / (FRAME_MS * TICKS_A_FRAME);
 mkdirSync(OUT, { recursive: true });
 const shots = mkdtempSync(join(tmpdir(), "aland-home-film-"));
 const play = await playHome({ site: SITE, width: WIDTH, height: HEIGHT, folder: FOLDER, query: `&date=${DATE}&car=fjard`, hour: HOUR });
-const { page, home, wait, press, face, walkTo, getInto, driveHome, driveOut, step, close, reported } = play;
+const { page, home, wait, press, face, walkTo, getInto, facesOut, driveHome, driveOut, step, close, reported } = play;
 // The frame meter measures the machine, which reads as nonsense on a clock that moves a frame at a time.
 await page.evaluate(() => {
   for (const element of document.body.children) if (element instanceof HTMLElement && element.style.right === "0px" && element.querySelector("canvas")) element.style.display = "none";
@@ -71,7 +72,9 @@ await step("playing the film", async () => {
   await visit("bed");
   await visit("balcony", 3);
   const { cars } = await play.look();
-  await getInto(cars.find(({ at }) => Math.hypot(at[0] - home.bays[0].at[0], at[2] - home.bays[0].at[2]) < 3) ?? cars[0]);
+  // Into one standing nose to the door, beside the one driven home, to drive straight out.
+  const fromOwn = ({ at }) => Math.hypot(at[0] - home.bays[0].at[0], at[2] - home.bays[0].at[2]);
+  await getInto(cars.filter(facesOut).sort((a, b) => fromOwn(a) - fromOwn(b))[0] ?? cars[0]);
   await wait(1);
   const driving = await play.look();
   await driveOut({ at: driving.car.at, yaw: driving.car.yaw });

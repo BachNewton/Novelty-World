@@ -102,6 +102,7 @@ const atHome = (id) =>
   page.evaluate(async (id) => {
     const probe = window.__alandDrive;
     const { east, north, drive } = probe.homes.sites().find((site) => site.id === id);
+    probe.dealership.leave();
     probe.look({ east, north, height: 20, yaw: 0, pitch: -0.5 });
     await new Promise(requestAnimationFrame);
     while (probe.stream().loading > 0 || probe.homes.plot(id)?.ready !== true) await new Promise(requestAnimationFrame);

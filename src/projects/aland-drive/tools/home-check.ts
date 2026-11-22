@@ -20,7 +20,7 @@ import { WALL_FLOATS, BLOCK_M } from "../sim/world";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorldManifest } from "../render/tile";
-import { carOnSpot, carClear, isParked, spotOf } from "../homes/garage";
+import { carOnSpot, carClear, footprintOf, isParked, spotOf, stepOut } from "../homes/garage";
 import { layPlot } from "../homes/plot";
 import { DESIGN_IDS } from "../homes/listings";
 import { homeOf } from "../homes/registry";
@@ -41,6 +41,9 @@ const RAM_FROM_M = 9;
 const RAM_MS = [6, 16] as const;
 const RAM_EVERY_M = 2.5;
 const HOME_CRUISE_MS = 4;
+/** Coasting on the handbrake stops a car in about this from the cruise. */
+const HOME_STOPS_M = 1.4;
+const NOSED_STEPS = 420;
 const HOME_STEPS = 6000;
 const HOLDING = { throttle: 0, brake: 0, steer: 0, handbrake: true };
 /** A road's own surface reaches this far from its middle, at its dead end's apron the furthest. */
@@ -192,10 +195,14 @@ for (const [name, { off, at, count, over }] of worst) {
   if (over) broken.push(`${name}: a wheel off the drawn surface at ${over} places`);
 }
 
-const stuckIn = (state: CarState) => {
+/** The first thing a car is in, said for the report, or null. */
+const stuckIn = (state: CarState): string | null => {
   const spot = spotOf(plot, state);
   // Judged from the floor it's on, not its body's lean.
-  return !carClear(home, state.car, spot, [], -PRESSED_IN_M);
+  const solid = home.place.solids.find((each) => !carClear({ place: { ...home.place, solids: [each] } }, state.car, spot, [], -PRESSED_IN_M));
+  if (!solid) return null;
+  const size = solid.kind === "box" ? solid.half : [solid.radiusM, solid.radiusM];
+  return `at ${spot.at.map((value) => value.toFixed(2)).join(",")} in the box at ${solid.centre.map((value) => value.toFixed(2)).join(",")} of ${size.map((value) => value.toFixed(2)).join(" by ")}, ${solid.bottom?.toFixed(2)} to ${solid.top?.toFixed(2)}`;
 };
 
 if (!QUICK) {
@@ -219,7 +226,7 @@ if (!QUICK) {
         const state = drive.stateAt(1);
         const [, , z] = plot.toPlot(state.position);
         drive.step({ throttle: speedOf(state) < 5 ? 0.45 : 0, brake: 0, steer: 0, handbrake: false });
-        if (step % 12 === 0 && z < 6 && stuckIn(drive.stateAt(1))) entered = true;
+        if (step % 12 === 0 && z < 6 && stuckIn(drive.stateAt(1)) !== null) entered = true;
         out = z > home.pads[0].rect[3] - 1;
       }
       if (entered) broken.push(`${id} went into the building driving out of bay ${bayIndex}`);
@@ -262,6 +269,12 @@ if (!QUICK) {
         const inside = home.rooms.some(({ id: room, spaces }) => room !== home.doors[0]?.room && spaces.some(({ low, high }) => bodyX > low[0] && bodyX < high[0] && bodyY > low[1] && bodyY < high[1] && bodyZ > low[2] && bodyZ < high[2]));
         if (inside) through = true;
       }
+      const rest = car.stateAt(1);
+      // Pressed against it at the end, never in it: judged on level ground, where a footprint is the body's own.
+      const [, , , w] = rest.rotation;
+      const level = Math.abs(rest.rotation[0]) + Math.abs(rest.rotation[2]) < 0.02 && Math.abs(w) <= 1;
+      const within = level ? stuckIn(rest) : null;
+      if (within !== null) broken.push(`${id} at ${speed} m/s from ${x.toFixed(1)}, ${z.toFixed(1)} rests in the building, ${within}`);
       rammed++;
       if (through) broken.push(`${id} at ${speed} m/s from ${x.toFixed(1)}, ${z.toFixed(1)} got into a room`);
       else stoppedOutside++;
@@ -269,6 +282,28 @@ if (!QUICK) {
     }
   }
   console.log(`  driven at the building: ${rammed} runs, ${stoppedOutside} stopped outside every room`);
+
+  // Nosed hard against the garage's walls from inside: never in one, and always got out of.
+  let nosed = 0;
+  for (const id of CAR_IDS) {
+    for (const turn of [0, Math.PI / 2, -Math.PI / 2, 0.5, -0.5]) {
+      const bay = home.bays[0];
+      drive.setCar(id);
+      drive.putBack(carOnSpot(plot, id, 0, { at: bay.at, yaw: bay.yaw + Math.PI + turn }).state);
+      for (let step = 0; step < NOSED_STEPS; step++) {
+        const speed = speedOf(drive.stateAt(1));
+        drive.step({ throttle: step < NOSED_STEPS - 120 && speed < 3 ? 0.5 : 0, brake: 0, steer: 0, handbrake: step >= NOSED_STEPS - 120 });
+      }
+      const spot = spotOf(plot, drive.stateAt(1));
+      const what = `${id} nosed ${turn.toFixed(1)} round against the garage's wall`;
+      const within = stuckIn(drive.stateAt(1));
+      if (within !== null) broken.push(`${what} is in it, ${within}`);
+      else if (!isParked(home, id, spot)) broken.push(`${what} can't be got out of: not whole in the garage`);
+      else if (!stepOut(plot, id, spot, [footprintOf(id, spot)])) broken.push(`${what} can't be got out of: no way to stand`);
+      else nosed++;
+    }
+  }
+  console.log(`  nosed against the garage's walls: ${nosed} of ${5 * CAR_IDS.length} clear of them and got out of`);
 
   // The way home: from the road, up the drive and into the bay left free.
   let parkedHome = 0;
@@ -288,7 +323,7 @@ if (!QUICK) {
     for (let step = 0; step < HOME_STEPS; step++) {
       const state = drive.stateAt(1);
       const spot = spotOf(plot, state);
-      const deep = (spot.at[0] - bay.at[0]) * outX + (spot.at[2] - bay.at[2]) * outZ < 0.5;
+      const deep = (spot.at[0] - bay.at[0]) * outX + (spot.at[2] - bay.at[2]) * outZ < HOME_STOPS_M;
       if (deep) {
         for (let held = 0; held < 120; held++) drive.step(HOLDING);
         arrived = true;
@@ -297,7 +332,7 @@ if (!QUICK) {
       drive.step(pilot.input(state));
     }
     const spot = spotOf(plot, drive.stateAt(1));
-    if (arrived && isParked(home, id, spot) && !stuckIn(drive.stateAt(1))) parkedHome++;
+    if (arrived && isParked(home, id, spot) && stuckIn(drive.stateAt(1)) === null) parkedHome++;
     else broken.push(`${id} driven home stops at ${spot.at.map((value) => value.toFixed(1)).join(", ")}, turned ${(((headingOf(drive.stateAt(1).rotation) - plot.yaw) * 180) / Math.PI).toFixed(0)}°, ${CARS[id].car.halfSize[2].toFixed(1)} m half long`);
   }
   console.log(`  driven home up the drive: ${parkedHome} of ${CAR_IDS.length}`);
