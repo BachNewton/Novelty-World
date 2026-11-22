@@ -69,6 +69,8 @@ const VOLUME_MARGIN_M = 0.4;
 const GLASS_TINT = 0.1;
 const GLASS_MIRROR = 0.04;
 const GLASS_MIRROR_GLANCING = 0.7;
+/** A car takes a little more of a room's ambient than the room does, its gloss catching what's round it. */
+const CAR_AMBIENT_LIFT = 1.15;
 
 /** What the page shows for the dealerships: a door's offer, the cover while entering, and inside, what's at hand. */
 export type DealershipReading =
@@ -181,9 +183,8 @@ export function createWalkIn(host: WalkInHost) {
   const roomMaterial = dealerMaterial({ kind: "lamps", light: lighting });
   roomMaterial.name = "dealer-room";
   const sun: LiveSun = { toSun: lighting.overhead };
-  const ambientLift = float(1.15);
   /** A car's colour, lit by its sun overhead, then by the room's ambient, its lamps and the day reaching where it is. */
-  const carHazed = (colour: Node<"vec3">) => colour.mul(lighting.ambient.mul(ambientLift).add(lighting.at(positionWorld, null, null).sum));
+  const carHazed = (colour: Node<"vec3">) => lighting.onCar(colour, CAR_AMBIENT_LIFT);
   const doorGlow = sharedUniform(DOOR_GLOW);
   const doorMaterial = new MeshBasicNodeMaterial();
   doorMaterial.name = "dealer-door";

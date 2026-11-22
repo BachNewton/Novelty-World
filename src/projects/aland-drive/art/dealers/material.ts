@@ -39,12 +39,14 @@ const NIGHT_ROOM = 0.85;
 /** Metres a pixel covers, per metre away, at the game's lens and size. */
 const PIXEL_M_PER_M = (2 * Math.tan((60 * Math.PI) / 360)) / 1007;
 
-/** A room's light as nodes the walk-in writes on entering (`dealership/room-light.ts`), so every room is one shader. */
+/** A place's light as nodes the walk-in writes on entering (`dealership/room-light.ts`), so every place is one shader. */
 export interface LampLight {
-  ambient: Node<"vec3">;
-  mirrors: readonly [Node<"vec3">, Node<"vec3">];
-  /** The light reaching a point, the lamps' and the day's: on a face turned to `normal` (or all of it, for null), and the lamps' highlight along `mirrored`. */
-  at(position: Node<"vec3">, normal: Node<"vec3"> | null, mirrored: Node<"vec3"> | null): { sum: Node<"vec3">; highlight: Node<"vec3"> };
+  /**
+   * The light reaching a face at a point, in the room it's in: that room's ambient, the lamps' and the day's, the
+   * lamps' highlight along `mirrored` where the face's `gloss` takes one, and what the room's gloss mirrors. It writes
+   * statements, so it is called from inside a function.
+   */
+  at(position: Node<"vec3">, normal: Node<"vec3">, mirrored: Node<"vec3">, gloss: Node<"float">): { ambient: Node<"vec3">; sum: Node<"vec3">; highlight: Node<"vec3">; mirrors: readonly [Node<"vec3">, Node<"vec3">] };
 }
 
 /** What the world gives a dealership outside: the hour's lamps, and the season's snow. A gallery may give neither. */
@@ -182,8 +184,7 @@ export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) 
     }
 
     if (lighting.kind === "lamps") {
-      const { ambient, mirrors, at } = lighting.light;
-      const { sum, highlight } = at(positionWorld, normal, mirrored);
+      const { ambient, sum, highlight, mirrors } = lighting.light.at(positionWorld, normal.toVar(), mirrored.toVar(), gloss);
       const lit = painted.mul(ambient.add(sum));
       const room = mix(mirrors[0], mirrors[1], smoothstep(float(0.05), float(0.5), mirrored.y));
       return mix(mix(lit, room, shine).add(highlight.mul(gloss).mul(HIGHLIGHT_SHARE)), painted, glow);
