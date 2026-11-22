@@ -18,6 +18,11 @@ import { inHomeSite, onHomeSite, type HomeSite } from "./sites";
 const UNDER_FLOOR_M = 0.1;
 /** The land is read this finely under a footprint: the ground's own triangles are 4 m. */
 const FOOTING_STEP_M = 0.5;
+/**
+ * A car's body stops this far short of what stands up: the simulation's box is held to within this of the drawn body
+ * (`art/cars/cars.test.ts`), so however it's jammed against a wall no drawn bumper is in it.
+ */
+const BODY_SKIN_M = 0.12;
 /** The drive is laid in points this far apart. */
 const DRIVE_STEP_M = 1;
 /** The drive lies this far over the land where it would cut into it. */
@@ -127,14 +132,14 @@ export function layPlot(site: HomeSite, home: HomeDefinition, origin: { east: nu
   const at: Vector3 = [site.east - origin.east, base, origin.north - site.north];
   const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)];
   const toScene = ([x, y, z]: V3): Vector3 => [at[0] + x * cos + z * sin, at[1] + y, at[2] + z * cos - x * sin];
-  const boxes = home.boxes.map(
-    ({ low, high, surface }): BuiltBox => ({
-      centre: toScene([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2]),
-      half: [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2],
-      yaw,
-      surface,
-    }),
-  );
+  const boxes = home.boxes.flatMap(({ low, high, surface, floor }): BuiltBox[] => {
+    const centre = toScene([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2]);
+    const half: Vector3 = [(high[0] - low[0]) / 2, (high[1] - low[1]) / 2, (high[2] - low[2]) / 2];
+    const drawn: BuiltBox = { centre, half, yaw, surface };
+    if (floor) return [drawn];
+    // As drawn for a wheel, and a skin out for the body alone.
+    return [drawn, { centre, half: [half[0] + BODY_SKIN_M, half[1], half[2] + BODY_SKIN_M], yaw, surface, bodyOnly: true }];
+  });
 
   return {
     site,

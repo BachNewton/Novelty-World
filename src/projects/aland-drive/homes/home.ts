@@ -30,6 +30,8 @@ export interface GarageDoor {
 /** A box of the building as the car meets it. */
 export interface HomeBox extends Space {
   surface: Surface;
+  /** A floor or a step: a wheel's to stand on. Everything else is in a car's body's way, a little before it. */
+  floor?: boolean;
 }
 
 /** A place worth standing: the tools shoot and walk to these, and a test walks to each from the garage. */

@@ -8,9 +8,9 @@
  * simulated car, the player's or one the game drives, touches everything.
  * Another player's car (`remote-cars.ts`) touches the simulated cars and nothing else: its own client keeps it on the
  * ground, so here it has no ground to fall through, and two other cars meeting
- * is for their own clients to work out. A car standing in a garage stops the
- * simulated cars and is nothing to a wheel's ray, which would climb it, nor to
- * another player's car, whose own page has other cars standing there.
+ * is for their own clients to work out. A car standing in a garage, and the skin before a home's wall (`homes/plot.ts`),
+ * stop the simulated cars' bodies and are nothing to a wheel's ray, which would
+ * climb them, nor to another player's car, whose own page has other cars standing there.
  */
 
 const WORLD = 0x0001;
@@ -23,7 +23,7 @@ const groups = (memberships: number, touches: number) => (memberships << 16) | t
 
 export const WORLD_GROUPS = groups(WORLD, EVERYONE);
 export const CAR_GROUPS = groups(CAR, EVERYONE);
-/** A car standing still, as a body alone. */
+/** What stops a body alone: a car standing still, a skin before a wall. */
 export const STANDING_GROUPS = groups(STANDING, CAR);
 export const REMOTE_GROUPS = groups(REMOTE, CAR);
 /** A remote car that has just appeared where another car already is: it touches nothing until they're apart. */

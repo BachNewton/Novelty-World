@@ -226,13 +226,13 @@ function deck(house: House) {
   house.floor([14.3, -16.5, 16.8, SIDE_END], DECK_Y, 0.22, DECK, boards);
   for (const x of [-13.8, -8, -2, 4, 9, 12.4, 16.2]) house.block([x - 0.18, FOOT, -22], [x + 0.18, DECK_Y - 0.22, -21.64], CONCRETE);
   for (const x of [-11, -4.5, 2, 8.5, 15]) house.block([x - 0.15, FOOT, -19], [x + 0.15, DECK_Y - 0.22, -18.7], CONCRETE);
-  // Boarded down to the rock all round, set in under the boards' edge: no low car gets under a deck.
+  // Boarded down to the rock all round, a hair in from the boards' edge: no low car gets under a deck.
   const skirt = (x0: number, z0: number, x1: number, z1: number) => house.block([x0, FOOT, z0], [x1, DECK_Y - 0.22, z1], LARCH);
-  skirt(-14.4, -22.16, 9.4, -22.04);
-  skirt(11.6, -22.16, 16.7, -22.04);
-  skirt(-14.4, -22.04, -14.28, -15.55);
-  skirt(16.58, -22.04, 16.7, SIDE_END - 0.05);
-  skirt(14.3, SIDE_END - 0.17, 15.1, SIDE_END - 0.05);
+  skirt(-14.48, -22.38, 9.4, -22.26);
+  skirt(11.6, -22.38, 16.78, -22.26);
+  skirt(-14.48, -22.26, -14.36, -15.52);
+  skirt(16.66, -22.26, 16.78, SIDE_END - 0.02);
+  skirt(14.3, SIDE_END - 0.14, 15.1, SIDE_END - 0.02);
   house.balustrade({ along: "x", at: -22.31, from: -14.35, to: 9.4, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "x", at: -22.31, from: 11.6, to: 16.65, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "z", at: -14.4, from: -22.25, to: -15.55, y: DECK_Y, out: -1, rail: STEEL });
@@ -255,7 +255,7 @@ function garage(house: House) {
   }
   house.piece({ x: -12.6, z: -8.32, yaw: 0 }, (s) => {
     s.box([-1.2, 0.82, -0.32], [1.2, 0.88, 0.32], "house-oak", {}, []);
-    for (const x of [-1.1, 1.1]) s.box([x - 0.04, 0, -0.26], [x + 0.04, 0.819, 0.26], "dealer-steel-dark");
+    for (const x of [-1.1, 1.1]) s.box([x - 0.04, 0, -0.26], [x + 0.04, 0.816, 0.26], "dealer-steel-dark");
     s.box([-0.9, 0, -0.27], [-0.3, 0.7, 0.25], "wall-red", { pattern: "ribs" });
     s.box([0.4, 0.88, -0.14], [0.85, 1.1, 0.12], "wall-red");
     s.box([-1.2, 1.1, -0.365], [1.2, 2.05, -0.34], "dealer-steel-dark");
@@ -263,7 +263,7 @@ function garage(house: House) {
   }, { solid: { rect: [-1.22, -0.38, 1.22, 0.32], tallM: 1.1 } });
   for (const x of [-7.6, -6.8]) {
     house.piece({ x, z: -8.3 }, (s) => {
-      for (let tyre = 0; tyre < 3; tyre++) s.lathe([[0.2, tyre * 0.235], [0.33, tyre * 0.235], [0.33, tyre * 0.235 + 0.22], [0.2, tyre * 0.235 + 0.22]], 10, "dealer-rubber");
+      for (let tyre = 0; tyre < 3; tyre++) s.lathe([[0.2, 0.004 + tyre * 0.235], [0.33, 0.004 + tyre * 0.235], [0.33, 0.224 + tyre * 0.235], [0.2, 0.224 + tyre * 0.235]], 10, "dealer-rubber");
     }, { solid: { rect: [-0.33, -0.33, 0.33, 0.33], tallM: 0.7 } });
   }
 }

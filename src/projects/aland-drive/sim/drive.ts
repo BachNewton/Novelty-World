@@ -5,7 +5,7 @@ import { blendCarStates, headingOf, speedOf, type CarState, type Vector3 } from 
 import type { EngineRead, Shifting } from "./gearbox";
 import { BuiltGround, type Built } from "./built";
 import { GroundBlocks } from "./ground";
-import { WORLD_GROUPS } from "./groups";
+import { WHEEL_RAY_GROUPS, WORLD_GROUPS } from "./groups";
 import { PhysicsCentre } from "./physics-centre";
 import { RemoteCars } from "./remote-cars";
 import type { RoadPoint } from "./road-net";
@@ -466,7 +466,7 @@ export class Drive {
   castDown(x: number, z: number, fromY: number): RAPIER.RayColliderIntersection | null {
     this.ground.around([{ x, z }]);
     this.rapier.step();
-    return this.rapier.castRayAndGetNormal(new RAPIER.Ray(this.centre.toPhysics([x, fromY, z]), { x: 0, y: -1, z: 0 }), 2 * fromY, true);
+    return this.rapier.castRayAndGetNormal(new RAPIER.Ray(this.centre.toPhysics([x, fromY, z]), { x: 0, y: -1, z: 0 }), 2 * fromY, true, undefined, WHEEL_RAY_GROUPS);
   }
 
   /** Where Rapier's origin is in the world, whole metres east and south. */

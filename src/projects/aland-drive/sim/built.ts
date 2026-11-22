@@ -17,7 +17,7 @@ export interface BuiltBox {
   half: Vector3;
   yaw: number;
   surface: Surface;
-  /** A standing car's: it stops a car's body, and no wheel finds it. */
+  /** A standing car's, or the skin before a wall: it stops a car's body, and no wheel finds it. */
   bodyOnly?: boolean;
 }
 

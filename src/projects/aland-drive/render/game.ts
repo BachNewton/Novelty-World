@@ -2884,7 +2884,11 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     homeMovers.length = 0;
     if (!inside && homes.lit() !== null) {
       homeMovers.push({ x: car.position[0], z: car.position[2], speedMS: speedOf(car) });
-      for (const { x, z } of otherPlaces()) homeMovers.push({ x, z, speedMS: 0 });
+      for (const [peerId, { heard, away }] of others) {
+        if (!heard || away) continue;
+        const [x, , z] = drive.remotes.stateAt(peerId, 1).position;
+        homeMovers.push({ x, z, speedMS: 0 });
+      }
     }
     homes.update(camera.position, seconds, homeMovers, walkIn.home.standingAt, walkIn.home.walker(), walkIn.dealership.holds());
     walkIn.home.update(camera.position);

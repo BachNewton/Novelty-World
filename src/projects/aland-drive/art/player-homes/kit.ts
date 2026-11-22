@@ -62,7 +62,7 @@ export function rug(s: Shell, wide: number, deep: number, field: Paint, border: 
 
 function diningChair(s: Shell, seat: Paint, frame: Paint) {
   for (const x of [-0.19, 0.19]) {
-    for (const z of [-0.185, 0.185]) s.box([x - 0.025, 0, z - 0.025], [x + 0.025, 0.429, z + 0.025], frame);
+    for (const z of [-0.185, 0.185]) s.box([x - 0.025, 0, z - 0.025], [x + 0.025, 0.426, z + 0.025], frame);
     s.box([x - 0.02, 0.481, -0.205], [x + 0.02, 0.84, -0.165], frame);
   }
   s.box([-0.225, 0.43, -0.225], [0.225, 0.48, 0.225], seat, {}, []);
@@ -90,8 +90,8 @@ export const diningSetStands = (wide: number) => halves(wide, 1.82, 0.84);
 
 /** A run of cupboards with a wall behind it: a worktop, a sink and tap, a hob and oven, and shelves of crockery over. */
 export function kitchenRun(s: Shell, wide: number, front: Paint, top: Paint) {
-  s.box([-wide / 2 + 0.03, 0, -0.28], [wide / 2 - 0.03, 0.099, 0.22], "dealer-shade");
-  s.box([-wide / 2, 0.1, -0.3], [wide / 2, 0.859, 0.25], front, { shade: 0.72 }, []);
+  s.box([-wide / 2 + 0.03, 0, -0.28], [wide / 2 - 0.03, 0.096, 0.22], "dealer-shade");
+  s.box([-wide / 2, 0.1, -0.3], [wide / 2, 0.856, 0.25], front, { shade: 0.72 }, []);
   const doors = Math.max(2, Math.round(wide / 0.6));
   const step = wide / doors;
   for (let door = 0; door < doors; door++) {
@@ -121,7 +121,7 @@ export const kitchenRunStands = (wide: number) => halves(wide, 0.64, 0.95);
 
 /** An island with a stone top, three stools on its front and a bowl of apples. */
 export function island(s: Shell, wide: number, front: Paint, top: Paint) {
-  s.box([-wide / 2 + 0.05, 0, -0.4], [wide / 2 - 0.05, 0.859, 0.14], front, { pattern: "boards" });
+  s.box([-wide / 2 + 0.05, 0, -0.4], [wide / 2 - 0.05, 0.856, 0.14], front, { pattern: "boards" });
   s.box([-wide / 2, 0.86, -0.46], [wide / 2, 0.92, 0.46], top, { gloss: 0.45 }, []);
   for (const at of [-1, 0, 1]) {
     s.within({ x: (at * wide) / 3.4, z: 0.56 }, () => {
@@ -259,7 +259,7 @@ export const bedStands: Stands = { rect: [-1.08, -1.2, 1.08, 1.06], tallM: 0.92 
 
 /** A lounger of deck boards with a cushion, its foot to +z. */
 export function lounger(s: Shell, cloth: Paint) {
-  for (const x of [-0.3, 0.25]) s.box([x, 0, -0.7], [x + 0.05, 0.299, 0.84], "house-deck", { shade: 0.8 });
+  for (const x of [-0.3, 0.25]) s.box([x, 0, -0.7], [x + 0.05, 0.296, 0.84], "house-deck", { shade: 0.8 });
   for (let slat = 0; slat < 9; slat++) s.box([-0.34, 0.3, -0.44 + slat * 0.145], [0.34, 0.33, -0.44 + slat * 0.145 + 0.115], "house-deck");
   s.box([-0.3, 0.332, -0.38], [0.3, 0.39, 0.8], cloth, {}, []);
   s.within({ y: 0.36, z: -0.45, pitch: -0.75 }, () => {

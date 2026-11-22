@@ -54,6 +54,8 @@ interface BlockOptions {
   shaded?: readonly [foot: number, head: number];
   /** What a tyre on it is on. */
   surface?: Surface;
+  /** A floor or a step (`HomeBox.floor`). */
+  floor?: boolean;
 }
 
 interface Span {
@@ -173,11 +175,11 @@ export class House {
   }
 
   /** A box: the one thing the building is made of. */
-  block(low: V3, high: V3, coat: Coat, { inside, lined = false, detail = false, stops = !detail, shaded, surface = "asphalt" }: BlockOptions = {}): this {
+  block(low: V3, high: V3, coat: Coat, { inside, lined = false, detail = false, stops = !detail, shaded, surface = "asphalt", floor = false }: BlockOptions = {}): this {
     if (low.some((value, axis) => value >= high[axis])) throw new Error(`a box turned inside out at ${low.join()}`);
     this.blocks.push({ low, high, coat, inside, lined, detail, shaded });
     if (stops) {
-      this.boxes.push({ low, high, surface });
+      this.boxes.push({ low, high, surface, floor });
       this.blocksBody({ low, high });
     }
     return this;
@@ -207,7 +209,7 @@ export class House {
   /** Something to stand on and drive on: a slab whose top is the floor, lined where it's in a room. */
   floor(rect: PlanRect, y: number, thickM: number, coat: Coat, options: Pick<BlockOptions, "inside" | "surface"> = {}): this {
     const [x0, z0, x1, z1] = rect;
-    this.block([x0, y - thickM, z0], [x1, y, z1], coat, { lined: true, ...options });
+    this.block([x0, y - thickM, z0], [x1, y, z1], coat, { lined: true, floor: true, ...options });
     this.floors.push({ outline: rectOutline(rect), height: y });
     return this;
   }
@@ -291,12 +293,14 @@ export class House {
       const [a0, a1] = [Math.min(near, beyond), Math.max(near, beyond)];
       const tread = spanBox({ along, at: centre, from: a0, to: a1, bottom: foot === "open" ? top - TREAD_THICK_M : foot, top }, wideM);
       this.block(tread.low, tread.high, coat, { inside: coat, stops: false });
-      this.boxes.push({ ...tread, surface: "asphalt" });
+      this.boxes.push({ ...tread, surface: "asphalt", floor: true });
       // The body goes on and off a stair by its ends: each step's side is in its way from the stair's foot to a rail's
       // height over it, so nobody walks in under it and up through its treads.
       for (const side of ["left", "right"] as const) {
         const edge = railAt(side);
-        this.blocksBody(spanBox({ along, at: edge, from: a0, to: a1, bottom: foot === "open" ? from[1] : foot, top: top + RAIL_TALL_M }, RAIL_BAR_M));
+        const railed = spanBox({ along, at: edge, from: a0, to: a1, bottom: foot === "open" ? from[1] : foot, top: top + RAIL_TALL_M }, RAIL_BAR_M);
+        this.blocksBody(railed);
+        if (rails.includes(side)) this.boxes.push({ ...railed, surface: "asphalt" });
         if (rails.includes(side) && step % 2 === 0) {
           const middle = (a0 + a1) / 2;
           const post = spanBox({ along, at: edge, from: middle - 0.02, to: middle + 0.02, bottom: top + PROUD_M, top: top + RAIL_TALL_M - 0.06 }, 0.04);
