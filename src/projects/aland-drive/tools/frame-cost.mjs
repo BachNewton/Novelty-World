@@ -7,14 +7,15 @@
 // Prereq: a dev server. Usage:
 //   node src/projects/aland-drive/tools/frame-cost.mjs [--size=3440x1440] [--keys=1,2,...,0] [--folder=<tiles>]
 //     [--draws] [--list] [--top=14] [--image=<folder>] [--save=<file.json>] [--against=<file.json>] [--fragments=written|rasterized|none]
-//     [--hour=11] [--view=chase|cockpit] [--dealerships=town-dealer,...] [name:east,north,height,yaw,pitch ...]
+//     [--hour=11] [--view=chase|cockpit] [--dealerships=town-dealer,...] [--homes=lemland-skerry,...] [name:east,north,height,yaw,pitch ...]
 // --draws attributes the frame's fragments to each draw and so to each pipeline, redrawing the held frame once per draw
 // (a minute or two a view at 3440×1440), and --list prints every draw of the scene pass. --image saves each view's overdraw as a picture beside a screenshot of it.
 // --save keeps the run as JSON and --against prints each view's change from a saved run. Positions are ETRS-TM35FIN
 // metres, as `tools/look.mjs` takes them. --view measures each showcase spot from the chase camera or the driver's seat
 // rather than the view the game was in. --dealerships measures each dealership named, inside and out: the chase view
 // with the car standing in its door's ring, then the walk-in from the middle of its floor towards its windows and from
-// close to a window looking out, the world drawn through them. ALAND_DRIVE_URL overrides the page's address.
+// close to a window looking out, the world drawn through them. --homes measures each home named: the chase view from
+// the road at its drive, then on foot at each of its views. ALAND_DRIVE_URL overrides the page's address.
 
 /* eslint-disable security/detect-non-literal-fs-filename -- a localhost tool reading and writing the files it was told to */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -39,6 +40,7 @@ const TOP = Number(option("top", "14"));
 const HOUR = Number(option("hour", "11"));
 const VIEW = option("view", "");
 const DEALERSHIPS = option("dealerships", "").split(",").filter(Boolean);
+const HOMES = option("homes", "").split(",").filter(Boolean);
 /** The boats' clock, held at one moment so every run sees the same boats where they are then. */
 const SEA_HELD_AT = Date.parse("2026-06-21T10:00:00Z") / 1000;
 const SETTLE_FRAMES = 30;
@@ -95,6 +97,41 @@ const inside = (site, look) =>
     { site, look },
   );
 const lookOf = async (name) => looksInside(await page.evaluate(() => window.__alandDrive.dealership.state().room))[name];
+/** Near a home with its land laid: the car parked on the forecourt, facing out to the road, seen from the chase view. */
+const atHome = (id) =>
+  page.evaluate(async (id) => {
+    const probe = window.__alandDrive;
+    const { east, north, drive } = probe.homes.sites().find((site) => site.id === id);
+    probe.look({ east, north, height: 20, yaw: 0, pitch: -0.5 });
+    await new Promise(requestAnimationFrame);
+    while (probe.stream().loading > 0 || probe.homes.plot(id)?.ready !== true) await new Promise(requestAnimationFrame);
+    probe.homes.park(id, { at: [drive.at[0], drive.at[1], drive.at[2] - 3], yaw: drive.yaw });
+    probe.setCamera("chase");
+  }, id);
+/** On foot at one of a home's views. */
+const onFootAt = (id, name) =>
+  page.evaluate(async ({ id, name }) => {
+    const { homes } = window.__alandDrive;
+    const { views, bays } = homes.sites().find((site) => site.id === id);
+    if (homes.state().site !== id) {
+      homes.park(id, bays[0]);
+      for (let asked = false; homes.state().site !== id; ) {
+        if (!asked && homes.state().reading?.kind === "parked") {
+          homes.getOut();
+          asked = true;
+        }
+        await new Promise(requestAnimationFrame);
+      }
+    }
+    const { at, yaw, pitch } = views.find((view) => view.name === name);
+    homes.standAt(...at, yaw, pitch ?? 0);
+  }, { id, name });
+const homeViews = [];
+for (const id of HOMES) {
+  const names = await page.evaluate((id) => window.__alandDrive.homes.sites().find((site) => site.id === id)?.views.map(({ name }) => name), id);
+  if (!names) throw new Error(`no home ${id}`);
+  homeViews.push({ name: `${id}-chase`, go: () => atHome(id) }, ...names.map((name) => ({ name: `${id}-${name}`, go: () => onFootAt(id, name) })));
+}
 const views = [
   ...KEYS.map((key) => ({ name: `view-${key}`, go: () => page.evaluate((id) => window.__alandDrive.jumpTo(id), key) })),
   ...LOOKS.map(({ name, at }) => ({ name, go: () => page.evaluate((place) => window.__alandDrive.look(place), at) })),
@@ -108,6 +145,7 @@ const views = [
       },
     })),
   ]),
+  ...homeViews,
 ];
 const run = { size: `${WIDTH}x${HEIGHT}`, gpu, stencil: STENCIL, hour: HOUR, views: {} };
 const before = AGAINST ? JSON.parse(readFileSync(AGAINST, "utf8")) : null;
@@ -121,7 +159,7 @@ for (const { name, go } of views) {
       probe.setDay({ hour, held: true });
     }, { seaHeldAt: SEA_HELD_AT, hour: HOUR });
     await go();
-    if (VIEW && !DEALERSHIPS.some((site) => name.startsWith(`${site}-`))) await page.evaluate((view) => window.__alandDrive.setCamera(view), VIEW);
+    if (VIEW && ![...DEALERSHIPS, ...HOMES].some((site) => name.startsWith(`${site}-`))) await page.evaluate((view) => window.__alandDrive.setCamera(view), VIEW);
     await settleFrames(page, SETTLE_FRAMES);
     const measured = await page.evaluate(async ({ samples, draws, image }) => {
       const probe = window.__alandDrive;
