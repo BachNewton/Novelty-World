@@ -77,7 +77,7 @@ const atDoor = (site) =>
     probe.loadAround({ x, z });
     await new Promise(requestAnimationFrame);
     while (probe.stream().loading > 0) await new Promise(requestAnimationFrame);
-    probe.startLine([x + 4, 0, z + 4, x + 8, 0, z + 8], 0);
+    probe.parkAtDoor(site);
     probe.loadAround(null);
     probe.setCamera("chase");
   }, site);

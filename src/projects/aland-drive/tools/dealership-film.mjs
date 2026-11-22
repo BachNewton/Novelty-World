@@ -262,13 +262,14 @@ for (const site of sites) {
     }, door);
     await tick();
     await until(() => window.__alandDrive.stream().loading === 0);
-    await page.evaluate(({ x, z, site }) => {
+    await page.evaluate((site) => {
       const probe = window.__alandDrive;
-      // The car stands in the door's ring, as a player's would.
-      probe.startLine([x + 4, 0, z + 4, x + 8, 0, z + 8], 0);
+      probe.parkAtDoor(site);
       probe.loadAround(null);
       probe.dealership.enterAt(site);
-    }, { ...door, site });
+      // Held only while the place loads: the film is of the world going on.
+      probe.hold(false);
+    }, site);
     await until(() => window.__alandDrive.dealership.state().phase === "inside");
     await page.evaluate((hour) => window.__alandDrive.setDay({ hour, held: true }), HOUR);
     await tick(10);

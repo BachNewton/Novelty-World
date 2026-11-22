@@ -75,7 +75,7 @@ import { audioContext } from "@/shared/lib/sound";
 import { createCarView } from "../art/cars/model";
 import { createCockpit } from "../art/cars/cockpit/view";
 import { createWalkIn, type DealershipReading, type WalkIn } from "../dealership/walk-in";
-import { dealerDoors } from "../dealership/doors";
+import { dealerDoors, parkingAt, type DealerDoor } from "../dealership/doors";
 import { mapDealersOf } from "../map/dealers";
 import { fitCarVolume, placeCarVolume } from "../art/car-volume";
 import { createRemoteCarViews, lightsOf } from "./remote-cars";
@@ -357,6 +357,8 @@ export interface GameProbe {
   startChallenge: (id: string) => Promise<void>;
   /** Walking round a dealership: going in at one by its site, standing, sitting, leaving, and where things stand. */
   dealership: Pick<WalkIn, "enterAt" | "standAt" | "clearance" | "sitAt" | "leave" | "state" | "doors">;
+  /** Parks the car outside a dealership's door, as a player arriving would. */
+  parkAtDoor: (site: string) => void;
   /** The challenge being played, as its run stands, or null. */
   challenge: () => ChallengeProbe | null;
   /** The scripted driver along the challenge's route, from where the car is on it. */
@@ -1392,6 +1394,10 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     }
   };
 
+  const parkOutside = (door: DealerDoor) => {
+    const { x, z, heading } = parkingAt(door);
+    drive.placeAt({ x, y: world.height(x, z), z, heading, along: 0, distance: 0 });
+  };
   const walkIn = createWalkIn({
     renderer,
     scene,
@@ -1401,9 +1407,10 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     daylight: { sun, light: landAtHour(night, vec3(1, 1, 1)) },
     car: () => drive.stateAt(1),
     carId: () => drive.carId,
-    takeCar: (id) => {
+    takeCar: (id, door) => {
       keepCar(id);
       setCar(id);
+      parkOutside(door);
     },
     walk: () => controls.walk(),
     units: () => useUnits.getState().units,
@@ -3215,6 +3222,12 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
         challengeBoard.add(challenge);
       },
       dealership: walkIn,
+      parkAtDoor: (site) => {
+        const door = dealerDoors(manifest.worldOrigin).find((each) => each.site.id === site);
+        if (!door) throw new Error(`no dealership at ${site}`);
+        parkOutside(door);
+        autopilot = null;
+      },
       startChallenge: (id) => {
         const onLine = new Promise<void>((resolve) => {
           placedWaiters.push(resolve);

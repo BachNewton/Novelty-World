@@ -101,7 +101,7 @@ export interface WalkInHost {
   car: () => CarState;
   carId: () => CarId;
   /** Makes a car the player's, as the Cars page does: drives it outside and keeps it. */
-  takeCar: (id: CarId) => void;
+  takeCar: (id: CarId, door: DealerDoor) => void;
   walk: () => WalkInput;
   units: () => Units;
   hour: () => number;
@@ -394,7 +394,7 @@ export function createWalkIn(host: WalkInHost) {
   };
 
   const take = (car: StandingCar) => {
-    if (car.id !== host.carId()) host.takeCar(car.id);
+    if (room && car.id !== host.carId()) host.takeCar(car.id, room.door);
   };
 
   /** The revs a car's engine is at, climbing towards what the throttle asks and falling back to idle. */

@@ -46,8 +46,7 @@ for (const site of sites) {
       probe.loadAround({ x, z });
       await new Promise(requestAnimationFrame);
       while (probe.stream().loading > 0) await new Promise(requestAnimationFrame);
-      // The car stands in the door's ring, as a player's would.
-      probe.startLine([x + 4, 0, z + 4, x + 8, 0, z + 8], 0);
+      probe.parkAtDoor(site);
       probe.loadAround(null);
       probe.dealership.enterAt(site);
       while (probe.dealership.state().phase !== "inside") await new Promise(requestAnimationFrame);
