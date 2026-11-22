@@ -152,6 +152,13 @@ class RemoteCar {
     }
   }
 
+  /** Stands where its car is, with no step to steer it there, so touching nothing. */
+  follow(nowMs: number): void {
+    this.target = this.timeline.sample(nowMs);
+    this.put(this.target);
+    this.before = this.after = this.target;
+  }
+
   settle(): void {
     const { x, y, z, w } = this.body.rotation();
     const velocity = point(this.body.linvel());
@@ -232,6 +239,15 @@ export class RemoteCars {
   /** A simulated car has been put here rather than driven: every stand-in it could be inside touches nothing until they're apart. */
   placed(at: Vector3): void {
     for (const remote of this.cars.values()) if (remote.near(at)) remote.fade();
+  }
+
+  /**
+   * Puts every stand-in where its car is at a time on the clock states are heard by, for a page whose drive is held
+   * while the world goes on: nothing steps, and none touches anything until it's steered clear.
+   */
+  follow(ms: number): void {
+    this.clockMs = ms;
+    for (const remote of this.cars.values()) remote.follow(ms);
   }
 
   /** Before the world steps, with where every simulated car is. */

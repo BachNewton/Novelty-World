@@ -22,6 +22,7 @@ export const lightsOf = ({ head, brake, reverse }: CarLamps): CarLights => ({ he
 export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node<"vec3">) => Node<"vec3">) {
   const arts = new Map<CarId, CarArt>();
   const views = new Map<string, { car: CarId; view: View }>();
+  let inSight = true;
 
   const artFor = (car: CarId) => {
     let art = arts.get(car);
@@ -64,6 +65,7 @@ export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node
         shown = { car, view: carOnRoad(scene, sun, artFor(car), { hazed }) };
         views.set(id, shown);
       }
+      for (const object of shown.view.objects) object.visible = inSight;
       shown.view.draw(state);
       shown.view.setLights(lightsOf(state.lamps));
     },
@@ -79,8 +81,12 @@ export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node
         braking: state.lamps.brake,
       };
     },
+    /** Whether the cars are to be seen from the next draw on. Their views are kept, so coming back compiles nothing. */
+    show(on: boolean) {
+      inSight = on;
+    },
     /** Whether a car was drawn on the last frame. */
-    drawn: (id: string) => views.has(id),
+    drawn: (id: string) => inSight && views.has(id),
     forget,
     dispose() {
       for (const id of [...views.keys()]) forget(id);
