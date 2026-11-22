@@ -63,6 +63,9 @@ export interface Walked {
   cars: () => readonly FootCar[];
 }
 
+/** How far the instruments light for a player sat in a standing car: one node, so every seat is one shader. */
+export const SEATED_GLOW = float(0.6);
+
 export interface FootHost {
   renderer: WebGPURenderer;
   camera: PerspectiveCamera;
@@ -165,7 +168,7 @@ export function createFoot({ renderer, camera, units, hour }: FootHost) {
     carAtHand,
     sitIn(car: FootCar, lit: { sun: Sun; hazed: (colour: Node<"vec3">) => Node<"vec3"> }) {
       standUp();
-      const cockpit = createCockpit(carSpec(car.id), { ...lit, glowing: float(0.6), units: units(), glass: car.view.art.glass });
+      const cockpit = createCockpit(carSpec(car.id), { ...lit, glowing: SEATED_GLOW, units: units(), glass: car.view.art.glass });
       car.view.pivot.add(cockpit.interior);
       car.view.pivot.children.unshift(car.view.pivot.children.pop() ?? cockpit.interior);
       const chaseShell = car.view.shell.geometry;

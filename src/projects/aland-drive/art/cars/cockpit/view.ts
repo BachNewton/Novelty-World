@@ -43,6 +43,8 @@ export interface CockpitReading {
   outsideC: number;
 }
 
+/** Instruments that don't light: one node, as cockpits that share one share their shader. */
+const UNLIT = float(0);
 const KMH_A_MS = 3.6;
 const MPH_A_KMH = 1 / 1.609344;
 
@@ -52,7 +54,7 @@ const speedScale = (topKmh: number, units: Units) => {
   return Math.ceil((top + 5) / 20) * 20;
 };
 
-export function createCockpit(spec: CarSpec, { sun, hazed, glowing = float(0), units, glass = null }: CockpitOptions) {
+export function createCockpit(spec: CarSpec, { sun, hazed, glowing = UNLIT, units, glass = null }: CockpitOptions) {
   if (spec.id === undefined) throw new Error(`${spec.name} isn't a car a player drives`);
   const tuning = TUNINGS[spec.id];
   const parts = buildCockpit(spec);
@@ -72,7 +74,7 @@ export function createCockpit(spec: CarSpec, { sun, hazed, glowing = float(0), u
     light: frame.style.lightDials,
   });
   let sheet = drawDialSheet(faces());
-  const { material, setSheet } = cockpitMaterial({ sun, sheet, hazed, glowing });
+  const { material, setSheet, dropSheet } = cockpitMaterial({ sun, hazed, glowing });
   const geometry = cockpitGeometry(parts.soup, parts.openness);
   const shell: BufferGeometry = geometryOf(parts.shell);
   const interior = new Mesh(geometry, material);
@@ -98,6 +100,7 @@ export function createCockpit(spec: CarSpec, { sun, hazed, glowing = float(0), u
   // The painted parts wear the car's own paint, read from its state as the body's is.
   let paint = paints[0];
   const fit = () => {
+    setSheet(sheet);
     fitCockpit(parts.shade, dialsOf(), parts.wheel, { paint: paint.colour, glow: frame.style.colours.glow, clusterAt: [cluster.x, cluster.h + frame.ground, cluster.z] });
   };
   const radiansPerSteer = (frame.style.turnsToLock * Math.PI * 2) / tuning.steering.lock;
@@ -109,7 +112,7 @@ export function createCockpit(spec: CarSpec, { sun, hazed, glowing = float(0), u
     /** The driver's eye in the car's own frame. */
     eye: new Vector3(...parts.eye),
     parts,
-    /** Hands this car's dials, wheel and cabin to the cockpit material, which one cockpit at a time uses. */
+    /** Hands this car's dials, their sheet, its wheel and cabin to the cockpit material, which one cockpit at a time uses. */
     fit,
     read(car: CarState, { engine, hour, outsideC }: CockpitReading) {
       const coat = paintAt(paints, car.paint);
@@ -137,15 +140,15 @@ export function createCockpit(spec: CarSpec, { sun, hazed, glowing = float(0), u
       shownUnits = next;
       const old = sheet;
       sheet = drawDialSheet(faces());
-      setSheet(sheet);
-      old.dispose();
       fit();
+      old.dispose();
     },
     dispose() {
       geometry.dispose();
       shell.dispose();
       material.dispose();
       insideGlass?.material.dispose();
+      dropSheet(sheet);
       sheet.dispose();
     },
   };

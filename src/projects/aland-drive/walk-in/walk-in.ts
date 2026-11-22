@@ -1,4 +1,5 @@
 import type { Matrix4, PerspectiveCamera, Scene, WebGPURenderer } from "three/webgpu";
+import type { CarArts } from "../art/cars/model";
 import type { ExteriorId } from "../art/dealers";
 import type { DealerDoor } from "../dealership/doors";
 import { createDealershipWalkIn, type DealershipReading } from "../dealership/walk-in";
@@ -32,6 +33,8 @@ export interface WalkInHost {
   frameOf: (site: ExteriorId) => Matrix4;
   rooms: RoomMaterials;
   homes: HomeViews;
+  /** Car art, shared with the car being driven. */
+  arts: CarArts;
   /** A car's light where homes are. */
   carLight: HomeVisitsHost["carLight"];
   car: () => CarState;

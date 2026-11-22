@@ -1,5 +1,5 @@
-import { Group, type Node, type Object3D, type PerspectiveCamera, type Scene, type WebGPURenderer } from "three/webgpu";
-import { createCarView } from "../art/cars/model";
+import { Group, type Node, type Object3D, type Scene } from "three/webgpu";
+import { carViewOf, type CarArts } from "../art/cars/model";
 import { paintsOf } from "../art/cars/paints";
 import { emptyVolume } from "../art/car-volume";
 import type { Sun } from "../art/sun";
@@ -10,7 +10,6 @@ import type { AtHome, HomeViews } from "../render/homes";
 import type { Built } from "../sim/built";
 import { CARS as TUNINGS, type CarId } from "../sim/cars";
 import { headingOf, speedOf, type CarState } from "../sim/car-state";
-import { compileWhole } from "../walk-in/compile";
 import type { Foot, FootCar } from "../walk-in/foot";
 import { boxCorners } from "../walk-in/plan";
 import type { Spot } from "../walk-in/place";
@@ -34,7 +33,7 @@ import { HOME_SITES } from "./sites";
 const STILL_MS = 0.6;
 /** A stopped car's way out is found again once it has moved this far. */
 const FOUND_AGAIN_M = 0.05;
-/** A player's car this near a home has its standing twin ready, so getting out is at once. */
+/** A player's car this near a home has its garage's cars standing. */
 const READY_M = 150;
 /** The tools' ways on foot are found on a grid this fine, to this near where they go. */
 const WAY_CELL_M = 0.2;
@@ -48,12 +47,12 @@ export type HomeReading =
   | { kind: "on-foot"; name: string; car: { id: CarId; yours: boolean; seated: boolean; revving: boolean } | null };
 
 export interface HomeVisitsHost {
-  renderer: WebGPURenderer;
   scene: Scene;
-  camera: PerspectiveCamera;
   foot: Foot;
   views: HomeViews;
-  /** A car's light where homes are, the player's own car's too, so a standing one needs no pipeline of its own. */
+  /** Car art, shared with the car being driven. */
+  arts: CarArts;
+  /** A car's light where homes are, the player's own car's too, so a standing one's shaders are the ones it's driven in. */
   carLight: { sun: Sun; hazed: (colour: Node<"vec3">) => Node<"vec3"> };
   car: () => CarState;
   carId: () => CarId;
@@ -75,10 +74,7 @@ export interface HomeVisitsHost {
 interface CarShown {
   id: CarId;
   holder: Group;
-  view: ReturnType<typeof createCarView>;
-  /** Its pipelines are built: it may join the world. */
-  ready: Promise<void>;
-  isReady: boolean;
+  view: ReturnType<typeof carViewOf>;
 }
 
 interface Kept extends FootCar {
@@ -93,46 +89,39 @@ interface Garage {
 }
 
 export function createHomeVisits(host: HomeVisitsHost) {
-  const { renderer, scene, camera, foot, views, carLight } = host;
+  const { scene, foot, views, carLight, arts } = host;
   const garages = new Map<string, Garage>();
   /** The home the player is on foot at. */
   let at: { garage: Garage; plot: LaidPlot; yours: Kept } | null = null;
-  /** A twin of the car being driven, hidden, for the moment it's got out of. */
-  let spare: CarShown | null = null;
   let parked: { key: CarState["position"]; car: CarId; way: { plot: LaidPlot; out: Footing & { yaw: number } } | null } | null = null;
   let shown = "";
-  let disposed = false;
+  /*
+   * Coming to a home builds nothing on the drive's thread: its cars' shaders are every car's (`render/car-shaders.ts`),
+   * and their art is built here, before the drive, for the cars every garage starts with, which are so decided by the
+   * car the player starts in, however many homes there are. The car got out of stands in the art it was driven in.
+   */
+  const startedIn = host.carId();
+  const standFirst = new Set(HOME_SITES.flatMap(({ design }) => firstCars(homeOf(design).bays.length, startedIn)));
+  const readyArt = [...standFirst].map((id) => arts.hold(carSpec(id)));
   /** While a car is being got into: its change of car is this system's own, and it stands where it's put. */
   let gettingIn = false;
 
   const showCar = (id: CarId): CarShown => {
     const holder = new Group();
     holder.updateMatrix();
-    const view = createCarView(holder, carLight.sun, carSpec(id), "hero", carLight);
+    const view = carViewOf(holder, carLight.sun, arts.hold(carSpec(id)), carLight);
     view.setLights({ brake: false, reversing: false, headlights: false });
-    const made: CarShown = { id, holder, view, isReady: false, ready: Promise.resolve() };
-    made.ready = compileWhole(renderer, holder, camera, scene).then(() => {
-      made.isReady = true;
-    });
-    return made;
+    return { id, holder, view };
   };
-  const hideCar = ({ holder }: CarShown) => {
+  const dropCar = ({ holder, view }: CarShown) => {
     scene.remove(holder);
-  };
-  const dropCar = (car: CarShown) => {
-    hideCar(car);
-    // A view mid-compile is let finish before its materials go.
-    void car.ready.then(() => car.view.dispose());
+    view.dispose();
   };
   const keep = (plot: LaidPlot, standing: StandingCar, car: CarShown): Kept => {
     const spot = spotOf(plot, standing.state);
     car.view.draw(standing.state);
-    void car.ready.then(() => {
-      const held = [...garages.values()].some(({ cars }) => cars.some((kept) => kept.shown === car));
-      if (disposed || !held) return;
-      scene.add(car.holder as Object3D);
-      orderScene(scene);
-    });
+    scene.add(car.holder as Object3D);
+    orderScene(scene);
     return { id: standing.id, shown: car, standing, view: car.view, spot, state: standing.state, solid: footprintOf(standing.id, spot) };
   };
 
@@ -155,7 +144,7 @@ export function createHomeVisits(host: HomeVisitsHost) {
     garages.set(garage.site, garage);
     // The first bay is left free to come home to.
     const bays = plot.home.bays;
-    firstCars(bays.length, host.carId()).forEach((id, index) => {
+    firstCars(bays.length, startedIn).forEach((id, index) => {
       const paint = (index * 3) % paintsOf(carSpec(id)).length;
       garage.cars.push(keep(plot, carOnSpot(plot, id, paint, bays[index + 1]), showCar(id)));
     });
@@ -196,28 +185,10 @@ export function createHomeVisits(host: HomeVisitsHost) {
     const way = wayOut();
     if (!way) return;
     const id = host.carId();
-    if (spare?.id !== id) {
-      if (spare) dropCar(spare);
-      spare = showCar(id);
-    }
-    const twin = spare;
-    if (!twin.isReady) {
-      // Out as it's ready, if they still stand there to get out.
-      void twin.ready.then(() => {
-        if (!disposed && spare === twin && !at && host.carId() === id && !host.held()) getOut();
-      });
-      return;
-    }
     const { plot, out } = way;
     const garage = garageOf(plot);
-    spare = null;
-    const standing = carLeft(host.car(), host.carPaint());
-    const spot = spotOf(plot, standing.state);
-    const yours: Kept = { id, shown: twin, standing, view: twin.view, spot, state: standing.state, solid: footprintOf(id, spot) };
-    twin.view.draw(standing.state);
-    // Already compiled: it stands in the same frame the simulated car goes.
-    scene.add(twin.holder as Object3D);
-    orderScene(scene);
+    // It stands in the same frame the simulated car goes: there's nothing of it to wait for.
+    const yours = keep(plot, carLeft(host.car(), host.carPaint()), showCar(id));
     garage.cars.push(yours);
     at = { garage, plot, yours };
     parked = null;
@@ -230,16 +201,14 @@ export function createHomeVisits(host: HomeVisitsHost) {
     const { garage } = at;
     foot.end();
     garage.cars.splice(garage.cars.indexOf(car), 1);
-    hideCar(car.shown);
-    if (spare) dropCar(spare);
-    // Its view stays as the twin of the car now driven, its pipelines with it.
-    spare = car.shown;
     at = null;
     parked = null;
     standColliders(garage);
     gettingIn = true;
     host.driveCar(car.standing);
     gettingIn = false;
+    // After, so the car driven has its hold on the art before the standing one lets go of its own.
+    dropCar(car.shown);
     host.resumed();
   };
 
@@ -260,32 +229,19 @@ export function createHomeVisits(host: HomeVisitsHost) {
 
   return {
     holds: () => at !== null,
-    /** A frame, driving or on foot: the garages near, and the twin of the car being driven. */
+    /** A frame, driving or on foot: the garages near. */
     update(eye: { x: number; z: number }) {
       const [carX, , carZ] = host.car().position;
-      let nearHome = false;
       for (const { id } of HOME_SITES) {
         const plot = views.plot(id);
         if (!plot) continue;
         const [x, , z] = plot.at;
         const fromCar = (x - carX) * (x - carX) + (z - carZ) * (z - carZ);
-        if (fromCar < READY_M * READY_M && host.groundReady(id)) {
-          nearHome = true;
-          garageOf(plot);
-        }
+        if (fromCar < READY_M * READY_M && host.groundReady(id)) garageOf(plot);
         const garage = garages.get(id);
         if (!garage) continue;
         const seen = host.groundReady(id) && (x - eye.x) * (x - eye.x) + (z - eye.z) * (z - eye.z) < CARS_SEEN_M * CARS_SEEN_M;
         for (const car of garage.cars) car.shown.holder.visible = seen;
-      }
-      if (at) return;
-      const id = host.carId();
-      if (nearHome && spare?.id !== id) {
-        if (spare) dropCar(spare);
-        spare = showCar(id);
-      } else if (!nearHome && spare) {
-        dropCar(spare);
-        spare = null;
       }
     },
     tell() {
@@ -384,7 +340,7 @@ export function createHomeVisits(host: HomeVisitsHost) {
         host.putCar(carOnSpot(plot, host.carId(), host.carPaint(), spot).state);
         parked = null;
       },
-      /** Gets out of the car where it stands, as the press does: it may wait on the standing car's pipelines. */
+      /** Gets out of the car where it stands, as the press does. */
       getOut,
       standAt(x: number, y: number, z: number, yaw: number, pitch = 0) {
         if (!at) throw new Error("not on foot at a home");
@@ -412,9 +368,8 @@ export function createHomeVisits(host: HomeVisitsHost) {
       }),
     },
     dispose() {
-      disposed = true;
       for (const { cars } of garages.values()) for (const car of cars) dropCar(car.shown);
-      if (spare) dropCar(spare);
+      for (const art of readyArt) art.dispose();
     },
   };
 }

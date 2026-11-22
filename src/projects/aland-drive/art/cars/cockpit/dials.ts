@@ -270,6 +270,17 @@ export function drawDialSheet(faces: DialFaces): DataTexture {
       pixels[to + x + 3] = glow[from + x];
     }
   }
+  return asSheet(pixels, width, height);
+}
+
+let blank: DataTexture | null = null;
+
+/** A sheet with nothing on it, of the same kind as a car's: what the cockpits' one shader is built with. */
+export function blankDialSheet(): DataTexture {
+  return (blank ??= asSheet(new Uint8Array(4), 1, 1));
+}
+
+function asSheet(pixels: Uint8Array<ArrayBuffer>, width: number, height: number): DataTexture {
   const texture = new DataTexture(pixels, width, height, RGBAFormat);
   texture.colorSpace = SRGBColorSpace;
   texture.generateMipmaps = true;

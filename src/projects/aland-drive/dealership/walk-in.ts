@@ -265,8 +265,8 @@ export function createDealershipWalkIn(host: DealershipHost) {
     const { at, yaw } = interior.door;
     foot.begin({ place: building.place, frame: building.frame, yaw: building.yaw, cars: () => building.cars }, { x: at[0], y: 0, z: at[1] }, yaw);
     turnedS = 0;
-    // The cars' pipelines are each car's own (a car's material bakes its own numbers): built under the cover, before
-    // the room joins the world, so it opens whole.
+    // Its cars' shaders and pipelines are every car's, built before the drive (`render/car-shaders.ts`): under the
+    // cover each mesh gets its bindings and buffers before the room joins the world, so it opens whole.
     const holding = new Group();
     holding.add(building.built, building.showing, building.depthMesh);
     void compileWhole(renderer, holding, camera, host.scene).then(() => {
@@ -313,6 +313,8 @@ export function createDealershipWalkIn(host: DealershipHost) {
   };
 
   return {
+    /** The light a room's cars are seen in, for their shaders. */
+    carLight,
     /** Starts building every room's definition: after the drive has started, out of the first load's way. */
     ready,
     /** Each door as a ring on the island, painted as a dealership's. */

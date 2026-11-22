@@ -72,7 +72,7 @@ import { bellStrikesBetween, stateFromCar, type DriveAudioState, type Listener, 
 import { yearDay } from "../climate/calendar";
 import { useDriveSoundSettings } from "../audio/settings";
 import { audioContext } from "@/shared/lib/sound";
-import { createCarView } from "../art/cars/model";
+import { carViewOf, createCarArts } from "../art/cars/model";
 import { createCockpit } from "../art/cars/cockpit/view";
 import type { DealershipReading } from "../dealership/walk-in";
 import type { HomeReading } from "../homes/visit";
@@ -83,6 +83,8 @@ import { createHomeViews, shelteredLight, type Mover } from "./homes";
 import { dealerDoors, parkingAt, type DealerDoor } from "../dealership/doors";
 import { mapDealersOf } from "../map/dealers";
 import { fitCarVolume, placeCarVolume } from "../art/car-volume";
+import { createCarShaders } from "./car-shaders";
+import { SEATED_GLOW } from "../walk-in/foot";
 import { createRemoteCarViews, lightsOf } from "./remote-cars";
 import { createTyreParticles } from "./tyre-particles";
 import { createOnlineWorld } from "../net/online-world";
@@ -1401,7 +1403,8 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   // The player's car, as the cars standing in a home's garage, is lit by the room it's in under a roof.
   const rooms = createRoomMaterials({ sun, light: () => landAtHour(night, vec3(1, 1, 1)) });
   const carLight = shelteredLight({ sun, hazed, lighting: rooms.lighting });
-  let carView = createCarView(scene, carLight.sun, carSpec, "hero", { hazed: carLight.hazed });
+  const carArts = createCarArts();
+  let carView = carViewOf(scene, carLight.sun, carArts.hold(carSpec), { hazed: carLight.hazed });
   fitCarVolume(carView.art);
   // The player's own car carries its cockpit, hidden until the driver's seat is the view.
   const cockpitOf = (view: typeof carView, spec: typeof carSpec) => {
@@ -1464,6 +1467,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     rooms,
     homes,
     carLight,
+    arts: carArts,
     car: () => drive.stateAt(1),
     carId: () => drive.carId,
     carPaint: () => drive.paint,
@@ -1524,7 +1528,16 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   cockpit.interior.visible = true;
   nightLights.showAll(true);
   winterLights.showAll(true);
+  // Every light a car is seen in: another player's on the road, the player's and a garage's, from the wheel or sat in,
+  // and a dealership's, sat in.
+  const carShaders = createCarShaders(carSpec, [
+    { sun, hazed, seats: [] },
+    { sun: carLight.sun, hazed: carLight.hazed, seats: [night.lampsOn, SEATED_GLOW] },
+    { ...walkIn.dealership.carLight, seats: [SEATED_GLOW] },
+  ]);
+  scene.add(carShaders.holding);
   await renderer.compileAsync(scene, camera);
+  scene.remove(carShaders.holding);
   await walkIn.compile();
   await nightLights.compile(renderer);
   await forest.compile();
@@ -2321,7 +2334,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     cockpit.dispose();
     carView.dispose();
     carSpec = spec;
-    carView = createCarView(scene, carLight.sun, spec, "hero", { hazed: carLight.hazed });
+    carView = carViewOf(scene, carLight.sun, carArts.hold(spec), { hazed: carLight.hazed });
     fitCarVolume(carView.art);
     ({ cockpit, chaseShell } = cockpitOf(carView, spec));
     showCockpit(wasShown);
@@ -3481,6 +3494,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       unsubscribeUnits();
       cockpit.dispose();
       carView.dispose();
+      carShaders.dispose();
       unbindPageHide();
       onlineWorld?.stop();
       remoteViews.dispose();

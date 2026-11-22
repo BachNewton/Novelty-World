@@ -53,6 +53,33 @@ export function buildCarArt(spec: CarSpec, detail: CarDetail = "hero"): CarArt {
   };
 }
 
+/**
+ * Car art, built once for all who draw a kind of car at the same time: a car got out of stands in the art it was
+ * driven in. Each hold is let go with its `dispose`, and the last takes the art with it.
+ */
+export function createCarArts() {
+  const built = new Map<CarSpec, { art: CarArt; holds: number }>();
+  return {
+    hold(spec: CarSpec): CarArt {
+      let found = built.get(spec);
+      if (!found) built.set(spec, (found = { art: buildCarArt(spec), holds: 0 }));
+      const held = found;
+      held.holds++;
+      return {
+        ...held.art,
+        dispose() {
+          held.holds--;
+          if (held.holds > 0) return;
+          built.delete(spec);
+          held.art.dispose();
+        },
+      };
+    },
+  };
+}
+
+export type CarArts = ReturnType<typeof createCarArts>;
+
 export interface CarViewOptions {
   /** A paint of the car's own choosing, for a car shown rather than driven: a driven car's is its state's. */
   paint?: CarPaint;
@@ -159,7 +186,11 @@ export type CarModel = ReturnType<typeof createCarModel>;
 
 /** A car in the scene, with `setLights` for what a `CarState` doesn't carry. */
 export function createCarView(scene: Object3D, sun: Sun, spec: CarSpec, detail: CarDetail = "hero", options: CarViewOptions = {}) {
-  const art = buildCarArt(spec, detail);
+  return carViewOf(scene, sun, buildCarArt(spec, detail), options);
+}
+
+/** A car in the scene and the art it's drawn in, which goes with it: its own, or a hold on what others share. */
+export function carViewOf(scene: Object3D, sun: Sun, art: CarArt, options: CarViewOptions = {}) {
   const view = carOnRoad(scene, sun, art, options);
   return {
     ...view,

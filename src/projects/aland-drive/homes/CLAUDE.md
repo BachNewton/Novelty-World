@@ -37,7 +37,7 @@ What to know writing one:
 - **A window lights only the rooms it's given.** A room open to another borrows its nearest panes by naming both.
 - **Everything the car or the body meets is said with the thing itself.** What is `detail` is drawn near only and stops nothing.
 - **The far version is made for you**: the outside without its detail, with glass and doors shut. Keep the detail to what's gone at the swap, and the swap is measured (`art/CLAUDE.md`).
-- **The first bay is left free to come home to**, so put the one in line with the drive first. A garage starts with one car fewer than its bays, from the car list, spread down it.
+- **The first bay is left free to come home to**, so put the one in line with the drive first. A garage starts with one car fewer than its bays, from the car list less the one the player started in, spread down it.
 - **Nothing a car can reach is open underneath.** A deck is boarded down to the ground and an outdoor stair closed to it: a low car's body goes under what its drawn roof doesn't.
 - **`views` name what's worth standing at**, the first in the garage. The rules walk to every one and the film visits them.
 
@@ -54,7 +54,7 @@ What to know writing one:
 
 So a site's plot must have nothing of the map's on it: no building, wall, road, placed thing or water. **`tools/home-check.ts` says so of any line**, and how high it stands, and drives every car in, out and at it: run it on a line before committing the line.
 
-`render/homes.ts` draws them. The nearest home within the glass's reach has the one light, its rooms and its standing cars; every other, and every one while the player is in a dealership, has its glass closed. The rooms' pipelines are built before the drive; a standing car's are its own, so they are compiled asynchronously as its garage is first made, and it joins only once they are.
+`render/homes.ts` draws them. The nearest home within the glass's reach has the one light, its rooms and its standing cars; every other, and every one while the player is in a dealership, has its glass closed. **Coming to a home costs the drive nothing to compile or to build.** The rooms' pipelines and every car's are built before the drive (`render/car-shaders.ts`), and so is the art of the cars a garage starts with, which the car the player starts in decides, so they are the same few however many homes there are. The car got out of stands at once, in the art it was driven in. So whatever joins a garage takes its material from the cars' shared nodes (`art/cars/material.ts`) and its art from the game's (`createCarArts`).
 
 ## Coming home and going out
 
