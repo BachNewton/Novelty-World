@@ -35,6 +35,8 @@ const UPPER_CEILING = 6.2;
 /** Halfway through the slab between the storeys, where a storey's room gives over to the next. */
 const BETWEEN = (CEILING + UPPER) / 2;
 const DECK_Y = -0.15;
+/** The hall's walls are in two lifts, and shade as one. */
+const HALL_SHADE = [0, UPPER_CEILING] as const;
 /** Where the side deck ends in its stair down to the rock. */
 const SIDE_END = -11.4;
 /** The sliding doors to the deck and the balcony. */
@@ -73,7 +75,7 @@ const ROOMS: readonly RoomSpec[] = [
     ceiling: ASPEN,
     light: {
       ambient: 0.22,
-      ambientPaint: "house-bulb",
+      ambientPaint: "dealer-light-warm",
       lamps: [warm([2.6, 4.3, -4.2], 0.9, 3.6), warm([1.8, 2.6, -8.1], 0.45, 2.2)],
       mirrors: ["house-slate", "house-plaster"],
     },
@@ -86,7 +88,7 @@ const ROOMS: readonly RoomSpec[] = [
     ceiling: ASPEN,
     light: {
       ambient: 0.22,
-      ambientPaint: "house-bulb",
+      ambientPaint: "dealer-light-warm",
       lamps: [
         ...DOWNLIGHTS.living.map(([x, z]) => down(x, CEILING, z)),
         warm([8.3, 1.8, -13.3], 0.75, 2.6),
@@ -106,7 +108,7 @@ const ROOMS: readonly RoomSpec[] = [
     ceiling: ASPEN,
     light: {
       ambient: 0.22,
-      ambientPaint: "house-bulb",
+      ambientPaint: "dealer-light-warm",
       lamps: [...DOWNLIGHTS.upper.map(([x, z]) => down(x, UPPER_CEILING, z)), warm([-0.6, UPPER + 1.45, -7.4], 0.55, 2.4), warm([7.6, UPPER + 1, -7.1], 0.4, 1.8)],
       mirrors: ["house-oak", "house-aspen"],
     },
@@ -119,7 +121,7 @@ const ROOMS: readonly RoomSpec[] = [
     ceiling: ASPEN,
     light: {
       ambient: 0.16,
-      ambientPaint: "house-bulb",
+      ambientPaint: "dealer-light-warm",
       lamps: [warm([-12.6, 1.9, -9.6], 0.7, 2.6), warm([-10.1, 0.5, -10], 0.5, 1.4, "house-ember"), { kind: "strip", from: [-13.9, 0.3, -14.2], to: [-13.9, 0.3, -10.4], paint: "house-bulb", power: 0.4, reachM: 1.2 }],
       mirrors: ["house-slate", "house-aspen"],
     },
@@ -150,7 +152,7 @@ function ground(house: House) {
   house.wall({ along: "x", at: -0.15, thickM: 0.3, from: -14.5, to: 0.5, bottom: 0, top: CEILING, coat: LARCH, gaps: GARAGE_DOORS.map(({ from, to }) => ({ from, to, bottom: 0, top: DOOR_TALL })) });
   house.wall({ along: "z", at: -14.35, thickM: 0.3, from: -15.5, to: -0.3, bottom: 0, top: CEILING, coat: LARCH, gaps: [{ from: -7.6, to: -5.2, bottom: 2, top: 2.6 }] });
   house.window({ along: "z", at: -14.35, from: -7.6, to: -5.2, bottom: 2, top: 2.6, out: -1, bays: 2, frame: STEEL, rooms: ["garage"] });
-  house.wall({ along: "z", at: 0.35, thickM: 0.3, from: -8.7, to: -0.3, bottom: 0, top: CEILING, coat: LARCH, gaps: [{ from: -7.9, to: -6.6, bottom: 0, top: 2.35 }] });
+  house.wall({ along: "z", at: 0.35, thickM: 0.3, from: -8.7, to: -0.3, bottom: 0, top: CEILING, coat: LARCH, shaded: HALL_SHADE, gaps: [{ from: -7.9, to: -6.6, bottom: 0, top: 2.35 }] });
   house.wall({ along: "x", at: -8.85, thickM: 0.3, from: -14.2, to: 0.5, bottom: 0, top: CEILING, coat: PLASTER });
   house.wall({
     along: "x", at: -1.35, thickM: 0.3, from: 0.5, to: 6, bottom: 0, top: UPPER_CEILING, coat: LARCH,
@@ -158,7 +160,7 @@ function ground(house: House) {
   });
   house.window({ along: "x", at: -1.35, from: 3.1, to: 5.5, bottom: 0.3, top: 5.8, out: 1, bays: 2, bars: [BETWEEN], frame: STEEL, rooms: ["hall", "upper"] });
   house.opening({ along: "x", at: -1.35, from: FRONT_DOOR.from, to: FRONT_DOOR.to, bottom: 0, top: FRONT_DOOR.top, rooms: ["hall"] });
-  house.wall({ along: "z", at: 5.875, thickM: 0.25, from: -8.7, to: -1.5, bottom: 0, top: CEILING, coat: LARCH });
+  house.wall({ along: "z", at: 5.875, thickM: 0.25, from: -8.7, to: -1.5, bottom: 0, top: CEILING, coat: LARCH, shaded: HALL_SHADE });
   house.wall({ along: "x", at: -8.85, thickM: 0.3, from: 5.75, to: 14.3, bottom: 0, top: CEILING, coat: LARCH, gaps: [{ from: 8.1, to: 13.1, bottom: 2.1, top: 2.8 }] });
   house.block([6, FOOT, -9], [14.3, 0, -8.7], CONCRETE);
   house.window({ along: "x", at: -8.85, from: 8.1, to: 13.1, bottom: 2.1, top: 2.8, out: 1, bays: 3, frame: STEEL, rooms: ["living"] });
@@ -201,8 +203,8 @@ function upstairs(house: House) {
   house.block([-1.9, UPPER_CEILING, -17.2], [14.9, 6.62, -6.3], TRIM, { lined: true });
   house.block([-1.2, UPPER_CEILING - 0.03, -17], [14.2, UPPER_CEILING, -14.48], ASPEN, { stops: false });
   // The hall's own walls above the low roofs, and its roof.
-  house.wall({ along: "z", at: 0.35, thickM: 0.3, from: -6.3, to: -1.2, bottom: CEILING, top: UPPER_CEILING, coat: LARCH });
-  house.wall({ along: "z", at: 5.875, thickM: 0.25, from: -6.3, to: -1.5, bottom: CEILING, top: UPPER_CEILING, coat: LARCH });
+  house.wall({ along: "z", at: 0.35, thickM: 0.3, from: -6.3, to: -1.2, bottom: CEILING, top: UPPER_CEILING, coat: LARCH, shaded: HALL_SHADE });
+  house.wall({ along: "z", at: 5.875, thickM: 0.25, from: -6.3, to: -1.5, bottom: CEILING, top: UPPER_CEILING, coat: LARCH, shaded: HALL_SHADE });
   house.block([0.1, UPPER_CEILING, -6.3], [6.2, 6.48, -0.6], TRIM, { lined: true });
 
   const sea = { along: "x", at: -14.42, bottom: UPPER, top: UPPER_CEILING, out: -1, frame: STEEL } as const;
@@ -224,14 +226,21 @@ function deck(house: House) {
   house.floor([14.3, -16.5, 16.8, SIDE_END], DECK_Y, 0.22, DECK, boards);
   for (const x of [-13.8, -8, -2, 4, 9, 12.4, 16.2]) house.block([x - 0.18, FOOT, -22], [x + 0.18, DECK_Y - 0.22, -21.64], CONCRETE);
   for (const x of [-11, -4.5, 2, 8.5, 15]) house.block([x - 0.15, FOOT, -19], [x + 0.15, DECK_Y - 0.22, -18.7], CONCRETE);
+  // Boarded down to the rock all round, set in under the boards' edge: no low car gets under a deck.
+  const skirt = (x0: number, z0: number, x1: number, z1: number) => house.block([x0, FOOT, z0], [x1, DECK_Y - 0.22, z1], LARCH);
+  skirt(-14.4, -22.16, 9.4, -22.04);
+  skirt(11.6, -22.16, 16.7, -22.04);
+  skirt(-14.4, -22.04, -14.28, -15.55);
+  skirt(16.58, -22.04, 16.7, SIDE_END - 0.05);
+  skirt(14.3, SIDE_END - 0.17, 15.1, SIDE_END - 0.05);
   house.balustrade({ along: "x", at: -22.31, from: -14.35, to: 9.4, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "x", at: -22.31, from: 11.6, to: 16.65, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "z", at: -14.4, from: -22.25, to: -15.55, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "z", at: 16.71, from: -22.25, to: SIDE_END - 0.05, y: DECK_Y, out: 1, rail: STEEL });
   house.balustrade({ along: "x", at: SIDE_END - 0.06, from: 14.35, to: 15.05, y: DECK_Y, out: 1, rail: STEEL });
   // Down to the rock by the water, and round to the drive.
-  house.stairs({ from: [10.5, FOOT, -27.8], to: [10.5, DECK_Y, -22.4], wideM: 2.1, coat: DECK, foot: "open", rails: ["left", "right"], rail: STEEL });
-  house.stairs({ from: [15.85, -2.2, SIDE_END + 3.2], to: [15.85, DECK_Y, SIDE_END], wideM: 1.5, coat: DECK, foot: "open", rails: ["left", "right"], rail: STEEL });
+  house.stairs({ from: [10.5, FOOT, -27.8], to: [10.5, DECK_Y, -22.4], wideM: 2.1, coat: DECK, foot: FOOT, rails: ["left", "right"], rail: STEEL });
+  house.stairs({ from: [15.85, -2.2, SIDE_END + 3.2], to: [15.85, DECK_Y, SIDE_END], wideM: 1.5, coat: DECK, foot: FOOT, rails: ["left", "right"], rail: STEEL });
 }
 
 function garage(house: House) {
@@ -335,7 +344,8 @@ export function waterfrontHouse(): HomeDefinition {
     ],
     bays: BAYS,
     standby: { at: [4.5, 0, 4.5], yaw: OUT },
-    parking: [[-14.15, -8.65, 0.15, -0.22]],
+    // Into the walls round it, so a car nosed against one is still in; only the doors' side is strict.
+    parking: [[-14.5, -9, 0.5, -0.22]],
     footprints: [
       { rect: [-14.5, -9, 0.5, 0], y: 0 },
       { rect: [0.5, -9, 6, 0], y: 0 },

@@ -125,13 +125,16 @@ function lampCone(lamp: Lamp, towardsLamp: Node<"vec3">): Node<"float"> {
 const worldMirrored = (mirrored: Node<"vec3">) => mix(linear("tree-spruce"), mix(linear("sky"), linear("water"), smoothstep(float(0.2), float(0.8), mirrored.y)), smoothstep(float(-0.02), float(0.06), mirrored.y));
 const glossShine = (gloss: Node<"float">, normal: Node<"vec3">, toCamera: Node<"vec3">) => gloss.mul(mix(float(0.22), float(1), float(1).sub(normal.dot(toCamera).max(0)).pow(3)));
 
-/** A pane as a far version's shut one is drawn (`SHUT_GLASS`), so glass seen from outside can close to exactly that. */
-export function glassSeenShut({ sun, lampsOn = float(0), inLand = (colour: Node<"vec3">) => colour }: { sun: Sun } & Outdoors, hazed: (color: Node<"vec3">) => Node<"vec3">, normal: Node<"vec3">): Node<"vec3"> {
+/**
+ * A pane as a far version's shut one is drawn (`SHUT_GLASS`), so glass seen from outside can close to exactly that. Its
+ * amber by night is as much as it's `closed`: open, the lit room itself shows behind it.
+ */
+export function glassSeenShut({ sun, lampsOn = float(0), inLand = (colour: Node<"vec3">) => colour }: { sun: Sun } & Outdoors, hazed: (color: Node<"vec3">) => Node<"vec3">, normal: Node<"vec3">, closed: Node<"float">): Node<"vec3"> {
   const toCamera = cameraPosition.sub(positionWorld).normalize();
   const lit = linear("wall-glass").mul(float(SUN_AMBIENT).add(normal.dot(towardsSun(sun)).max(0).mul(SUN_SHARE)));
   const byDay = mix(lit, worldMirrored(reflect(toCamera.negate(), normal)), glossShine(float(SHUT_GLASS.gloss), normal, toCamera));
   const lamplit = inLand(linearToken("night-window-warm").mul(NIGHT_ROOM));
-  return hazed(mix(byDay, lamplit, float(SHUT_GLASS.lit).mul(lampsOn)));
+  return hazed(mix(byDay, lamplit, float(SHUT_GLASS.lit).mul(lampsOn).mul(closed)));
 }
 
 export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) => Node<"vec3"> = (color) => color): MeshBasicNodeMaterial {

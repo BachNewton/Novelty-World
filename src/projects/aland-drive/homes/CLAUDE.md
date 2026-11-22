@@ -38,6 +38,7 @@ What to know writing one:
 - **Everything the car or the body meets is said with the thing itself.** What is `detail` is drawn near only and stops nothing.
 - **The far version is made for you**: the outside without its detail, with glass and doors shut. Keep the detail to what's gone at the swap, and the swap is measured (`art/CLAUDE.md`).
 - **The first bay is left free to come home to**, so put the one in line with the drive first. A garage starts with one car fewer than its bays, from the car list, spread down it.
+- **Nothing a car can reach is open underneath.** A deck is boarded down to the ground and an outdoor stair closed to it: a low car's body goes under what its drawn roof doesn't.
 - **`views` name what's worth standing at**, the first in the garage. The rules walk to every one and the film visits them.
 
 `homes/homes.test.ts` holds every design to the rules (`homes/rules.ts`): its limits and its plot, every car on the list standing in every bay and swept out through its door, every view walked to from the garage, nobody walked off a floor or stuck, and no car fitted into a wall.

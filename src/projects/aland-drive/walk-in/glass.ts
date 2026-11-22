@@ -32,6 +32,7 @@ interface FromOutside extends Outdoors {
 /** A room's glass, and a home's with `outside`: its geometry's front faces out of the building. */
 export function glassMaterial(lighting: RoomLighting, outside?: FromOutside) {
   const closed = sharedUniform(0);
+  const goneNow = () => smoothstep(float(GLASS_CLOSES_M[0]), float(GLASS_CLOSES_M[1]), cameraPosition.sub(positionWorld).length()).max(closed);
   const material = new MeshBasicNodeMaterial();
   material.name = outside ? "home-glass" : "dealer-window";
   const toEye = cameraPosition.sub(positionWorld).normalize();
@@ -47,13 +48,13 @@ export function glassMaterial(lighting: RoomLighting, outside?: FromOutside) {
     material.colorNode = Fn(() => {
       const normal = normalWorld.normalize().toVar();
       const colour = fromInside.toVar();
+      const shut = goneNow().toVar();
       If(frontFacing, () => {
-        colour.assign(glassSeenShut(outside, outside.hazed, normal));
+        colour.assign(glassSeenShut(outside, outside.hazed, normal, shut));
       });
       return colour;
     })();
-    const away = cameraPosition.sub(positionWorld).length();
-    const gone = smoothstep(float(GLASS_CLOSES_M[0]), float(GLASS_CLOSES_M[1]), away).max(closed);
+    const gone = goneNow();
     material.opacityNode = frontFacing.select(mix(mix(float(OUT_MIRROR), float(OUT_MIRROR_GLANCING), glancing), float(1), gone), cover);
   } else {
     material.colorNode = fromInside;

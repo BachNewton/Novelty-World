@@ -101,7 +101,9 @@ export function sortBlocks(blocks: readonly Block[], rooms: readonly FacedRoom[]
       if (left.length === 0) continue;
 
       const draw = (shell: Shell, rects: readonly PlanRect[], coat: Coat) => {
-        const { finish = {} } = coat;
+        // Boards run up a wall; on a floor, a soffit or a ceiling they are laid, or they'd cross it at 45 degrees.
+        const given = coat.finish ?? {};
+        const finish: Finish = axis === 1 && given.pattern === "boards" ? { ...given, pattern: "planks" } : given;
         for (const rect of rects) {
           const corners = cornersOf(axis, sign, plane, rect);
           let { shade } = finish;

@@ -28,9 +28,10 @@ const REACH_M = 6000;
 const UNMEASURED_SWAP_M = 300;
 /** Its forecourt and drive are gone into the land's own colour by here. */
 const WORKS_REACH_M = 1500;
-/** An edge of the earthworks steeper than this, as its normal's lean, is its battered side, a shade darker. */
-const BATTERED = 0.985;
-const BATTER_SHADE = 0.82;
+/** The earthworks' shade by their normal's lean: none on a top this level, all of it on a battered side. */
+const LEVEL = 0.998;
+const BATTERED = 0.966;
+const BATTER_SHADE = 0.93;
 /** A car this near a garage door's middle opens it, and one this near and quick has it open already. */
 const OPENS_FROM_M = 16;
 const OPEN_BY_M = 7;
@@ -123,18 +124,39 @@ function panelSides({ positions, normals, surface, triangles }: Soup): [out: Sou
   return [side(false), side(true)];
 }
 
+/** The earthworks as they're drawn: the car's own triangles, shaded smoothly from a level top into the battered sides. */
 function worksSoup({ works: { positions, indices } }: LaidPlot): Soup {
-  const shell = new Shell();
+  const normalAt = new Float32Array(positions.length);
   const corner = (index: number): V3 => [positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]];
   const edge = new Vector3();
   const other = new Vector3();
   for (let first = 0; first < indices.length; first += 3) {
     const [a, b, c] = [corner(indices[first]), corner(indices[first + 1]), corner(indices[first + 2])];
     edge.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(other.set(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
-    const shade = edge.y < BATTERED ? BATTER_SHADE : 1;
-    shell.tri(a, b, c, "dealer-gravel", { pattern: "speckle" }, [shade, shade, shade]);
+    for (let side = 0; side < 3; side++) {
+      const at = indices[first + side] * 3;
+      normalAt[at] += edge.x;
+      normalAt[at + 1] += edge.y;
+      normalAt[at + 2] += edge.z;
+    }
   }
-  return shell.build();
+  for (let at = 0; at < normalAt.length; at += 3) {
+    edge.set(normalAt[at], normalAt[at + 1], normalAt[at + 2]).normalize();
+    normalAt.set([edge.x, edge.y, edge.z], at);
+  }
+  const shadeOf = (index: number) => {
+    const battered = Math.min(1, Math.max(0, (LEVEL - normalAt[index * 3 + 1]) / (LEVEL - BATTERED)));
+    return 1 - battered * (1 - BATTER_SHADE);
+  };
+  const shell = new Shell();
+  for (let first = 0; first < indices.length; first += 3) {
+    const [a, b, c] = [indices[first], indices[first + 1], indices[first + 2]];
+    shell.tri(corner(a), corner(b), corner(c), "dealer-gravel", { pattern: "speckle" }, [shadeOf(a), shadeOf(b), shadeOf(c)]);
+  }
+  const soup = shell.build();
+  // The shell's faces are flat; made ground is smooth, or a batter round a bend is a row of teeth.
+  for (let vertex = 0; vertex < indices.length; vertex++) soup.normals.set(normalAt.subarray(indices[vertex] * 3, indices[vertex] * 3 + 3), vertex * 3);
+  return soup;
 }
 
 interface Design {

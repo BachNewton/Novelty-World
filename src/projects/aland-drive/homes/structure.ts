@@ -68,6 +68,8 @@ interface Span {
 
 interface WallSpec extends Span {
   thickM: number;
+  /** The heights its shade runs between, its own unless given: a wall built in two lifts takes the two's. */
+  shaded?: readonly [foot: number, head: number];
   coat: Coat;
   inside?: Coat;
   gaps?: readonly Gap[];
@@ -111,6 +113,8 @@ const RAIL_BAR_M = 0.05;
 const POST_EVERY_M = 1.5;
 const FRAME_DEEP_M = 0.12;
 const GLASS_THICK_M = 0.05;
+/** A car meets a window this deep, as the wall round it is: its body rides over a low sill, its drawn nose doesn't. */
+const SHUT_DEEP_M = 0.3;
 const RISE_M = 0.19;
 const TREAD_THICK_M = 0.06;
 /** A post's ends and a bar's, past what they meet, so no two share a plane. */
@@ -181,8 +185,8 @@ export class House {
 
   /** A wall with its openings, lined by each room it faces. */
   wall(spec: WallSpec): this {
-    const { along, at, from, to, bottom, top, thickM, coat, inside, gaps = [] } = spec;
-    const options: BlockOptions = { inside, lined: true, shaded: [bottom, top] };
+    const { along, at, from, to, bottom, top, thickM, coat, inside, gaps = [], shaded = [bottom, top] } = spec;
+    const options: BlockOptions = { inside, lined: true, shaded };
     const piece = (a0: number, a1: number, y0: number, y1: number) => {
       if (a1 - a0 < 1e-6 || y1 - y0 < 1e-6) return;
       const { low, high } = spanBox({ along, at, from: a0, to: a1, bottom: y0, top: y1 }, thickM);
@@ -233,9 +237,8 @@ export class House {
         for (const id of rooms) this.room(id).windows.push({ corners });
       }
     }
-    const shut = spanBox({ along, at, from, to, bottom, top }, GLASS_THICK_M);
-    this.boxes.push({ ...shut, surface: "asphalt" });
-    this.blocksBody(shut);
+    this.boxes.push({ ...spanBox({ along, at, from, to, bottom, top }, SHUT_DEEP_M), surface: "asphalt" });
+    this.blocksBody(spanBox({ along, at, from, to, bottom, top }, GLASS_THICK_M));
     return this;
   }
 
