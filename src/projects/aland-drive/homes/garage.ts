@@ -1,5 +1,5 @@
 import { groundY } from "../art/cars/build";
-import { boxCorners, type PlanBox } from "../dealership/plan";
+import { boxCorners, type PlanBox } from "../walk-in/plan";
 import { carBox, carSpec } from "../dealership/rules";
 import { CAR_IDS, type CarId } from "../sim/cars";
 import { headingOf, LAMPS_OFF, type CarState } from "../sim/car-state";
@@ -121,9 +121,11 @@ const ROUND = (() => {
 /** Where a car goes that's put where another is wished: there if it fits, else moved no more than it must, else a free bay, else outside on standby. */
 export function fitCar(home: HomeDefinition, id: CarId, wished: Spot, others: readonly Footprint[]): Spot {
   const [x, y, z] = wished.at;
+  // Outside, it stays outside; in the garage, in it.
+  const wasParked = home.parking.some((rect) => inRect(rect, x, z));
   for (const [dx, dz] of ROUND) {
     const spot: Spot = { at: [x + dx, y, z + dz], yaw: wished.yaw };
-    if (isParked(home, id, spot) && carClear(home, id, spot, others)) return spot;
+    if ((!wasParked || isParked(home, id, spot)) && carClear(home, id, spot, others)) return spot;
   }
   return home.bays.find((bay) => carClear(home, id, bay, others)) ?? home.standby;
 }
@@ -155,7 +157,7 @@ export function stepOut(plot: LaidPlot, id: CarId, spot: Spot, cars: readonly Fo
     // A spot beside one already found shut in is shut in with it.
     if (closedIn.some((at) => Math.abs(at.x - x) < STEP_OUT_WALK_CELL_M && Math.abs(at.z - z) < STEP_OUT_WALK_CELL_M)) continue;
     const { found, all } = reachable(home.place, solids, { x, y, z }, land, STEP_OUT_WALK_CELL_M, (at) => !home.parking.some((rect) => inRect(rect, at.x, at.z, OUT_OF_GARAGE_M)));
-    if (found) return { x, y, z, yaw: spot.yaw - Math.PI / 2 };
+    if (found) return { x, y, z, yaw: Math.atan2(x - found.x, z - found.z) };
     closedIn.push(...all);
   }
   return null;

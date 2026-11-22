@@ -1,11 +1,11 @@
-import { Shell, type Paint, type Place as Placed, type Soup, type V3 } from "../art/dealers/shell";
+import { SHUT_GLASS, Shell, type Paint, type Place as Placed, type Soup, type V3 } from "../art/dealers/shell";
 import type { Floor, Lamp, PlanRect, Solid, Space, Spot, Window } from "../walk-in/place";
 import { rectOutline } from "../walk-in/place";
 import { HEAD_M } from "../walk-in/walk";
 import type { Surface } from "../sim/surfaces";
 import type { Pad } from "./earthworks";
 import { sortBlocks, sortPieces, type Block, type Coat, type Sorted } from "./faces";
-import type { DriveOut, Footprint, GarageDoor, GlassPane, HomeBox, HomeDefinition, HomeRoom, View } from "./home";
+import type { Footprint, GarageDoor, GlassPane, HomeBox, HomeDefinition, HomeRoom, View } from "./home";
 import { LISTINGS, type DesignId } from "./listings";
 
 /*
@@ -115,8 +115,6 @@ const RISE_M = 0.19;
 const TREAD_THICK_M = 0.06;
 /** A post's ends and a bar's, past what they meet, so no two share a plane. */
 const PROUD_M = 0.004;
-/** Glass as it reads from off: mirroring the world by day, its room's amber by night (`walk-in/glass.ts` fades to it). */
-export const SHUT_GLASS = { gloss: 0.7, lit: 0.55, litTone: "amber" } as const;
 
 const point = (along: Along, a: number, y: number, across: number): V3 => (along === "x" ? [a, y, across] : [across, y, a]);
 
@@ -291,10 +289,11 @@ export class House {
       const tread = spanBox({ along, at: centre, from: a0, to: a1, bottom: foot === "open" ? top - TREAD_THICK_M : foot, top }, wideM);
       this.block(tread.low, tread.high, coat, { inside: coat, stops: false });
       this.boxes.push({ ...tread, surface: "asphalt" });
-      // The body goes on and off a stair by its ends: each step's side is in its way as high as a rail.
+      // The body goes on and off a stair by its ends: each step's side is in its way from the stair's foot to a rail's
+      // height over it, so nobody walks in under it and up through its treads.
       for (const side of ["left", "right"] as const) {
         const edge = railAt(side);
-        this.blocksBody(spanBox({ along, at: edge, from: a0, to: a1, bottom: foot === "open" ? top - TREAD_THICK_M : foot, top: top + RAIL_TALL_M }, RAIL_BAR_M));
+        this.blocksBody(spanBox({ along, at: edge, from: a0, to: a1, bottom: foot === "open" ? from[1] : foot, top: top + RAIL_TALL_M }, RAIL_BAR_M));
         if (rails.includes(side) && step % 2 === 0) {
           const middle = (a0 + a1) / 2;
           const post = spanBox({ along, at: edge, from: middle - 0.02, to: middle + 0.02, bottom: top + PROUD_M, top: top + RAIL_TALL_M - 0.06 }, 0.04);
@@ -364,7 +363,6 @@ export class House {
     parking: readonly PlanRect[];
     footprints: readonly Footprint[];
     pads: readonly Pad[];
-    drive: DriveOut;
     views: readonly View[];
   }): HomeDefinition {
     const { within, land, ...data } = rest;

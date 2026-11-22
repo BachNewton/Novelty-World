@@ -71,6 +71,14 @@ export function placeCarVolume({ position, rotation }: CarState) {
   toVolume.value.compose(at.set(...position), turn.set(...rotation), unscaled).invert();
 }
 
+/** Takes no shape: the car is away and nothing of the world is cut where the player walks, as at a home. */
+export function emptyVolume() {
+  for (const { low, high } of [body, cabin]) {
+    low.value.set(1, 1, 1);
+    high.value.set(-1, -1, -1);
+  }
+}
+
 /** Takes the shape of a room the player walks in: a box in its own frame, which `frame` places in the scene. */
 export function fitRoomVolume(frame: Matrix4, room: Box3) {
   body.low.value.copy(room.min);

@@ -35,8 +35,11 @@ const UPPER_CEILING = 6.2;
 /** Halfway through the slab between the storeys, where a storey's room gives over to the next. */
 const BETWEEN = (CEILING + UPPER) / 2;
 const DECK_Y = -0.15;
+/** Where the side deck ends in its stair down to the rock. */
+const SIDE_END = -11.4;
 /** The sliding doors to the deck and the balcony. */
-const SLIDE = { from: 2, to: 3.6 } as const;
+// Narrower than the narrowest car, as the front door is.
+const SLIDE = { from: 2.1, to: 3.5 } as const;
 const SLIDE_TOP = 2.6;
 const FRONT_DOOR = { from: 1.15, to: 2.45, top: 2.4 } as const;
 const GARAGE_DOORS = [
@@ -218,17 +221,17 @@ function deck(house: House) {
   const boards = { surface: "asphalt" } as const;
   house.floor([-14.5, -22.4, 16.8, -16.5], DECK_Y, 0.22, DECK, boards);
   house.floor([-14.5, -16.5, -9.1, -15.5], DECK_Y, 0.22, DECK, boards);
-  house.floor([14.3, -16.5, 16.8, -9], DECK_Y, 0.22, DECK, boards);
+  house.floor([14.3, -16.5, 16.8, SIDE_END], DECK_Y, 0.22, DECK, boards);
   for (const x of [-13.8, -8, -2, 4, 9, 12.4, 16.2]) house.block([x - 0.18, FOOT, -22], [x + 0.18, DECK_Y - 0.22, -21.64], CONCRETE);
   for (const x of [-11, -4.5, 2, 8.5, 15]) house.block([x - 0.15, FOOT, -19], [x + 0.15, DECK_Y - 0.22, -18.7], CONCRETE);
   house.balustrade({ along: "x", at: -22.31, from: -14.35, to: 9.4, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "x", at: -22.31, from: 11.6, to: 16.65, y: DECK_Y, out: -1, rail: STEEL });
   house.balustrade({ along: "z", at: -14.4, from: -22.25, to: -15.55, y: DECK_Y, out: -1, rail: STEEL });
-  house.balustrade({ along: "z", at: 16.71, from: -22.25, to: -9.05, y: DECK_Y, out: 1, rail: STEEL });
-  house.balustrade({ along: "x", at: -9.06, from: 14.35, to: 15.05, y: DECK_Y, out: 1, rail: STEEL });
+  house.balustrade({ along: "z", at: 16.71, from: -22.25, to: SIDE_END - 0.05, y: DECK_Y, out: 1, rail: STEEL });
+  house.balustrade({ along: "x", at: SIDE_END - 0.06, from: 14.35, to: 15.05, y: DECK_Y, out: 1, rail: STEEL });
   // Down to the rock by the water, and round to the drive.
   house.stairs({ from: [10.5, FOOT, -27.8], to: [10.5, DECK_Y, -22.4], wideM: 2.1, coat: DECK, foot: "open", rails: ["left", "right"], rail: STEEL });
-  house.stairs({ from: [15.85, -2.6, -5.1], to: [15.85, DECK_Y, -9], wideM: 1.5, coat: DECK, foot: "open", rails: ["right"], rail: STEEL });
+  house.stairs({ from: [15.85, -2.2, SIDE_END + 3.2], to: [15.85, DECK_Y, SIDE_END], wideM: 1.5, coat: DECK, foot: "open", rails: ["left", "right"], rail: STEEL });
 }
 
 function garage(house: House) {
@@ -246,7 +249,7 @@ function garage(house: House) {
     for (const x of [-1.1, 1.1]) s.box([x - 0.04, 0, -0.26], [x + 0.04, 0.819, 0.26], "dealer-steel-dark");
     s.box([-0.9, 0, -0.27], [-0.3, 0.7, 0.25], "wall-red", { pattern: "ribs" });
     s.box([0.4, 0.88, -0.14], [0.85, 1.1, 0.12], "wall-red");
-    s.box([-1.2, 1.1, -0.379], [1.2, 2.05, -0.34], "dealer-steel-dark");
+    s.box([-1.2, 1.1, -0.365], [1.2, 2.05, -0.34], "dealer-steel-dark");
     for (const [x, long] of [[-0.8, 0.4], [-0.5, 0.5], [-0.2, 0.3], [0.2, 0.55], [0.6, 0.35]] as const) s.box([x - 0.025, 1.85 - long, -0.338], [x + 0.025, 1.85, -0.31], "dealer-steel");
   }, { solid: { rect: [-1.22, -0.38, 1.22, 0.32], tallM: 1.1 } });
   for (const x of [-7.6, -6.8]) {
@@ -267,14 +270,14 @@ function living(house: House) {
   piece({ x: -4.6, y: 0.021, z: -13.6 }, (s) => kit.lowTable(s, 1.5, 0.8, "house-oak"), { solid: kit.lowTableStands(1.5, 0.8) });
   piece({ x: -7.1, z: -13.7, yaw: Math.PI / 2 }, (s) => kit.armchair(s, "house-rust", "dealer-timber-dark"), { solid: kit.armchairStands });
   piece({ x: -7.9, z: -15.5 }, (s) => kit.floorLamp(s, "house-wool"), { solid: kit.floorLampStands });
-  piece({ x: -1.4, z: -9.48 }, (s) => kit.woodStove(s, CEILING), { solid: kit.woodStoveStands });
-  piece({ x: -6.2, z: -9.2 }, (s) => kit.bookshelf(s, 2.2, 2.2, "house-oak"), { solid: kit.bookshelfStands(2.2, 2.2) });
-  piece({ x: -3.6, y: 1.75, z: -8.998 }, (s) => kit.picture(s, 1.5, 1));
+  piece({ x: -1.4, z: -9.48, yaw: Math.PI }, (s) => kit.woodStove(s, CEILING), { solid: kit.woodStoveStands });
+  piece({ x: -6.2, z: -9.2, yaw: Math.PI }, (s) => kit.bookshelf(s, 2.2, 2.2, "house-oak"), { solid: kit.bookshelfStands(2.2, 2.2) });
+  piece({ x: -3.6, y: 1.75, z: -9.003, yaw: Math.PI }, (s) => kit.picture(s, 1.5, 1));
 
   // The table by the glass, the kitchen behind it.
   piece({ x: 9.2, z: -13.6 }, (s) => kit.diningSet(s, 3, "house-oak", "house-linen"), { solid: kit.diningSetStands(3) });
   for (const x of [8.3, 10.1]) piece({ x, y: CEILING, z: -13.6 }, (s) => kit.pendant(s, 1.2, "house-sea"));
-  piece({ x: 10.6, z: -9.312 }, (s) => kit.kitchenRun(s, 5.2, "house-sea", "house-concrete"), { solid: kit.kitchenRunStands(5.2) });
+  piece({ x: 10.6, z: -9.312, yaw: Math.PI }, (s) => kit.kitchenRun(s, 5.2, "house-sea", "house-concrete"), { solid: kit.kitchenRunStands(5.2) });
   piece({ x: 10, z: -10.98, yaw: Math.PI }, (s) => kit.island(s, 2.8, "house-oak", "house-slate"), { solid: kit.islandStands(2.8) });
   piece({ x: 6.4, z: -15.7 }, (s) => kit.plant(s, 1.3, "house-concrete"), { solid: kit.plantStands });
 
@@ -287,13 +290,13 @@ function living(house: House) {
     s.box([0, 0.02, -0.025], [FRONT_DOOR.to - FRONT_DOOR.from - 0.06, FRONT_DOOR.top - 0.02, 0.025], "house-oak", { pattern: "boards" }, []);
   }, { solid: { rect: [0, -0.03, 1.22, 0.03], tallM: 2.3 } });
 
-  // The sauna, its benches facing the water.
+  // The sauna, the water beside its benches and the stove at their feet.
   piece({ x: -13.56, z: -12.4, yaw: Math.PI / 2 }, (s) => kit.saunaBenches(s, 3.4), { solid: kit.saunaBenchesStands(3.4) });
-  piece({ x: -10.3, z: -9.5 }, kit.saunaStove, { solid: kit.saunaStoveStands });
+  piece({ x: -10.3, z: -9.5, yaw: Math.PI }, kit.saunaStove, { solid: kit.saunaStoveStands });
 
   // Upstairs: a bed looking out over the water, and a corner to read in at the stair's head.
   const y = UPPER;
-  piece({ x: 10.9, y, z: -8.22, yaw: Math.PI }, kit.bed, { solid: kit.bedStands });
+  piece({ x: 10.9, y, z: -7.805, yaw: Math.PI }, kit.bed, { solid: kit.bedStands });
   piece({ x: 10.9, y, z: -11.4 }, (s) => kit.rug(s, 2.8, 1.8, "house-wool", "house-moss"));
   piece({ x: 0.7, y, z: -11.2 }, (s) => kit.rug(s, 2.7, 2.5, "house-linen", "house-rust"));
   piece({ x: 0, y: y + 0.021, z: -10.9, yaw: 0.5 + Math.PI }, (s) => kit.armchair(s, "house-sea", "dealer-timber-dark"), { solid: kit.armchairStands });
@@ -312,8 +315,8 @@ function outdoors(house: House) {
   house.piece({ x: 0, y: UPPER + 0.026, z: -15.75, yaw: Math.PI }, (s) => kit.armchair(s, "house-sea", "house-deck"), { solid: kit.armchairStands });
   for (const x of [-14.1, -7.2, -0.25]) house.piece({ x, y: 2.5, z: 0.001 }, kit.wallLight, { detail: true });
   house.piece({ x: 2.75, y: 2.6, z: -1.199 }, kit.wallLight, { detail: true });
-  for (const x of [-9.1, 1.6, 6.4]) house.piece({ x, y: 2.75, z: -16.501, yaw: Math.PI }, kit.wallLight, { detail: true });
-  for (const [x, z] of [[-14.9, 2.4], [-14.9, 6.4], [8.2, 1.2], [8.2, 5.2]] as const) house.piece({ x, z }, kit.pathLight, { solid: kit.pathLightStands });
+  for (const x of [-9, 14.15]) house.piece({ x, y: 2.75, z: -16.501, yaw: Math.PI }, kit.wallLight, { detail: true });
+  for (const [x, z] of [[-14.3, 2.4], [-14.3, 6.4], [7.8, 1.2], [7.8, 5.2]] as const) house.piece({ x, z }, kit.pathLight, { solid: kit.pathLightStands });
 }
 
 export function waterfrontHouse(): HomeDefinition {
@@ -338,11 +341,11 @@ export function waterfrontHouse(): HomeDefinition {
       { rect: [0.5, -9, 6, 0], y: 0 },
       { rect: [-14.5, -16.5, 14.3, -9], y: 0 },
       { rect: [-14.5, -22.4, 16.8, -16.5], y: DECK_Y - 0.22 },
-      { rect: [14.3, -16.5, 16.8, -9], y: DECK_Y - 0.22 },
+      // The side deck lies on the rock where it rises: no more than up to its boards.
+      { rect: [14.3, -16.5, 16.8, SIDE_END], y: DECK_Y - 0.06 },
       { rect: [-14.5, 0, 8, 8.5], y: 0 },
     ],
     pads: [{ rect: [-14.5, 0, 8, 8.5], y: 0 }],
-    drive: { at: [-7.2, 0, 8.5], yaw: 0, halfWideM: 2.6 },
     views: [
       { name: "garage", at: [-7.2, 0, -7.2], yaw: Math.PI, pitch: -0.1 },
       { name: "hall", at: [2.2, 0, -3.1], yaw: 0, pitch: 0.05 },
@@ -356,7 +359,7 @@ export function waterfrontHouse(): HomeDefinition {
       { name: "bed", at: [8.2, UPPER, -9.4], yaw: -0.3 },
       { name: "balcony", at: [5.6, UPPER, -16.3], yaw: 0.15, pitch: -0.08 },
       { name: "porch", at: [1.8, 0, 2.6], yaw: 0 },
-      { name: "side", at: [15.6, DECK_Y, -12], yaw: 0 },
+      { name: "side", at: [15.6, DECK_Y, -14], yaw: 0 },
     ],
   });
 }

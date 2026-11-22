@@ -5,8 +5,8 @@ import { sharedUniform } from "../art/shared-uniform";
 import { SUN_AMBIENT, SUN_SHARE, type LampLight } from "../art/dealers/material";
 import type { LiveSun } from "../art/sun";
 import type { Paint, V3 } from "../art/dealers/shell";
-import { skyPatches, type SkyPatch } from "../walk-in/panes";
-import { MOST_LAMPS_A_PLACE, MOST_ROOMS, MOST_SPACES, MOST_WINDOWS_A_PLACE, type Lamp, type LitRoom, type RoomLight, type Window } from "../walk-in/place";
+import { skyPatches, type SkyPatch } from "./panes";
+import { MOST_LAMPS_A_PLACE, MOST_ROOMS, MOST_SPACES, MOST_WINDOWS_A_PLACE, type Lamp, type LitRoom, type RoomLight, type Window } from "./place";
 
 /*
  * A place's light as uniforms, so every place is lit by one shader, built before the drive: its light is numbers
@@ -35,6 +35,8 @@ import { MOST_LAMPS_A_PLACE, MOST_ROOMS, MOST_SPACES, MOST_WINDOWS_A_PLACE, type
 const CONE_SOFTNESS = 0.12;
 /** What a point takes of the light from all round it (the lamps' reach, the sky's): a point's whole sum is a face turned every way at once. */
 const ALL_ROUND = 0.5;
+/** A car takes a little more of a room's ambient than the room does, its gloss catching what's round it. */
+const CAR_AMBIENT_LIFT = 1.15;
 /** The share of the room's own light (its ambient and lamps) seen by full day, against all of it by night. */
 const OWN_LIGHT_BY_DAY = 0.6;
 /** How bright the day is, the hour's light on white, where the eye starts to set itself for it and where it is set. */
@@ -92,12 +94,16 @@ export interface RoomLighting extends LampLight {
   set(light: RoomLight, windows: readonly Window[], frame: Matrix4): void;
   /** A place of several rooms, each point lit by the room it's in and one in none by `elsewhere`'s. */
   setRooms(rooms: readonly LitRoom[], frame: Matrix4, elsewhere: number): void;
+  /** Lights nowhere: no place has the light. */
+  clear(): void;
   /** How far open each of the rooms' openings is, in the rooms' order, from 0 to 1: the day comes in so far. */
   setOpen(opening: number, share: number): void;
   /** True where a point is in one of the place's rooms: none are, in a place of one. */
   indoors(position: Node<"vec3">): Node<"bool">;
-  /** A car standing in the place: its colour under the light reaching it, the ambient lifted by `lift`. */
-  onCar(colour: Node<"vec3">, lift: number): Node<"vec3">;
+  /** A car standing in the place: its colour under the light reaching it. */
+  onCar(colour: Node<"vec3">): Node<"vec3">;
+  /** 1 where a car's surface is in one of the place's rooms, blended over the triangle a room's edge crosses. */
+  readonly carIndoors: Node<"float">;
   /** Where the cars take their direct light from, for a car's sun: down, as strong as the room's lamps. */
   readonly overhead: LiveSun["toSun"];
 }
@@ -239,16 +245,18 @@ export function createRoomLighting(day: Daylight): RoomLighting {
     return sunned.mul(SUN_SHARE);
   };
 
-  // A car's share of what falls off smoothly, worked out at its vertices: one node for every car's material.
+  // A car's share of what falls off smoothly and, beside it, whether it's indoors, worked out at its vertices: one
+  // varying, and one node for every car's material.
   const aroundCar = varying(
     Fn(([position]: [Node<"vec3">]) => {
-      const room = findRoom(position, elsewhere);
+      const found = findRoom(position, int(-1));
+      const indoors = select(found.lessThan(0), float(0), float(1)).toVar();
+      const room = select(found.lessThan(0), elsewhere, found).toVar();
+      const ownSeen = ownSeenNow().toVar();
       const { sum } = sumLamps(room, position, null, null);
-      return sum.mul(ownSeenNow()).add(day.light.mul(sumSky(room, position, null).mul(SUN_AMBIENT)));
+      const own = rowOf(0, ROOM_ROWS, room, 2).xyz.mul(CAR_AMBIENT_LIFT).add(sum).mul(ownSeen);
+      return vec4(own.add(day.light.mul(sumSky(room, position, null).mul(SUN_AMBIENT))), indoors);
     })(positionWorld),
-  );
-  const ambientAround = varying(
-    Fn(([position]: [Node<"vec3">]) => rowOf(0, ROOM_ROWS, findRoom(position, elsewhere), 2).xyz.mul(ownSeenNow()))(positionWorld),
   );
   const sunOnCar = Fn(([position]: [Node<"vec3">]) => day.light.mul(sumSun(findRoom(position, elsewhere), position, null)));
 
@@ -347,6 +355,12 @@ export function createRoomLighting(day: Daylight): RoomLighting {
     overhead,
     set: (light, windows, frame) => setRooms([{ spaces: [], windows, light }], frame, 0),
     setRooms,
+    clear() {
+      for (let row = 0; row < SPACES_AT; row++) data[row].set(0, 0, 0, 0);
+      spaces.value = 0;
+      elsewhere.value = 0;
+      openings = [];
+    },
     setOpen(opening, share) {
       const { patch, pane, corners } = openings[opening];
       const [a, b, c, d] = corners;
@@ -355,7 +369,8 @@ export function createRoomLighting(day: Daylight): RoomLighting {
       writePane(pane, opened);
     },
     indoors: Fn(([position]: [Node<"vec3">]) => findRoom(position, int(-1)).greaterThanEqual(0)),
-    onCar: (colour, lift) => colour.mul(ambientAround.mul(lift).add(aroundCar).add(sunOnCar(positionWorld))),
+    onCar: (colour) => colour.mul(aroundCar.xyz.add(sunOnCar(positionWorld))),
+    carIndoors: aroundCar.w,
     at(position, normal, mirrored, gloss) {
       const room = findRoom(position.add(normal.mul(IN_FRONT_M)), elsewhere);
       const ownSeen = ownSeenNow().toVar();

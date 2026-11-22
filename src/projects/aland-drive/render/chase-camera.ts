@@ -29,6 +29,10 @@ const CHASE = {
   downAboveM: 16,
   /** How quickly a look round turns, and comes back. */
   lookPerS: 12,
+  /** Short of a wall between it and the car by this. */
+  shortOfWallM: 0.45,
+  /** How quickly it goes back out once the wall has gone. */
+  backOutPerS: 3,
 } as const;
 
 /** Where the driver is looking: a turn of the camera round the car from ahead, in radians growing to the left, or overhead. */
@@ -36,12 +40,21 @@ export type ChaseLook = number | "down";
 
 const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
-export function startChaseCamera(camera: PerspectiveCamera, groundAt: (x: number, z: number) => number) {
+/**
+ * `clearTo` says how far along the line from the car to the camera is clear, 0 to 1: a wall there, a garage's, pulls
+ * the camera in front of it, never letting it behind.
+ */
+export function startChaseCamera(
+  camera: PerspectiveCamera,
+  groundAt: (x: number, z: number) => number,
+  clearTo: (from: readonly [number, number, number], to: readonly [number, number, number]) => number = () => 1,
+) {
   let swing: number | null = null;
   let height = 0;
   let fieldOfView: number = CHASE.fieldOfViewDeg;
   let lookTurn = 0;
   let downShare = 0;
+  let reachShare = 1;
 
   const setFieldOfView = (degrees: number) => {
     if (camera.fov === degrees) return;
@@ -55,6 +68,7 @@ export function startChaseCamera(camera: PerspectiveCamera, groundAt: (x: number
       swing = null;
       lookTurn = 0;
       downShare = 0;
+      reachShare = 1;
     },
     /** Moves the camera after `seconds` of the car's motion. */
     update(car: CarState, seconds: number, look: ChaseLook) {
@@ -83,7 +97,14 @@ export function startChaseCamera(camera: PerspectiveCamera, groundAt: (x: number
       const cameraZ = z - viewZ * behind;
       const cameraY = Math.max(height + CHASE.aboveM, groundAt(cameraX, cameraZ) + CHASE.aboveGroundM);
       const lerp = (from: number, to: number) => from + (to - from) * downShare;
-      camera.position.set(lerp(cameraX, x), lerp(cameraY, height + CHASE.downAboveM), lerp(cameraZ, z));
+      const pivot = [x, height + CHASE.lookAboveM, z] as const;
+      const wished = [lerp(cameraX, x), lerp(cameraY, height + CHASE.downAboveM), lerp(cameraZ, z)] as const;
+      const clear = clearTo(pivot, wished);
+      const open = clear < 1 ? Math.max(0, clear - CHASE.shortOfWallM / Math.hypot(wished[0] - x, wished[1] - pivot[1], wished[2] - z)) : 1;
+      reachShare = Math.min(open, reachShare + (1 - reachShare) * Math.min(1, CHASE.backOutPerS * seconds));
+      const out = (axis: 0 | 1 | 2) => pivot[axis] + (wished[axis] - pivot[axis]) * reachShare;
+      if (reachShare < 1) camera.position.set(out(0), out(1), out(2));
+      else camera.position.set(...wished);
       // Straight down, "up" on screen is the way the car is going; with world up there, lookAt has no answer.
       camera.up.set(lerp(0, -Math.sin(swing)), 1 - downShare, lerp(0, -Math.cos(swing)));
       camera.lookAt(lerp(x + viewX * CHASE.lookAheadM, x), lerp(height + CHASE.lookAboveM, height), lerp(z + viewZ * CHASE.lookAheadM, z));

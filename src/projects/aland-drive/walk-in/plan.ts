@@ -1,7 +1,7 @@
-import type { PlanOutline, PlanPoint, Solid } from "./interior";
+import type { PlanOutline, PlanPoint, Solid } from "./place";
 
 /*
- * Geometry on a room's floor plan, x and z: what the walk collides with and what the rules check. Every shape is a
+ * Geometry on a place's plan, x and z: what the walk collides with and what the rules check. Every shape is a
  * convex box or a circle or the floor's outline, so a point's way out of one is found exactly, with no search.
  */
 

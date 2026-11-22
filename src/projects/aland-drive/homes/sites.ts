@@ -21,7 +21,7 @@ export interface HomeSite {
 
 // The waterfront house's plot is provisional.
 export const HOME_SITES: readonly HomeSite[] = [
-  { id: "lemland-skerry", design: "waterfront", east: 119659.5, north: 6668940, yaw: Math.PI / 2, road: [119675.9, 6668932.9], place: "Lemland, the bare rock at a lane's end" },
+  { id: "lemland-skerry", design: "waterfront", east: 119657, north: 6668936, yaw: Math.PI / 2, road: [119675.9, 6668932.9], place: "Lemland, the bare rock at a lane's end" },
 ];
 
 /** A point of a site's model, (x, z) in its own metres, as ETRS-TM35FIN east and north. */

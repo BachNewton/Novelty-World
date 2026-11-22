@@ -3,6 +3,7 @@ import { Car, NO_INPUT, type Assists, type DriveInput, type Tread } from "./car"
 import { DEFAULT_CAR, type CarId } from "./cars";
 import { blendCarStates, headingOf, speedOf, type CarState, type Vector3 } from "./car-state";
 import type { EngineRead, Shifting } from "./gearbox";
+import { BuiltGround, type Built } from "./built";
 import { GroundBlocks } from "./ground";
 import { WORLD_GROUPS } from "./groups";
 import { PhysicsCentre } from "./physics-centre";
@@ -233,6 +234,8 @@ export class Drive {
   /** Where Rapier's origin is in the world: near the player's car. */
   private readonly centre = new PhysicsCentre();
   readonly ground: GroundBlocks;
+  /** What's built on the land at run time: homes' floors, walls and drives. */
+  private readonly built: BuiltGround;
   /** The player's car. */
   readonly player: SimulatedCar;
   /** Every other simulated car, in the order they were added, which is the order they step in. */
@@ -252,7 +255,8 @@ export class Drive {
     this.rapier = new RAPIER.World({ x: 0, y: -PHYSICS.gravity, z: 0 });
     this.rapier.timestep = STEP_S;
     this.centre.moveTo(this.rapier, start.x, start.z);
-    this.ground = new GroundBlocks(this.rapier, world, this.centre);
+    this.built = new BuiltGround(this.rapier, this.centre);
+    this.ground = new GroundBlocks(this.rapier, world, this.centre, this.built);
     this.addWalls();
     this.player = new SimulatedCar(new Car(this.rapier, this.centre, car, this.ground), world);
     this.remotes = new RemoteCars(this.rapier, this.centre);
@@ -296,6 +300,28 @@ export class Drive {
     this.rapier.step();
     this.player.settled();
     this.placements++;
+  }
+
+  /**
+   * The player's car put back exactly as a state has it, still: a car got into where it stood. The world steps to
+   * let the rays find it and the car is put back again after, so it starts from that state to the bit.
+   */
+  putBack(state: CarState): void {
+    const { x, z } = placeOf(state.position);
+    this.centre.moveTo(this.rapier, x, z);
+    this.loadGround({ x, z });
+    const still: CarState = { ...state, velocity: [0, 0, 0], spin: [0, 0, 0] };
+    this.player.resume(still);
+    this.remotes.placed(still.position);
+    this.traffic.placed(still.position);
+    this.rapier.step();
+    this.player.resume(still);
+    this.placements++;
+  }
+
+  /** Stands what's built on the land under a name, or takes it away with null. */
+  setBuilt(name: string, built: Built | null): void {
+    this.built.set(name, built);
   }
 
   /**

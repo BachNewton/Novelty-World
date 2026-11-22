@@ -2,7 +2,8 @@ import { CARS } from "../art/cars/specs";
 import type { CarSpec } from "../art/cars/build";
 import type { CarId } from "../sim/cars";
 import { MOST_LAMPS, MOST_WINDOWS, type DealerInterior, type Solid, type Spot } from "./interior";
-import { boxCorners, boxDistance, outlineClearance, solidDistance, type PlanBox } from "./plan";
+import { boxCorners, boxDistance, outlineClearance, solidDistance, type PlanBox } from "../walk-in/plan";
+import { BODY_RADIUS_M } from "../walk-in/walk";
 import { stockOf } from "./stock";
 
 /*
@@ -12,8 +13,6 @@ import { stockOf } from "./stock";
 
 /** Room the player needs between a car and anything else to walk past it. */
 export const CLEARANCE_M = 0.1;
-/** The walking body: a circle this wide on the plan. */
-export const BODY_RADIUS_M = 0.3;
 /** Close enough to a car to rev, sit in or take it: its footprint's edge this near. */
 export const AT_CAR_M = 1.2;
 /** The plan is walked on a grid this fine to find where the door leads. */

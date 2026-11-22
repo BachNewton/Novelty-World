@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { Vector3 } from "./car-state";
-import { WORLD_GROUPS } from "./groups";
+import { STANDING_GROUPS, WORLD_GROUPS } from "./groups";
 import type { PhysicsCentre } from "./physics-centre";
 import type { Surface } from "./surfaces";
 
@@ -17,6 +17,8 @@ export interface BuiltBox {
   half: Vector3;
   yaw: number;
   surface: Surface;
+  /** A standing car's: it stops a car's body, and no wheel finds it. */
+  bodyOnly?: boolean;
 }
 
 /** Triangles in their own metres from `at`, turned by `yaw`. */
@@ -54,13 +56,13 @@ export class BuiltGround {
     this.standing.delete(name);
     if (built === null) return;
     const colliders: RAPIER.Collider[] = [];
-    const add = (shape: RAPIER.ColliderDesc, at: Vector3, yaw: number, surface: Surface) => {
+    const add = (shape: RAPIER.ColliderDesc, at: Vector3, yaw: number, surface: Surface, groups: number = WORLD_GROUPS) => {
       const { x, y, z } = this.centre.toPhysics(at);
-      const collider = this.rapier.createCollider(shape.setTranslation(x, y, z).setRotation(turnedBy(yaw)).setFriction(0.3).setCollisionGroups(WORLD_GROUPS));
+      const collider = this.rapier.createCollider(shape.setTranslation(x, y, z).setRotation(turnedBy(yaw)).setFriction(0.3).setCollisionGroups(groups));
       this.surfaces.set(collider.handle, surface);
       colliders.push(collider);
     };
-    for (const { centre, half, yaw, surface } of built.boxes) add(RAPIER.ColliderDesc.cuboid(...half), centre, yaw, surface);
+    for (const { centre, half, yaw, surface, bodyOnly } of built.boxes) add(RAPIER.ColliderDesc.cuboid(...half), centre, yaw, surface, bodyOnly ? STANDING_GROUPS : WORLD_GROUPS);
     for (const { at, yaw, positions, indices, surface } of built.meshes) {
       if (indices.length > 0) add(RAPIER.ColliderDesc.trimesh(positions, indices), at, yaw, surface);
     }

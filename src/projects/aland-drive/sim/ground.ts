@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { patchIndices } from "../render/tile";
+import type { BuiltGround } from "./built";
 import { WORLD_GROUPS } from "./groups";
 import type { PhysicsCentre } from "./physics-centre";
 import { SURFACES, type Condition } from "./surfaces";
@@ -55,6 +56,7 @@ export class GroundBlocks {
     private readonly rapier: RAPIER.World,
     private readonly world: World,
     private readonly centre: PhysicsCentre,
+    private readonly builtGround?: BuiltGround,
   ) {
     this.stepM = BLOCK_M / BLOCK_CELLS;
   }
@@ -78,6 +80,8 @@ export class GroundBlocks {
 
   /** What a wheel's ray landed on: the road triangle's surface in the weather's condition, or the ground's own where it hit the land. */
   groundUnder(hit: RAPIER.RayColliderIntersection, x: number, z: number): Ground {
+    const built = this.builtGround?.surfaceOf(hit.collider);
+    if (built) return { surface: built, condition: this.condition };
     const block = this.surfaces.get(hit.collider.handle);
     // Not a block: the world's edge, whose wall no wheel rolls on but one may brush.
     if (!block || hit.featureId === undefined) return this.world.groundUnder(x, z, this.condition);

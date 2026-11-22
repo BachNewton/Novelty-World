@@ -19,6 +19,8 @@ import { clockText as hourText, distanceText, speedNumber, speedUnit, temperatur
 import type { ChallengeKind } from "../challenge/types";
 import { DealershipHud } from "../dealership/hud";
 import type { DealershipReading } from "../dealership/walk-in";
+import { HomeHud } from "../homes/hud";
+import type { HomeReading } from "../homes/visit";
 
 /*
  * The page round the world: the canvas the game draws into, and the UI over it.
@@ -147,6 +149,7 @@ export function AlandDrive({ solo = false, onStarted }: { solo?: boolean; onStar
   const inRun = useRef(false);
   const [offer, setOffer] = useState<ChallengeOffer | null>(null);
   const [dealership, setDealership] = useState<DealershipReading | null>(null);
+  const [home, setHome] = useState<HomeReading | null>(null);
   // Going into a dealership: the game builds the room once the cover has faded in.
   const [dealerCovered, setDealerCovered] = useState<{ covered: () => void } | null>(null);
   const [coop, setCoop] = useState<CoopReading | null>(null);
@@ -258,6 +261,7 @@ export function AlandDrive({ solo = false, onStarted }: { solo?: boolean; onStar
           onProgress: setProgress,
           onTimeJump: (jump) => { timeJumps.current.push(jump); setTimeCover((round) => round ?? 0); },
           onDealership: setDealership,
+          onHome: setHome,
           onDealershipCover: (covered) => { setDealerCovered({ covered }); },
         }, { mini, world }, relayUrl === null ? undefined : { relayUrl, code: worldCodeFromSearch(search), profile: { id, name } });
         if (closed()) {
@@ -288,7 +292,7 @@ export function AlandDrive({ solo = false, onStarted }: { solo?: boolean; onStar
 
   const stillLoading = !started && !noWebGpu && failure === null;
   // Inside a dealership, and on the way in, the drive's own HUD is put away.
-  const walking = dealership !== null && dealership.kind !== "door";
+  const walking = (dealership !== null && dealership.kind !== "door") || home?.kind === "on-foot";
 
   return (
     <div className="fixed inset-0" style={{ background: SHADE, ["--prompt-body" as string]: SHADE, ["--prompt-ink" as string]: INK }}>
@@ -436,6 +440,7 @@ export function AlandDrive({ solo = false, onStarted }: { solo?: boolean; onStar
               </span>
             </div>
           )}
+          <HomeHud reading={home} input={input} />
           <DealershipHud
             reading={dealership}
             input={input}
@@ -444,7 +449,7 @@ export function AlandDrive({ solo = false, onStarted }: { solo?: boolean; onStar
               setDealerCovered(null);
             }}
           />
-          {offer !== null && !walking && coop === null && playing === null && gameMenu === null && !mapOpen && camera !== "free" && (
+          {offer !== null && !walking && home === null && coop === null && playing === null && gameMenu === null && !mapOpen && camera !== "free" && (
             <div className="pointer-events-none absolute bottom-24 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-lg px-3 py-2 text-lg font-semibold" style={{ color: INK, background: SHADE, border: `2px solid ${offer.ground ? raceColour(offer.ground) : CHALLENGE}` }} aria-label={offer.ground ? "Race here" : "Challenge here"} title={offer.ground ? "Race card" : offer.players === 0 ? "Start" : "Solo or co-op"}>
               <Prompt binding={BINDINGS.challenge} input={input} />
               {offer.ground ? <Trophy className="size-5 shrink-0" style={{ color: raceColour(offer.ground) }} aria-hidden /> : <Flag className="size-5 shrink-0" style={{ color: CHALLENGE }} aria-hidden />}

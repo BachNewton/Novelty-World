@@ -1,5 +1,5 @@
 import { carBox, carSpec } from "../dealership/rules";
-import type { PlanBox } from "../dealership/plan";
+import type { PlanBox } from "../walk-in/plan";
 import { CAR_IDS } from "../sim/cars";
 import { MOST_LAMPS, MOST_LAMPS_A_PLACE, MOST_ROOMS, MOST_SPACES, MOST_WINDOWS, MOST_WINDOWS_A_PLACE, type PlanPoint, type Spot } from "../walk-in/place";
 import { floorUnder, reachable, type LandAt } from "../walk-in/walk";

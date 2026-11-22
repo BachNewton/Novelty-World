@@ -57,6 +57,9 @@ export const SURFACE_STRIDE = 6;
 export const LIT_TONES = ["warm", "cool", "amber"] as const;
 export type LitTone = (typeof LIT_TONES)[number];
 
+/** Glass seen shut, from off: mirroring the world by day, its room's amber by night (`glassSeenShut`, `material.ts`). */
+export const SHUT_GLASS = { gloss: 0.7, lit: 0.55, litTone: "amber" } as const satisfies Finish;
+
 /** A model as it is seen near, or simplified for far off: the far version leaves out what a shell draws as `detail`. */
 export type Version = "near" | "far";
 

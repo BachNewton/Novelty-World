@@ -3,7 +3,7 @@ import { buildExterior, onSite } from "../art/dealers";
 import { CAR_IDS } from "../sim/cars";
 import { dealerDoors, parkingAt } from "./doors";
 import type { PlanPoint } from "./interior";
-import { boxCorners, boxDistance, type PlanBox } from "./plan";
+import { boxCorners, boxDistance, type PlanBox } from "../walk-in/plan";
 import { DEALERSHIPS } from "./registry";
 import { carBox, carSpec } from "./rules";
 

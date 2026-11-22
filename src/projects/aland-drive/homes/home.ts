@@ -40,13 +40,6 @@ export interface View {
   pitch?: number;
 }
 
-/** Where the plot's drive leaves the forecourt: its middle, and the yaw it leaves by (0 out towards +z). */
-export interface DriveOut {
-  at: V3;
-  yaw: number;
-  halfWideM: number;
-}
-
 /** Part of what stands on the ground, and the height its underside may not be below: the plot is stood so none is. */
 export interface Footprint {
   rect: PlanRect;
@@ -85,7 +78,6 @@ export interface HomeDefinition extends HomeListing {
   footprints: readonly Footprint[];
   /** The forecourt's level tops, which the earthworks batter down to the land (`homes/earthworks.ts`). */
   pads: readonly Pad[];
-  drive: DriveOut;
   views: readonly View[];
 }
 

@@ -1,5 +1,5 @@
 import type { Floor, Place, Slope, Solid } from "./place";
-import { insideOutline, outlineClearance, settle, solidDistance, type PlanBox } from "../dealership/plan";
+import { insideOutline, outlineClearance, settle, solidDistance, type PlanBox } from "./plan";
 
 /*
  * Walking a place (`place.ts`): a body is a circle on the plan and the height of the floor under its middle. It is
@@ -105,14 +105,20 @@ export function walk(place: Place, solids: readonly (Solid | PlanBox)[], from: F
  * Everywhere a body can get to from a place, on a grid that fine: each way on is a step the body could take and, a
  * step being the same both ways, could take back. `until` ends it early at the first place it's looking for.
  */
-export function reachable(place: Place, solids: readonly (Solid | PlanBox)[], from: Footing, land: LandAt, cellM: number, until?: (at: Footing) => boolean): { found: Footing | null; all: Footing[] } {
+export function reachable(place: Place, solids: readonly (Solid | PlanBox)[], from: Footing, land: LandAt, cellM: number, until?: (at: Footing) => boolean): { found: Footing | null; all: Footing[]; way: () => Footing[] } {
   const key = (column: number, row: number, y: number) => `${column},${row},${Math.round(y / STEP_M)}`;
   const all: Footing[] = [from];
   const cells: [column: number, row: number][] = [[0, 0]];
   const seen = new Set([key(0, 0, from.y)]);
+  const cameFrom = [0];
+  const wayTo = (last: number) => {
+    const way = [all[last]];
+    for (let step = last; step !== 0; step = cameFrom[step]) way.push(all[cameFrom[step]]);
+    return way.reverse();
+  };
   for (let head = 0; head < all.length; head++) {
     const here = all[head];
-    if (until?.(here)) return { found: here, all };
+    if (until?.(here)) return { found: here, all, way: () => wayTo(head) };
     const [column, row] = cells[head];
     for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const [x, z] = [from.x + (column + dc) * cellM, from.z + (row + dr) * cellM];
@@ -123,7 +129,8 @@ export function reachable(place: Place, solids: readonly (Solid | PlanBox)[], fr
       seen.add(cell);
       all.push({ x, y, z });
       cells.push([column + dc, row + dr]);
+      cameFrom.push(head);
     }
   }
-  return { found: null, all };
+  return { found: null, all, way: () => [] };
 }

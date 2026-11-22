@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, DoubleSide, MeshBasicNodeMaterial, typ
 import { abs, attribute, cameraPosition, float, floor, fract, Fn, If, mix, normalWorld, positionLocal, positionWorld, reflect, round, select, sin, smoothstep, varying, vec3 } from "three/tsl";
 import { seedOf, unitOf } from "../hash";
 import { themeColor } from "@/shared/lib/three/theme-color";
-import { PAINTS, PATTERNS, SURFACE_STRIDE, type Paint, type Pattern, type Soup } from "./shell";
+import { PAINTS, PATTERNS, SHUT_GLASS, SURFACE_STRIDE, type Paint, type Pattern, type Soup } from "./shell";
 import "./tokens.css";
 import "../night/tokens.css";
 import "../player-homes/tokens.css";
@@ -17,7 +17,7 @@ import { outsideCar } from "../car-volume";
  * and one draw call. Outside it is the world's light, the same sum as the cars', the season's snow on what faces up,
  * and once the lamps are lit its signs and the rooms seen through its glass shine through the night; what of it stands
  * in a room the player walks (`art/car-volume.ts`) is left out, since the room's own walls stand there. Inside, the light
- * is the room's own: its lamps, and the day through its windows (`dealership/room-light.ts`), summed in the fragment
+ * is the room's own: its lamps, and the day through its windows (`walk-in/room-light.ts`), summed in the fragment
  * shader, and what a glossy floor mirrors is worked out from the reflected ray, with no environment map and no second pass.
  */
 
@@ -39,7 +39,7 @@ const NIGHT_ROOM = 0.85;
 /** Metres a pixel covers, per metre away, at the game's lens and size. */
 const PIXEL_M_PER_M = (2 * Math.tan((60 * Math.PI) / 360)) / 1007;
 
-/** A place's light as nodes the walk-in writes on entering (`dealership/room-light.ts`), so every place is one shader. */
+/** A place's light as nodes the walk-in writes on entering (`walk-in/room-light.ts`), so every place is one shader. */
 export interface LampLight {
   /**
    * The light reaching a face at a point, in the room it's in: that room's ambient, the lamps' and the day's, the
@@ -59,7 +59,8 @@ export interface Outdoors {
 }
 
 export type Lighting =
-  | ({ kind: "sun"; sun: Sun } & Outdoors)
+  /** `cutByRoom` false for a building that is its rooms' own walls (`homes/`): nothing of it is left out for them. */
+  | ({ kind: "sun"; sun: Sun; cutByRoom?: boolean } & Outdoors)
   | { kind: "room"; light: RoomLight }
   | { kind: "lamps"; light: LampLight };
 
@@ -120,6 +121,19 @@ function lampCone(lamp: Lamp, towardsLamp: Node<"vec3">): Node<"float"> {
   return smoothstep(float(Math.cos(half)), float(Math.cos(half * SPOT_SOFT_EDGE)), towardsLamp.negate().dot(aim));
 }
 
+/** The world as a glossy face out in it mirrors it. */
+const worldMirrored = (mirrored: Node<"vec3">) => mix(linear("tree-spruce"), mix(linear("sky"), linear("water"), smoothstep(float(0.2), float(0.8), mirrored.y)), smoothstep(float(-0.02), float(0.06), mirrored.y));
+const glossShine = (gloss: Node<"float">, normal: Node<"vec3">, toCamera: Node<"vec3">) => gloss.mul(mix(float(0.22), float(1), float(1).sub(normal.dot(toCamera).max(0)).pow(3)));
+
+/** A pane as a far version's shut one is drawn (`SHUT_GLASS`), so glass seen from outside can close to exactly that. */
+export function glassSeenShut({ sun, lampsOn = float(0), inLand = (colour: Node<"vec3">) => colour }: { sun: Sun } & Outdoors, hazed: (color: Node<"vec3">) => Node<"vec3">, normal: Node<"vec3">): Node<"vec3"> {
+  const toCamera = cameraPosition.sub(positionWorld).normalize();
+  const lit = linear("wall-glass").mul(float(SUN_AMBIENT).add(normal.dot(towardsSun(sun)).max(0).mul(SUN_SHARE)));
+  const byDay = mix(lit, worldMirrored(reflect(toCamera.negate(), normal)), glossShine(float(SHUT_GLASS.gloss), normal, toCamera));
+  const lamplit = inLand(linearToken("night-window-warm").mul(NIGHT_ROOM));
+  return hazed(mix(byDay, lamplit, float(SHUT_GLASS.lit).mul(lampsOn)));
+}
+
 export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) => Node<"vec3"> = (color) => color): MeshBasicNodeMaterial {
   const finish = attribute<"vec4">("dealerFinish", "vec4");
   const glow = finish.x;
@@ -165,15 +179,14 @@ export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) 
       });
 
     const mirrored = reflect(toCamera.negate(), normal);
-    const grazing = float(1).sub(normal.dot(toCamera).max(0)).pow(3);
-    const shine = gloss.mul(mix(float(0.22), float(1), grazing));
+    const shine = glossShine(gloss, normal, toCamera);
 
     if (lighting.kind === "sun") {
       const toSun = towardsSun(lighting.sun);
       const { lampsOn = float(0), inLand = (colour: Node<"vec3">) => colour, season } = lighting;
       const snowed = snowOnTop(painted, snowfall(season, (name) => linearToken(name)), normal.y.mul(float(1).sub(glow)), float(SNOW_THRESHOLD));
       const lit = snowed.mul(float(SUN_AMBIENT).add(normal.dot(toSun).max(0).mul(SUN_SHARE)));
-      const world = mix(linear("tree-spruce"), mix(linear("sky"), linear("water"), smoothstep(float(0.2), float(0.8), mirrored.y)), smoothstep(float(-0.02), float(0.06), mirrored.y));
+      const world = worldMirrored(mirrored);
       const byDay = mix(mix(lit, world, shine), inLand(painted), glow);
       // The tone's index rounded from a value a little blended on some GPUs, each tone two apart and its strength at most 1 over.
       const tone = round(finish.w.div(2).sub(0.25));
@@ -207,7 +220,7 @@ export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) 
     const room = mix(linear(mirrors[0]), linear(mirrors[1]), smoothstep(float(0.05), float(0.5), mirrored.y));
     return mix(mix(lit, room, shine).add(highlight.mul(gloss).mul(HIGHLIGHT_SHARE)), painted, glow);
   })();
-  if (lighting.kind === "sun") material.maskNode = outsideCar();
+  if (lighting.kind === "sun" && lighting.cutByRoom !== false) material.maskNode = outsideCar();
   material.side = DoubleSide;
   return material;
 }

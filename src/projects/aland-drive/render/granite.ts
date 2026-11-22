@@ -125,6 +125,8 @@ export interface GraniteInputs {
   canopyAt: (place: Node<"vec2">, mip: number) => Node<"float">;
   waterAt: (place: Node<"vec2">, mip: number) => Node<"float">;
   roadsAt: (place: Node<"vec2">, mip: number) => Node<"float">;
+  /** Metres to the nearest building or plot cleared for one, below zero on it: no outcrop or stone is laid from there. */
+  clearanceAt: (place: Node<"vec2">) => Node<"float">;
   landAt: LandAt;
   closeLandAt: (place: Node<"vec2">) => { photo: Node<"vec3">; shade: Node<"float"> };
   /** The ground at a place, for whether an outcrop's place is in view. */
@@ -152,7 +154,7 @@ export interface GraniteDrawn {
 export const graniteModels = () => ({ outcrops: SEEDS.map((seed) => buildOutcrop(seed)), stones: ROCK_SEEDS.map((seed) => buildBoulder(seed)) });
 
 export function createGranite(scene: Scene, renderer: WebGPURenderer, inputs: GraniteInputs) {
-  const { rockAt, fieldsAt, canopyAt, waterAt, roadsAt, landAt, closeLandAt, groundAt, groundOnMeshAt, lightOf, linear, colour, hazed, litterColour, sun, season } = inputs;
+  const { rockAt, fieldsAt, canopyAt, waterAt, roadsAt, clearanceAt, landAt, closeLandAt, groundAt, groundOnMeshAt, lightOf, linear, colour, hazed, litterColour, sun, season } = inputs;
   const fall = snowfall(season, colour);
   const { outcrops: models, stones: boulders } = graniteModels();
   const fars = models.map(({ far }) => {
@@ -179,7 +181,7 @@ export function createGranite(scene: Scene, renderer: WebGPURenderer, inputs: Gr
     rows: 3,
     visit({ seed, place, distance, seenOn, left, write }) {
       const chance = roll(seed, 12).toVar();
-      If(landAt(place).dry.greaterThan(LEAST_DRY).and(roadsAt(place, 0).lessThan(ROAD_CLEAR)), () => {
+      If(landAt(place).dry.greaterThan(LEAST_DRY).and(roadsAt(place, 0).lessThan(ROAD_CLEAR)).and(clearanceAt(place).greaterThanEqual(0)), () => {
         const rock = smoothstep(float(ROCK_HERE[0]), float(ROCK_HERE[1]), rockAt(place, 0));
         const open = float(1).sub(smoothstep(float(TREES_M[0]), float(TREES_M[1]), canopyAt(place, 0)));
         If(chance.lessThan(rock.mul(mix(float(UNDER_TREES), float(1), open)).mul(PLACED)), () => {
@@ -268,7 +270,7 @@ export function createGranite(scene: Scene, renderer: WebGPURenderer, inputs: Gr
     rows: 2,
     visit({ seed, place, distance, seenOn, write }) {
       const chance = roll(seed, 14).toVar();
-      If(landAt(place).dry.greaterThan(LEAST_DRY).and(roadsAt(place, 0).lessThan(ROAD_CLEAR)), () => {
+      If(landAt(place).dry.greaterThan(LEAST_DRY).and(roadsAt(place, 0).lessThan(ROAD_CLEAR)).and(clearanceAt(place).greaterThanEqual(0)), () => {
         const field = smoothstep(float(FIELD_HERE[0]), float(FIELD_HERE[1]), fieldsAt(place));
         If(chance.lessThan(field.mul(MOST_STONES)), () => {
           const size = mix(float(STONE_SIZES[0]), float(STONE_SIZES[1]), roll(seed, 15));
