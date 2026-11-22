@@ -54,7 +54,7 @@ What to know writing one:
 
 So a site's plot must have nothing of the map's on it: no building, wall, road, placed thing or water. **`tools/home-check.ts` says so of any line**, and how high it stands, and drives every car in, out and at it: run it on a line before committing the line.
 
-`render/homes.ts` draws them. The nearest home within the glass's reach has the one light, its rooms and its standing cars; every other, and every one while the player is in a dealership, has its glass closed.
+`render/homes.ts` draws them. The nearest home within the glass's reach has the one light, its rooms and its standing cars; every other, and every one while the player is in a dealership, has its glass closed. The rooms' pipelines are built before the drive; a standing car's are its own, so they are compiled asynchronously as its garage is first made, and it joins only once they are.
 
 ## Coming home and going out
 
