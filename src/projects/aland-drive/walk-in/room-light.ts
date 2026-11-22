@@ -82,8 +82,11 @@ const edgeShare = (cosine: Node<"float">) => {
 export interface Daylight {
   /** The live sun, as long as it is strong. */
   sun: LiveSun;
-  /** The hour's light on a white surface outdoors, as the world's colours take it. */
-  light: Node<"vec3">;
+  /**
+   * The hour's light on a white surface outdoors, as the world's colours take it: a node of its own at each place it's
+   * read, since a car's paint and its lining are two branches, and a node two branches share is nothing in the second.
+   */
+  light: () => Node<"vec3">;
 }
 
 export interface RoomLighting extends LampLight {
@@ -128,7 +131,7 @@ export function createRoomLighting(day: Daylight): RoomLighting {
   const rowOf = (base: number, size: number, index: Node<"int">, row: number) => table.element(index.mul(size).add(base + row));
   const whole = (value: Node<"float">) => int(value.add(0.5));
 
-  const ownSeenNow = () => mix(float(1), float(OWN_LIGHT_BY_DAY), smoothstep(float(DAY_FROM), float(DAY_FULL), day.light.dot(vec3(0.2126, 0.7152, 0.0722))));
+  const ownSeenNow = () => mix(float(1), float(OWN_LIGHT_BY_DAY), smoothstep(float(DAY_FROM), float(DAY_FULL), day.light().dot(vec3(0.2126, 0.7152, 0.0722))));
   const ambient = ambientLight.mul(ownSeenNow());
   const toSun = day.sun.toSun;
   const towardsSun = toSun.div(toSun.length().max(1e-6));
@@ -255,10 +258,10 @@ export function createRoomLighting(day: Daylight): RoomLighting {
       const ownSeen = ownSeenNow().toVar();
       const { sum } = sumLamps(room, position, null, null);
       const own = rowOf(0, ROOM_ROWS, room, 2).xyz.mul(CAR_AMBIENT_LIFT).add(sum).mul(ownSeen);
-      return vec4(own.add(day.light.mul(sumSky(room, position, null).mul(SUN_AMBIENT))), indoors);
+      return vec4(own.add(day.light().mul(sumSky(room, position, null).mul(SUN_AMBIENT))), indoors);
     })(positionWorld),
   );
-  const sunOnCar = Fn(([position]: [Node<"vec3">]) => day.light.mul(sumSun(findRoom(position, elsewhere), position, null)));
+  const sunOnCar = Fn(([position]: [Node<"vec3">]) => day.light().mul(sumSun(findRoom(position, elsewhere), position, null)));
 
   const placed = new Vector3();
   const setRow = (row: number, { x, y, z }: { x: number; y: number; z: number }, w = 0) => data[row].set(x, y, z, w);
@@ -380,7 +383,7 @@ export function createRoomLighting(day: Daylight): RoomLighting {
       return {
         ambient: rowOf(0, ROOM_ROWS, room, 2).xyz.mul(ownSeen),
         mirrors: [rowOf(0, ROOM_ROWS, room, 3).xyz, rowOf(0, ROOM_ROWS, room, 4).xyz],
-        sum: sum.mul(ownSeen).add(day.light.mul(sky.mul(SUN_AMBIENT).add(sun))),
+        sum: sum.mul(ownSeen).add(day.light().mul(sky.mul(SUN_AMBIENT).add(sun))),
         highlight: highlight.mul(ownSeen),
       };
     },

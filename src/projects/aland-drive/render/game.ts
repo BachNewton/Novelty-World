@@ -1399,7 +1399,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   // As with tyres, a link's paint is for this drive only: what's kept is what the player chose.
   drive.paint = paintAsked(window.location.search, paintsOf(carSpec)) ?? paintIndex(paintsOf(carSpec), paintOn(startCar));
   // The player's car, as the cars standing in a home's garage, is lit by the room it's in under a roof.
-  const rooms = createRoomMaterials({ sun, light: landAtHour(night, vec3(1, 1, 1)) });
+  const rooms = createRoomMaterials({ sun, light: () => landAtHour(night, vec3(1, 1, 1)) });
   const carLight = shelteredLight({ sun, hazed, lighting: rooms.lighting });
   let carView = createCarView(scene, carLight.sun, carSpec, "hero", { hazed: carLight.hazed });
   fitCarVolume(carView.art);
