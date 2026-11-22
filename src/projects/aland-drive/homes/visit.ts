@@ -14,6 +14,7 @@ import type { Foot, FootCar } from "../walk-in/foot";
 import { boxCorners } from "../walk-in/plan";
 import type { Spot } from "../walk-in/place";
 import { clearanceAt, floorUnder, reachable, straightened, type Footing } from "../walk-in/walk";
+import { carsOverlap, type CarPose } from "./in-garage";
 import { carClear, carLeft, carOnSpot, firstCars, fitCar, footprintOf, isParked, spotOf, stepOut, type Footprint, type StandingCar } from "./garage";
 import type { LaidPlot } from "./plot";
 import { homeOf } from "./registry";
@@ -311,6 +312,8 @@ export function createHomeVisits(host: HomeVisitsHost) {
       const hand = atHand();
       return { site: at.plot.site.id, body, hand: hand && { x: hand.spot.at[0], z: hand.spot.at[2] } };
     },
+    /** Whether a car is inside one standing here: one left outside for want of room in the garage, too. */
+    standsIn: (car: CarPose): boolean => [...garages.values()].some(({ cars }) => cars.some(({ state }) => carsOverlap(car, state))),
     /** Where a home's standing cars reach, for its doors: their corners in its own metres. */
     standingAt: (site: string): { x: number; z: number }[] => garages.get(site)?.cars.flatMap(({ solid }) => boxCorners(solid).map(([x, z]) => ({ x, z }))) ?? [],
     /** Whether the player is under a roof: in one of the home's rooms. */

@@ -10,13 +10,15 @@
  * ground, so here it has no ground to fall through, and two other cars meeting
  * is for their own clients to work out. A car standing in a garage, and the skin before a home's wall (`homes/plot.ts`),
  * stop the simulated cars' bodies and are nothing to a wheel's ray, which would
- * climb them, nor to another player's car, whose own page has other cars standing there.
+ * climb them, nor to another player's car, whose own page has other cars standing there. The player's car apart from
+ * the others, while it's away and until it's clear of them on coming back, touches the world and what stands, and no car.
  */
 
 const WORLD = 0x0001;
 const CAR = 0x0002;
 const REMOTE = 0x0004;
 const STANDING = 0x0008;
+const APART = 0x0010;
 const EVERYONE = 0xffff;
 
 const groups = (memberships: number, touches: number) => (memberships << 16) | touches;
@@ -24,7 +26,9 @@ const groups = (memberships: number, touches: number) => (memberships << 16) | t
 export const WORLD_GROUPS = groups(WORLD, EVERYONE);
 export const CAR_GROUPS = groups(CAR, EVERYONE);
 /** What stops a body alone: a car standing still, a skin before a wall. */
-export const STANDING_GROUPS = groups(STANDING, CAR);
+export const STANDING_GROUPS = groups(STANDING, CAR | APART);
+/** The player's car apart from the others: the world and what stands, and no car. */
+export const APART_GROUPS = groups(APART, WORLD | STANDING);
 export const REMOTE_GROUPS = groups(REMOTE, CAR);
 /** A remote car that has just appeared where another car already is: it touches nothing until they're apart. */
 export const GHOST_GROUPS = groups(REMOTE, 0);

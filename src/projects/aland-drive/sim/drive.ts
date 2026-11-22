@@ -7,7 +7,7 @@ import { BuiltGround, type Built } from "./built";
 import { GroundBlocks } from "./ground";
 import { WHEEL_RAY_GROUPS, WORLD_GROUPS } from "./groups";
 import { PhysicsCentre } from "./physics-centre";
-import { RemoteCars } from "./remote-cars";
+import { CLEAR_M, RemoteCars } from "./remote-cars";
 import type { RoadPoint } from "./road-net";
 import type { Condition, Surface, Tyre } from "./surfaces";
 import { STEP_S, WORLD as PHYSICS } from "./tuning";
@@ -94,6 +94,11 @@ export class SimulatedCar {
   settled(): void {
     this.before = this.after = this.car.state();
     this.recentVerticalSpeeds.length = 0;
+  }
+
+  /** Apart, it touches the world and what stands, and no other car. */
+  setApart(apart: boolean): void {
+    this.car.setApart(apart);
   }
 
   /** Sits out the coming step, touching nothing. */
@@ -244,6 +249,10 @@ export class Drive {
   readonly remotes: RemoteCars;
   /** Traffic near a simulated car, which the simulated cars can hit too. */
   readonly traffic: RemoteCars;
+  /** The player's car is away from every other: home in a garage, or its player on foot. */
+  private away = false;
+  /** It touches no other car: it's away, or back and not yet clear of them. */
+  private apart = false;
   /** Times the player's car has been put somewhere rather than driven there. */
   placements = 0;
 
@@ -378,6 +387,28 @@ export class Drive {
   /** Swaps the car for another, on its own tyres, mid-drive: the new one carries on from where the old one was, as it was moving. */
   setCar(id: CarId, tyres: Tyre = "summer"): void {
     this.player.swap(this.rapier, this.centre, this.ground, id, tyres);
+    this.player.setApart(this.apart);
+  }
+
+  /**
+   * Takes the player's car from among the others or puts it back: away, it touches no other car, simulated, stand-in
+   * or traffic's, and goes on meeting the world and what stands; back, none until they're clear.
+   */
+  setAway(away: boolean): void {
+    if (away === this.away) return;
+    this.away = away;
+    if (away) {
+      this.apart = true;
+      this.player.setApart(true);
+    } else {
+      this.remotes.cameBack(this.player.position);
+      this.traffic.placed(this.player.position);
+    }
+  }
+
+  /** Whether the player's car is back and hasn't been clear of every other simulated car since. */
+  get comingBack(): boolean {
+    return this.apart && !this.away;
   }
 
   /** The paint of the car being driven, by its index in the car's list. */
@@ -448,6 +479,10 @@ export class Drive {
     const cars = [this.player, ...this.others];
     for (const car of cars) car.push();
     const at = cars.map(({ position }) => position);
+    if (this.comingBack && this.others.every(({ position }) => Math.hypot(position[0] - at[0][0], position[1] - at[0][1], position[2] - at[0][2]) > CLEAR_M)) {
+      this.apart = false;
+      this.player.setApart(false);
+    }
     this.remotes.steer(at);
     this.traffic.steer(at);
     // After every ray of this step and before the world steps, which is what puts moved colliders where rays find them.

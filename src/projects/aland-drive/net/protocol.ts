@@ -31,7 +31,7 @@ export interface CarMessage {
   at?: number;
   /** The race this player is in, if any, and how far round it they are. */
   race?: RaceProgress;
-  /** The player is on foot in a dealership or a home: the car is off the road for everyone, and `state` is where it comes back. */
+  /** The player is in a home's garage, or on foot there or in a dealership: the car is off the road for everyone, and `state` is where it comes back. */
   away?: true;
 }
 

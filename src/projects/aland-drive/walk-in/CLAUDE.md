@@ -10,7 +10,7 @@ The one system a player walks any place by, in first person in the live world: a
 - **`plan.ts`** is the geometry on the plan: outlines, boxes and posts, each way out found exactly, with no search.
 - **`walk.ts`** moves the body, a circle 0.3 m round and the height of the floor under its middle. A move is taken in strides of 0.1 m, and each lands only where the body can be: inside the place, on a floor within a step (0.3 m) of the last, clear of what stands between its shins and its head, sliding along what it meets. So it can always go back the way it came, and can't be stuck or fall off anything. The one exception is something moved against it, a turntable's car, which pushes it out. `reachable` floods a place by the same rules, for the tests, the tools and the garage's way out of a car.
 - **`foot.ts`** is the player on foot: the eye 1.62 m up, following the floor smoothly up a stair, WASD or the left stick, jogging, looking, the car at hand on the storey stood on, revving it, sitting in it, and the world's camera put at the eye.
-- **`walk-in.ts`** is what the game holds: the dealerships' and the homes' walk-ins behind one `holds` and one `inside`. While the player is on foot the drive is held and every simulated car is away (`dealership/CLAUDE.md`, "The cars are away"), on a home's terrace, balcony and yard as in a room.
+- **`walk-in.ts`** is what the game holds: the dealerships' and the homes' walk-ins behind one `holds` and one `inside`. While the player is on foot the drive is held and every simulated car is away (`dealership/CLAUDE.md`, "The cars are away"), on a home's terrace, balcony and yard as in a room, and at a home from driving into the garage (`homes/CLAUDE.md`).
 
 ## The light
 

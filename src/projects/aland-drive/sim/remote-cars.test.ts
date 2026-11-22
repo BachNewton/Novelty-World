@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { Autopilot } from "./autopilot";
 import { NO_INPUT, type DriveInput } from "./car";
 import { speedOf, type CarState } from "./car-state";
+import { CAR_IDS } from "./cars";
 import { Drive, initPhysics, START_ALONG_M } from "./drive";
 import { FIXTURE_TILES, readWorld } from "./read-tile";
 import { chainLine } from "./road-net";
@@ -90,6 +91,50 @@ describe("two players' cars", () => {
     a.remotes.setAway("b", false);
     for (let step = 0; step < 30; step++) a.step(NO_INPUT);
     expect(a.remotes.ghost("b")).toBe(false);
+    a.dispose();
+  });
+
+  it("a player's car that's away touches no other car, and back, none until they're apart: nobody is shoved", () => {
+    const a = new Drive(world, route1.at(START_ALONG_M));
+    for (let step = 0; step < 120; step++) a.step(NO_INPUT);
+    const stood = structuredClone(a.stateAt(1));
+    a.setAway(true);
+    // Another simulated car and another player's, both inside it.
+    const other = a.addMovingCar(stood);
+    a.remotes.hear("b", stood);
+    let fastest = 0;
+    const steps = (count: number) => {
+      for (let step = 0; step < count; step++) {
+        a.step(NO_INPUT);
+        fastest = Math.max(fastest, speedOf(a.stateAt(1)), speedOf(other.stateAt(1)));
+      }
+    };
+    steps(60);
+    a.setAway(false);
+    expect(a.comingBack).toBe(true);
+    expect(a.remotes.comingBack("b")).toBe(true);
+    steps(60);
+    expect(fastest).toBeLessThan(0.5);
+    expect(a.comingBack).toBe(true);
+
+    // Both gone from inside it, it's a car among cars again.
+    a.removeCar(other);
+    const clear = route1.at(START_ALONG_M + 30);
+    a.remotes.hear("b", { ...stood, position: [clear.x, clear.y + 0.5, clear.z] });
+    steps(2);
+    expect(a.comingBack).toBe(false);
+    expect(a.remotes.comingBack("b")).toBe(false);
+    a.dispose();
+  });
+
+  it("a stand-in remade for a swapped car is still coming back", () => {
+    const a = new Drive(world, route1.at(START_ALONG_M));
+    const stood = structuredClone(a.stateAt(1));
+    a.remotes.hear("b", stood);
+    a.remotes.setAway("b", true);
+    a.remotes.setAway("b", false);
+    a.remotes.hear("b", { ...stood, car: CAR_IDS.find((id) => id !== stood.car) ?? stood.car });
+    expect(a.remotes.comingBack("b")).toBe(true);
     a.dispose();
   });
 

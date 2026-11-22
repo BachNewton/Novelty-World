@@ -16,9 +16,9 @@ import { parseGuestMessage, parseHostMessage, parseTraffic, wireState, wireTime,
  * but one state with no motion, sent again whenever someone new arrives or
  * the car is put somewhere.
  *
- * Away, its player on foot in a dealership or a home, the car is off the road
- * for everyone. Every state says so while it is, and going and coming back go
- * out at once.
+ * Away, its player in a home's garage or on foot there or in a dealership, the
+ * car is off the road for everyone. Every state says so while it is, and going
+ * and coming back go out at once.
  *
  * The world's time (`time/`) is the host's: each guest asks for it once it's
  * in and takes it, so everyone present shares one month and hour, and a guest

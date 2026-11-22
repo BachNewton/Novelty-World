@@ -2,7 +2,7 @@ import RAPIER from "@dimforge/rapier3d-compat";
 import { axleShare, sagOf, STEP_S, wheelBaseOf, type CarTuning } from "./tuning";
 import { CARS, type CarId } from "./cars";
 import type { CarState, Rotation, Vector3 } from "./car-state";
-import { CAR_GROUPS, WHEEL_RAY_GROUPS } from "./groups";
+import { APART_GROUPS, CAR_GROUPS, WHEEL_RAY_GROUPS } from "./groups";
 import { pullAt, radiansPerMetre, restingEngine, runningEngine, shiftGear, stepEngine, type EngineRead, type Shifting } from "./gearbox";
 import type { PhysicsCentre } from "./physics-centre";
 import { FIRM_FOOTING, GROUND_GRIP, type Condition, type Footing, type Surface, type SurfaceGrip, type Tyre } from "./surfaces";
@@ -184,6 +184,11 @@ export class Car {
     const [x, y, z] = car.halfSize;
     this.collider = world.createCollider(RAPIER.ColliderDesc.cuboid(x, y, z).setTranslation(0, car.boxUpM, 0).setDensity(0).setFriction(0.3).setRestitution(0.1).setCollisionGroups(CAR_GROUPS), this.body);
     this.engineNow = restingEngine(tuning.gearbox);
+  }
+
+  /** Apart, it touches the world and what stands, and no other car. */
+  setApart(apart: boolean): void {
+    this.collider.setCollisionGroups(apart ? APART_GROUPS : CAR_GROUPS);
   }
 
   /** How high the body's origin rides over the road at rest. */

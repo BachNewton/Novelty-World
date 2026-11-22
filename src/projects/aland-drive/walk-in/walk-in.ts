@@ -17,7 +17,8 @@ import type { RoomMaterials } from "./room-materials";
 /*
  * The walk-in: the player out of the car and on foot, in a dealership or at home, as one state the game reads. While
  * it's on foot the drive is held and every simulated car is away, theirs with them, terrace, balcony and yard
- * included; each kind of place says only how it's gone into, what a car there does and how it's left.
+ * included, as they are from driving into a garage (`homes/in-garage.ts`); each kind of place says only how it's gone
+ * into, what a car there does and how it's left.
  */
 
 /** How much of the world's sound comes through a room's walls to the player walking in it. */

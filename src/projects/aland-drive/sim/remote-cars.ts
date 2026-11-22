@@ -25,7 +25,9 @@ import { STEP_S } from "./tuning";
  * inside each other and be thrown apart. The same goes the other way: this
  * car put down near a stand-in (a reset, a challenge's retry on to the start
  * line, where the partner's last state may still stand) leaves it touching
- * nothing until the two are clear.
+ * nothing until the two are clear. One that has been away, or that this car
+ * has come back among, is coming back until then, and says so, for whoever
+ * draws it not to draw it inside another.
  *
  * Traffic near a simulated car has stand-ins too, in a set of their own, each
  * the box and weight of the world car it is rather than a drivable car's, and
@@ -50,7 +52,7 @@ const MOST_TURN_CORRECTION = 3;
 /** Further than this from where it should be, a stand-in is put there instead. */
 const SNAP_M = 6;
 /** Apart by more than this, no two cars' boxes can touch: a ghost becomes solid. */
-const CLEAR_M = 2 * Math.max(...Object.values(CARS).map(({ car }) => Math.hypot(...car.halfSize))) + 0.2;
+export const CLEAR_M = 2 * Math.max(...Object.values(CARS).map(({ car }) => Math.hypot(...car.halfSize))) + 0.2;
 
 const add = (a: Vector3, b: Vector3, by = 1): Vector3 => [a[0] + b[0] * by, a[1] + b[1] * by, a[2] + b[2] * by];
 const difference = (a: Vector3, b: Vector3): Vector3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -77,8 +79,10 @@ class RemoteCar {
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
   ghost = true;
-  /** Off the road, its player on foot somewhere: it touches nothing however clear it is. */
+  /** Off the road, its player in a garage or on foot somewhere: it touches nothing however clear it is. */
   away = false;
+  /** Back on the road and not yet clear of every simulated car. */
+  comingBack = false;
   /** How much the last step's contact changed its velocity, in m/s, and its spin, in rad/s. */
   shove = { linear: 0, angular: 0 };
   /** Where the car should be this step, and the velocity and spin it was steered with towards it. */
@@ -150,6 +154,7 @@ class RemoteCar {
     const at = this.position();
     if (this.ghost && !this.away && cars.every((car) => Math.hypot(...difference(at, car)) > CLEAR_M)) {
       this.ghost = false;
+      this.comingBack = false;
       this.collider.setCollisionGroups(REMOTE_GROUPS);
     }
   }
@@ -199,7 +204,12 @@ export class RemoteCars {
     if (car?.shape === shape) return;
     // A player who swaps car needs a stand-in of the new one's size and weight, put where it is.
     if (car) this.forget(id);
-    this.cars.set(id, new RemoteCar(this.rapier, this.centre, timeline, car ? timeline.sample(this.clockMs) : state, shape));
+    const next = new RemoteCar(this.rapier, this.centre, timeline, car ? timeline.sample(this.clockMs) : state, shape);
+    if (car) {
+      next.away = car.away;
+      next.comingBack = car.comingBack;
+    }
+    this.cars.set(id, next);
   }
 
   forget(id: string): void {
@@ -216,8 +226,24 @@ export class RemoteCars {
   setAway(id: string, away: boolean): void {
     const car = this.cars.get(id);
     if (!car) throw new Error(`no remote car ${id}`);
+    if (car.away && !away) car.comingBack = true;
     car.away = away;
     if (away) car.fade();
+  }
+
+  /** This car is back among them, here: each it could be inside is coming back too, touching nothing until they're apart. */
+  cameBack(at: Vector3): void {
+    for (const remote of this.cars.values()) {
+      if (!remote.near(at)) continue;
+      remote.fade();
+      remote.comingBack = true;
+    }
+  }
+
+  /** Whether a car has been away and not clear of every simulated car since: still taken as away here, or back. */
+  comingBack(id: string): boolean {
+    const car = this.cars.get(id);
+    return car ? car.away || car.comingBack : false;
   }
 
   ids(): string[] {
