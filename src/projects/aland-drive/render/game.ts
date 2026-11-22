@@ -1421,6 +1421,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       chaseCamera.snap();
       cockpitCamera.snap();
       fitCarVolume(carView.art);
+      // Back among cars that went on without it: what it now stands in touches nothing until they're apart.
+      drive.remotes.placed(drive.player.position);
+      drive.traffic.placed(drive.player.position);
       audio.reset();
     },
     onReading: (reading) => events.onDealership?.(reading),
@@ -2381,6 +2384,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
 
   /** Every simulated car traffic sees: this player's and the hit cars it runs, and every other player's and hit car, as their stand-ins have them here. */
   const trafficDriven = (): DrivenCar[] => {
+    // Cars away from a walk-in are away from the traffic too. In the shared world they still stand on the road for
+    // everyone else, whose traffic this page runs a share of, so there it goes on seeing them.
+    if (walkIn.holds() && !sharedTraffic) return [];
     const [wide, , long] = TUNINGS[drive.carId].car.halfSize;
     const seen = (id: string, state: CarState, half: readonly [number, number]): DrivenCar => ({ id, x: state.position[0], z: state.position[2], heading: headingOf(state.rotation), vx: state.velocity[0], vz: state.velocity[2], half });
     const driven = trafficContact.driven(trafficSeesPlayer ? [wide, long] : null);
@@ -2604,8 +2610,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     : null;
   onlineWorld?.start();
   const unbindPageHide = onlineWorld ? stopOnPageHide(onlineWorld) : () => undefined;
-  /** Draws everyone else's car where it's on ground of ours, and says where they all are for the maps. */
-  const drawRemotes = (share: number): MapPlayer[] => {
+  /** Draws everyone else's car where it's on ground of ours, unless the cars are away, and says where they all are for the maps. */
+  const drawRemotes = (share: number, carsAway: boolean): MapPlayer[] => {
+    remoteViews.show(!carsAway);
     const shown: MapPlayer[] = [];
     const lamps: CarAtNight[] = [];
     const lit: { state: CarState; away: number }[] = [];
@@ -2615,7 +2622,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       const [x, , z] = state.position;
       remoteViews.draw(peerId, state, world.tileAt(x, z)?.detail != null);
       shown.push({ x, z, headingClockwise: headingClockwise(state), name });
-      if (!state.lamps.head) continue;
+      if (!state.lamps.head || carsAway) continue;
       lamps.push(remoteViews.atNight(state));
       // A car that isn't drawn here would light the ground round nothing.
       if (remoteViews.drawn(peerId)) lit.push({ state, away: Math.hypot(x - camera.position.x, z - camera.position.z) });
@@ -2636,7 +2643,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       // Drawn under its stand-in's name, so a racer handed between pages is the same car on screen.
       remoteViews.draw(standInOf(id), state, world.tileAt(x, z)?.detail != null);
       shown.push({ x, z, headingClockwise: headingClockwise(state), name: "" });
-      if (state.lamps.head) lamps.push(remoteViews.atNight(state));
+      if (state.lamps.head && !carsAway) lamps.push(remoteViews.atNight(state));
     }
     nightLights.setCars(lamps);
     return shown;
@@ -2790,9 +2797,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   };
 
   const ownBeam: Beam = { lamps: new Vector3(), forward: new Vector3() };
-  const aimHeadlights = (car: CarState) => {
+  const aimHeadlights = (car: CarState, carsAway: boolean) => {
     beamOf(car, ownBeam);
-    headlights.update(ownBeam.lamps, ownBeam.forward, car.lamps.head);
+    headlights.update(ownBeam.lamps, ownBeam.forward, car.lamps.head && !carsAway);
   };
 
   const frame = (now: number) => {
@@ -2806,6 +2813,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     // A menu pauses the world; a dealership holds only the drive, and the world goes on outside its windows.
     const menuHolds = devMenuOpen || gameMenu?.pauses === true;
     const inside = walkIn.inside();
+    // Of what's outside, a player walking inside sees only what is safe with the drive held: scenery, and the traffic,
+    // cyclists and walkers on their lanes. Every simulated car and stand-in of one is away, with what it lights and throws up.
+    const carsAway = inside;
     if (mapFrom && !heldFlight) worldMap?.step(controls.mapSteer(), seconds);
     if (!held && !mapFrom && !jumping && !menuHolds && !walkIn.holds()) {
       owedSeconds += seconds;
@@ -2821,16 +2831,19 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       owedTrafficSeconds = Math.min(owedTrafficSeconds + seconds, MOST_STEPS_A_FRAME * STEP_S);
       for (; owedTrafficSeconds >= STEP_S * TRAFFIC_EVERY; owedTrafficSeconds -= STEP_S * TRAFFIC_EVERY) stepTraffic();
     }
+    // Out of sight, the others' stand-ins keep their true places, which the maps and the shared traffic read.
+    if (!held && walkIn.holds()) drive.remotes.follow(now);
     const steppedAt = now - owedSeconds * 1000;
     const car = drive.stateAt(share);
+    for (const object of carView.objects) object.visible = !carsAway;
     carView.draw(car);
     carView.setLights(lightsOf(car.lamps));
     if (!inside) placeCarVolume(car);
-    tyres.draw(share);
+    tyres.draw(share, !carsAway);
     onlineWorld?.send(stepped, drive.stateAt(1), drive.placements !== sentPlacements, steppedAt, raceProgress() ?? undefined);
     computerCars.step(stepped);
     sentPlacements = drive.placements;
-    const players = drawRemotes(share);
+    const players = drawRemotes(share, carsAway);
     worldMap?.setPlayers(players);
     if (inside) {
       // In a dealership the world is drawn from the walk-in's eye, its room standing in it (`dealership/walk-in.ts`).
@@ -2950,10 +2963,11 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     const trafficAt = mapFrom || sharedTraffic ? { x: drive.player.position[0], z: drive.player.position[2] } : camera.position;
     trafficFocus.x = trafficAt.x;
     trafficFocus.z = trafficAt.z;
-    laneTrafficView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, [...trafficContact.hitCars(share), ...hitCarsElsewhere().map(({ id, driver }): HitCarView => {
+    const hitCarsSeen = carsAway ? [] : [...trafficContact.hitCars(share), ...hitCarsElsewhere().map(({ id, driver }): HitCarView => {
       const { model, seed } = parseHitDriver(driver);
       return hitCarView(id, model, seed, drive.remotes.stateAt(standInOf(id), share));
-    })]);
+    })];
+    laneTrafficView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, hitCarsSeen);
     cyclistsView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, camera.position, stepped * STEP_S);
     walkersView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, camera.position, stepped * STEP_S);
     roadside.update(camera.position);
@@ -2979,7 +2993,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     }
     nightLights.update(renderer, camera.position);
     winterLights.update(camera.position);
-    aimHeadlights(car);
+    aimHeadlights(car, carsAway);
     sky.update(camera.position, seconds);
     aurora.setStrength(auroraHeld === null ? (weatherShown?.aurora ?? 0) : auroraHeld * clearForAurora(weatherShown?.cloudCover ?? 0));
     aurora.update(camera.position);

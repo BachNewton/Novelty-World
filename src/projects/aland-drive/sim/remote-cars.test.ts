@@ -63,6 +63,22 @@ describe("two players' cars", () => {
     b.dispose();
   });
 
+  it("with the drive held, a stand-in follows its car without a step, and touches nothing", () => {
+    const a = new Drive(world, route1.at(START_ALONG_M));
+    const [from, to] = [START_ALONG_M + 20, START_ALONG_M + 60].map((along) => {
+      const { x, y, z } = route1.at(along);
+      return { ...structuredClone(a.stateAt(1)), position: [x, y, z] as CarState["position"] };
+    });
+    a.remotes.hear("b", from);
+    a.remotes.follow(1000);
+    a.remotes.hear("b", to);
+    a.remotes.follow(5000);
+    const shown = a.remotes.stateAt("b", 1).position;
+    expect(Math.hypot(shown[0] - to.position[0], shown[2] - to.position[2])).toBeLessThan(0.5);
+    expect(a.remotes.ghost("b")).toBe(true);
+    a.dispose();
+  });
+
   it("a car put where another already is touches nothing until they're apart", () => {
     const a = new Drive(world, route1.at(START_ALONG_M));
     const parked = structuredClone(a.stateAt(1));
