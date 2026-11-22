@@ -1,0 +1,21 @@
+/*
+ * The player homes' colours that no existing token can mix: their boards, stone and deck, the woods, cloths and
+ * metals a room wears, and the fire and bulbs in it.
+ */
+:root {
+  --color-aland-drive-house-larch: #4b3d34;
+  --color-aland-drive-house-deck: #927a62;
+  --color-aland-drive-house-oak: #b98c5e;
+  --color-aland-drive-house-aspen: #d9ba8d;
+  --color-aland-drive-house-plaster: #ece7dc;
+  --color-aland-drive-house-concrete: #b3b0a8;
+  --color-aland-drive-house-slate: #4b5053;
+  --color-aland-drive-house-linen: #cfc3ad;
+  --color-aland-drive-house-wool: #e8e3d6;
+  --color-aland-drive-house-rust: #a85a3c;
+  --color-aland-drive-house-moss: #5c6b4a;
+  --color-aland-drive-house-sea: #3e5a6b;
+  --color-aland-drive-house-brass: #b08d57;
+  --color-aland-drive-house-ember: #ff8a3a;
+  --color-aland-drive-house-bulb: #ffe0ad;
+}

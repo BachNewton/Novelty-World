@@ -20,11 +20,13 @@ export const PAINTS = [
   "dealer-yacht-hull",
   "wall-red", "wall-trim", "wall-grey", "wall-plinth", "wall-door", "wall-glass", "road-paint", "sky", "water", "tree-spruce", "tree-birch", "ground",
   "dealer-white", "dealer-import",
+  "house-larch", "house-deck", "house-oak", "house-aspen", "house-plaster", "house-concrete", "house-slate", "house-linen", "house-wool",
+  "house-rust", "house-moss", "house-sea", "house-brass", "house-ember", "house-bulb",
 ] as const;
 export type Paint = (typeof PAINTS)[number];
 
 /** What a fragment draws on a surface, in the near material. */
-export const PATTERNS = ["plain", "boards", "ribs", "seams", "tiles", "speckle"] as const;
+export const PATTERNS = ["plain", "boards", "ribs", "seams", "tiles", "speckle", "planks"] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
 export interface Finish {

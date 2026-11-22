@@ -5,6 +5,7 @@ import { themeColor } from "@/shared/lib/three/theme-color";
 import { PAINTS, PATTERNS, SURFACE_STRIDE, type Paint, type Pattern, type Soup } from "./shell";
 import "./tokens.css";
 import "../night/tokens.css";
+import "../player-homes/tokens.css";
 import { towardsSun, type Sun } from "../sun";
 import type { Lamp, RoomLight } from "../../dealership/interior";
 import type { SeasonLook } from "../season";
@@ -143,6 +144,12 @@ export function dealerMaterial(lighting: Lighting, hazed: (color: Node<"vec3">) 
       })
       .ElseIf(kind.equal(patternIs("seams")), () => {
         painted.assign(base.mul(float(1).sub(lineAt(local.x.div(0.42), 0.08).mul(0.34).mul(clear(0.04, away)))));
+      })
+      .ElseIf(kind.equal(patternIs("planks")), () => {
+        // Laid along x on a floor or a deck, where a wall's boards would run across at 45 degrees.
+        const along = local.z.add(local.y).div(0.17);
+        const tone = unitOf(seedOf(floor(along)), 3);
+        painted.assign(base.mul(mix(float(1), mix(float(0.92), float(1.07), tone), clear(0.17, away))).mul(float(1).sub(lineAt(along, 0.07).mul(0.35).mul(clear(0.02, away)))));
       })
       .ElseIf(kind.equal(patternIs("tiles")), () => {
         const cell = local.xz.div(1.2);

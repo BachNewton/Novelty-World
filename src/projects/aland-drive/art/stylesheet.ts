@@ -19,6 +19,7 @@ export function installTokenStylesheet(): void {
     readFileSync(path.resolve(__dirname, "marina/tokens.css"), "utf8"),
     readFileSync(path.resolve(__dirname, "night/tokens.css"), "utf8"),
     readFileSync(path.resolve(__dirname, "people/tokens.css"), "utf8"),
+    readFileSync(path.resolve(__dirname, "player-homes/tokens.css"), "utf8"),
     readFileSync(path.resolve(__dirname, "town-kit/tokens.css"), "utf8"),
   ];
   const tokens = new Map<string, string>();
