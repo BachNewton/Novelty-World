@@ -79,6 +79,20 @@ describe("two players' cars", () => {
     a.dispose();
   });
 
+  it("a car that's away touches nothing however clear it is, and is solid again once back and clear", () => {
+    const a = new Drive(world, route1.at(START_ALONG_M));
+    const { x, y, z } = route1.at(START_ALONG_M + 30);
+    a.remotes.hear("b", { ...structuredClone(a.stateAt(1)), position: [x, y, z] });
+    a.remotes.setAway("b", true);
+    for (let step = 0; step < 30; step++) a.step(NO_INPUT);
+    expect(a.remotes.ghost("b")).toBe(true);
+
+    a.remotes.setAway("b", false);
+    for (let step = 0; step < 30; step++) a.step(NO_INPUT);
+    expect(a.remotes.ghost("b")).toBe(false);
+    a.dispose();
+  });
+
   it("a car put where another already is touches nothing until they're apart", () => {
     const a = new Drive(world, route1.at(START_ALONG_M));
     const parked = structuredClone(a.stateAt(1));

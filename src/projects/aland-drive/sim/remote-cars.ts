@@ -77,6 +77,8 @@ class RemoteCar {
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
   ghost = true;
+  /** Off the road, its player on foot somewhere: it touches nothing however clear it is. */
+  away = false;
   /** How much the last step's contact changed its velocity, in m/s, and its spin, in rad/s. */
   shove = { linear: 0, angular: 0 };
   /** Where the car should be this step, and the velocity and spin it was steered with towards it. */
@@ -146,7 +148,7 @@ class RemoteCar {
     this.body.setAngvel({ x: angular[0], y: angular[1], z: angular[2] }, true);
     this.steered = { linear, angular };
     const at = this.position();
-    if (this.ghost && cars.every((car) => Math.hypot(...difference(at, car)) > CLEAR_M)) {
+    if (this.ghost && !this.away && cars.every((car) => Math.hypot(...difference(at, car)) > CLEAR_M)) {
       this.ghost = false;
       this.collider.setCollisionGroups(REMOTE_GROUPS);
     }
@@ -205,6 +207,17 @@ export class RemoteCars {
     if (!car) return;
     this.rapier.removeRigidBody(car.body);
     this.cars.delete(id);
+  }
+
+  /**
+   * Takes a car off the road or puts it back: off, it touches nothing, and back, nothing until it's clear. Said with
+   * every state heard, since a swapped car is a new stand-in.
+   */
+  setAway(id: string, away: boolean): void {
+    const car = this.cars.get(id);
+    if (!car) throw new Error(`no remote car ${id}`);
+    car.away = away;
+    if (away) car.fade();
   }
 
   ids(): string[] {
