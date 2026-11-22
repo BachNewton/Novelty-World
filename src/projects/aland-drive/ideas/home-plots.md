@@ -2,7 +2,7 @@
 
 **A proposal: the owner hasn't chosen any of these plots.** It is twelve plots for the homes, three for each of four designs, and a runner-up for each design. Nothing here is built.
 
-Decided before it: the four designs (a red cottage with a sauna on the shore for 1 car, a farmhouse with a barn garage for 2, a Mariehamn wooden villa for 2, a modern house on the rocks for 4), three plots each, that homes are fast-travel points spread over the island, that the view is what a home is for, and that a car drives straight out of the garage on to the road.
+Decided before it: the four designs (a red cottage with a sauna on the shore for 1 car, a farmhouse with a barn garage for 2, a Mariehamn wooden villa for 2, a modern house on the rocks for 4), three plots each spread over the island, that the view is what a home is for, and that a car drives straight out of the garage on to the road.
 
 ## In short
 
@@ -164,7 +164,7 @@ The share of the island's roads within a drive of some home, over the game's roa
 | 8 minutes | 53% | 58% | 75% |
 | 5 km | 23% | 24% | 28% |
 
-Homes are out at the shores for their views, so as fast-travel points they reach the coasts well and the middle less well. Where coverage matters more than a view, the gap to fill is round Godby.
+Homes are out at the shores for their views, so if they become fast-travel points they reach the coasts well and the middle less well. Where coverage matters more than a view, the gap to fill is round Godby.
 
 ## Swapping in a runner-up
 
@@ -185,7 +185,7 @@ These are real places. Each was looked at on the 2025 orthophoto, and none takes
 - **V3 is in the castle's surroundings**, its plot and drive 33 m from the castle's walls, and 220 m from the nearest mapped monument. No protected area in the data covers it, but it is the boldest of the twelve. Its drive meets the road 10 m from a gate of the Kastelholm race.
 - **M1 and M2 have holiday cabins about 55 m away**, and M1's drive ends on the lane that serves one. C3's drive ends where a lane serves houses.
 - **M3's forecourt has a pale patch in the photo** that isn't on the map, perhaps cleared ground.
-- **The home system's `homes/CLAUDE.md`, on its branch, says there is no fast travel**, while this proposal's brief says homes are fast-travel points. That wants one answer.
+- **Whether homes are fast-travel points isn't decided.** `docs/DRIVING-CULTURE.md` calls the cottage the fast-travel home, and nothing has it built.
 
 ## Not checked
 
