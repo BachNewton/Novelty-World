@@ -300,7 +300,8 @@ export class House {
         const edge = railAt(side);
         const railed = spanBox({ along, at: edge, from: a0, to: a1, bottom: foot === "open" ? from[1] : foot, top: top + RAIL_TALL_M }, RAIL_BAR_M);
         this.blocksBody(railed);
-        if (rails.includes(side)) this.boxes.push({ ...railed, surface: "asphalt" });
+        // To a car it's as tall all the way down as at the head: the land may bury a stair's foot and leave a rail's stub.
+        if (rails.includes(side)) this.boxes.push({ low: railed.low, high: [railed.high[0], to[1] + RAIL_TALL_M, railed.high[2]], surface: "asphalt" });
         if (rails.includes(side) && step % 2 === 0) {
           const middle = (a0 + a1) / 2;
           const post = spanBox({ along, at: edge, from: middle - 0.02, to: middle + 0.02, bottom: top + PROUD_M, top: top + RAIL_TALL_M - 0.06 }, 0.04);

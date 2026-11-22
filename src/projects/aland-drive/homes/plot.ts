@@ -23,6 +23,8 @@ const FOOTING_STEP_M = 0.5;
  * (`art/cars/cars.test.ts`), so however it's jammed against a wall no drawn bumper is in it.
  */
 const BODY_SKIN_M = 0.12;
+/** And that skin is at least this tall, since the highest car's box clears 0.7 m and lifts as it's pushed. */
+const BODY_SKIN_TALL_M = 1;
 /** The drive is laid in points this far apart. */
 const DRIVE_STEP_M = 1;
 /** The drive lies this far over the land where it would cut into it. */
@@ -138,7 +140,8 @@ export function layPlot(site: HomeSite, home: HomeDefinition, origin: { east: nu
     const drawn: BuiltBox = { centre, half, yaw, surface };
     if (floor) return [drawn];
     // As drawn for a wheel, and a skin out for the body alone.
-    return [drawn, { centre, half: [half[0] + BODY_SKIN_M, half[1], half[2] + BODY_SKIN_M], yaw, surface, bodyOnly: true }];
+    const tall = Math.max(half[1], BODY_SKIN_TALL_M / 2);
+    return [drawn, { centre: [centre[0], centre[1] + tall - half[1], centre[2]], half: [half[0] + BODY_SKIN_M, tall, half[2] + BODY_SKIN_M], yaw, surface, bodyOnly: true }];
   });
 
   return {
