@@ -1564,7 +1564,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     return { x: east, y: world.height(east, -north) + at.height, z: -north, yaw: at.yaw, pitch: at.pitch };
   };
   const freeCamera = startFreeCamera(camera, renderer.domElement);
-  const chaseCamera = startChaseCamera(camera, groundAt, (from, to) => homes.clearTo(from, to));
+  const chaseCamera = startChaseCamera(camera, groundAt, (from, to) => homes.clearTo(from, to), (x, carY, z) => homes.headroom(x, carY, z));
   const cockpitCamera = startCockpitCamera(camera);
   let heldHead: HeadLook | null = null;
 

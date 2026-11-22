@@ -11,7 +11,7 @@ import { HOME_SITES, type HomeSite } from "../homes/sites";
 import { joinSoups } from "../homes/structure";
 import type { Built } from "../sim/built";
 import { glassMaterial, GLASS_CLOSES_M } from "../walk-in/glass";
-import type { Space } from "../walk-in/place";
+import type { PlanRect } from "../walk-in/place";
 import type { RoomLighting } from "../walk-in/room-light";
 import type { RoomMaterials } from "../walk-in/room-materials";
 
@@ -44,9 +44,10 @@ const WALKER_OPEN_BY_M = 1;
 const DOOR_S = 1.1;
 /** A car standing this near a door's line holds it open. */
 const HOLDS_DOOR_M = 0.9;
-/** The chase camera keeps this far under a raised door, and clear of its ribs over it. */
+/** The chase camera keeps this far under a raised door, and comes down to it this steeply, so it dips and never jumps. */
 const UNDER_DOOR_M = 0.25;
-const OVER_DOOR_M = 0.1;
+const DIP_SLOPE = 0.35;
+const DIP_FROM_M = 2;
 
 /** What a door opens for, in the scene's metres. */
 export interface Mover {
@@ -170,17 +171,17 @@ interface Design {
   inside: BufferGeometry;
   glass: BufferGeometry;
   panels: { out: BufferGeometry; into: BufferGeometry }[];
-  /** What the chase camera keeps this side of: what stands, and a raised door under the ceiling. */
-  shuts: Space[];
+  /** The ground under each raised door and the height an eye keeps to there. */
+  raised: { rect: PlanRect; eyeY: number }[];
   swapM: number;
 }
 
-/** Where an up-and-over door lies raised, and the room under it an eye needs not to skim along it. */
-function raisedDoor({ at: [x, y, z], yaw, wideM, tallM }: GarageDoor): Space {
+/** Where an up-and-over door lies raised, and how high an eye may go under it. */
+function raisedDoor({ at: [x, y, z], yaw, wideM, tallM }: GarageDoor): { rect: PlanRect; eyeY: number } {
   const [acrossX, acrossZ] = [(Math.cos(yaw) * wideM) / 2, (Math.sin(yaw) * wideM) / 2];
   const [backX, backZ] = [-Math.sin(yaw) * tallM, -Math.cos(yaw) * tallM];
   const [xs, zs] = [[x - acrossX, x + acrossX, x + backX - acrossX, x + backX + acrossX], [z - acrossZ, z + acrossZ, z + backZ - acrossZ, z + backZ + acrossZ]];
-  return { low: [Math.min(...xs), y + tallM - UNDER_DOOR_M, Math.min(...zs)], high: [Math.max(...xs), y + tallM + OVER_DOOR_M, Math.max(...zs)] };
+  return { rect: [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], eyeY: y + tallM - UNDER_DOOR_M };
 }
 
 function designGeometry(home: HomeDefinition): Design {
@@ -194,7 +195,7 @@ function designGeometry(home: HomeDefinition): Design {
     const [out, into] = panelSides(panel);
     return { out: geometryOf(out), into: geometryOf(into) };
   });
-  return { home, outside, far, inside: geometryOf(art.inside), glass: glassGeometry(home), panels, shuts: [...home.boxes, ...home.doors.map(raisedDoor)], swapM };
+  return { home, outside, far, inside: geometryOf(art.inside), glass: glassGeometry(home), panels, raised: home.doors.map(raisedDoor), swapM };
 }
 
 interface Door {
@@ -446,7 +447,7 @@ export function createHomeViews(scene: Scene, inputs: HomeViewInputs) {
       const { plot, design } = litHome;
       const [a, b] = [plot.toPlot([...from]), plot.toPlot([...to])];
       let first = 1;
-      for (const { low, high } of design.shuts) {
+      for (const { low, high } of design.home.boxes) {
         let [enters, leaves] = [0, first];
         for (let axis = 0; axis < 3 && enters < leaves; axis++) {
           const way = b[axis] - a[axis];
@@ -462,6 +463,22 @@ export function createHomeViews(scene: Scene, inputs: HomeViewInputs) {
         if (enters > 0 && enters < leaves) first = enters;
       }
       return first;
+    },
+    /**
+     * How high the chase camera may be at a place of the scene, for a car this high: under a lit home's raised door,
+     * and down to it from a little way off.
+     */
+    headroom(x: number, carY: number, z: number): number {
+      if (!litHome?.plot) return Infinity;
+      const { plot, design } = litHome;
+      const [localX, localY, localZ] = plot.toPlot([x, carY, z]);
+      let most = Infinity;
+      for (const { rect: [x0, z0, x1, z1], eyeY } of design.raised) {
+        if (localY > eyeY) continue;
+        const away = Math.hypot(Math.max(x0 - localX, 0, localX - x1), Math.max(z0 - localZ, 0, localZ - z1));
+        if (away < DIP_FROM_M) most = Math.min(most, plot.at[1] + eyeY + away * DIP_SLOPE);
+      }
+      return most;
     },
     /** Every version at once, so their pipelines are built before the drive. */
     showAll(every: boolean) {

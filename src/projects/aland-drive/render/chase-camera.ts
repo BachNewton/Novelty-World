@@ -42,12 +42,14 @@ const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 /**
  * `clearTo` says how far along the line from the car to the camera is clear, 0 to 1: a wall there, a garage's, pulls
- * the camera in front of it, never letting it behind.
+ * the camera in front of it, never letting it behind. `headroom` says how high it may be at a place with the car this
+ * high: what is overhead, a raised door, lowers it and doesn't pull it in.
  */
 export function startChaseCamera(
   camera: PerspectiveCamera,
   groundAt: (x: number, z: number) => number,
   clearTo: (from: readonly [number, number, number], to: readonly [number, number, number]) => number = () => 1,
+  headroom: (x: number, carY: number, z: number) => number = () => Infinity,
 ) {
   let swing: number | null = null;
   let height = 0;
@@ -95,7 +97,7 @@ export function startChaseCamera(
       const viewZ = -Math.cos(swing + lookTurn);
       const cameraX = x - viewX * behind;
       const cameraZ = z - viewZ * behind;
-      const cameraY = Math.max(height + CHASE.aboveM, groundAt(cameraX, cameraZ) + CHASE.aboveGroundM);
+      const cameraY = Math.max(Math.min(height + CHASE.aboveM, headroom(cameraX, height, cameraZ)), groundAt(cameraX, cameraZ) + CHASE.aboveGroundM);
       const lerp = (from: number, to: number) => from + (to - from) * downShare;
       const pivot = [x, height + CHASE.lookAboveM, z] as const;
       const wished = [lerp(cameraX, x), lerp(cameraY, height + CHASE.downAboveM), lerp(cameraZ, z)] as const;
