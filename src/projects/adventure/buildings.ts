@@ -88,7 +88,7 @@ import type { Placement } from "./town";
  * - A balcony runs the length of one side a storey up, in the ring beyond that
  *   side's walls: a plank floor, running on in under the wall through the
  *   side's own row of cells, so no drop opens where a corner wall stands back
- *   from the edge, fences on its open edges, wood pillars beneath its outer edge,
+ *   from the edge, fences on its open edges, curved round a corner, wood pillars beneath its outer edge,
  *   and stairs down from one end when it is one storey up, rising toward it,
  *   with or without a handrail.
  */
@@ -510,6 +510,22 @@ function chimney(at: { x: number; z: number; turn: number }, levels: number): Pl
   return placed;
 }
 
+/**
+ * A railing on a cell's edges, each by the turn that stands a fence on it: a
+ * fence on each, but where two meet at a corner one curved fence round it,
+ * which joins the fences on either side as two straight ones meeting there
+ * can't. The curved fence turned `t` runs between the edges of turns `t` and `t + 1`.
+ */
+function railing(cell: { x: number; z: number }, y: number, turns: readonly number[]): Placement[] {
+  const [first, ...rest] = turns;
+  const corner = rest.find((t) => t === (first + 1) % 4 || first === (t + 1) % 4);
+  if (corner === undefined) return turns.map((turn) => ({ piece: "fence", x: cell.x, z: cell.z, y, turn }));
+  return [
+    { piece: "fence-curved", x: cell.x, z: cell.z, y, turn: corner === (first + 1) % 4 ? first : corner },
+    ...rest.filter((t) => t !== corner).map((turn): Placement => ({ piece: "fence", x: cell.x, z: cell.z, y, turn })),
+  ];
+}
+
 /** A balcony along one side, a storey up, in the ring beyond that side's walls. */
 function balcony(spec: Balcony, ring: Ring, cells: number): Placement[] {
   const { side, storey: y, stairs } = spec;
@@ -525,29 +541,24 @@ function balcony(spec: Balcony, ring: Ring, cells: number): Placement[] {
   const post = (cell: { x: number; z: number; turn: number }, lz: number): void => {
     for (let below = 0; below < y; below++) placed.push({ piece: "pillar-wood", ...at(cell, -0.5 + POST, lz), y: below });
   };
+  // The ends: a railing, or the stairs' way up. The left end, from outside, is a quarter turn on from the outside's way.
+  const ends = [
+    { end: "left", at: 0, cell: ring(side, 0), turn: (ring(side, 0).turn + 1) % 4 },
+    { end: "right", at: cells - 1, cell: ring(side, cells - 1), turn: (ring(side, cells - 1).turn + 3) % 4 },
+  ] as const;
   for (let i = 0; i < cells; i++) {
     const cell = ring(side, i);
     // The floor runs on in under the wall, through the side's own row of cells, so no gap opens where the wall stands back from the edge, as a corner wall across its cell does.
     const [inX, inZ] = STEP[cell.turn];
+    placed.push({ piece: "planks", x: cell.x, z: cell.z, y }, { piece: "planks", x: cell.x + inX, z: cell.z + inZ, y });
     // The wall's turn faces out; turned a half, an edge piece stands on the cell's outer edge.
-    placed.push(
-      { piece: "planks", x: cell.x, z: cell.z, y },
-      { piece: "planks", x: cell.x + inX, z: cell.z + inZ, y },
-      { piece: "fence", x: cell.x, z: cell.z, y, turn: (cell.turn + 2) % 4 },
-    );
+    const railed = ends.filter((e) => e.at === i && stairs !== e.end).map((e) => e.turn);
+    placed.push(...railing(cell, y, [(cell.turn + 2) % 4, ...railed]));
     post(cell, i === 0 ? -0.5 + POST : -0.5);
   }
   post(ring(side, cells - 1), 0.5 - POST);
-  // The ends: a railing, or the stairs' way up. The left end, from outside, is a quarter turn on from the outside's way.
-  const ends = [
-    { end: "left", cell: ring(side, 0), turn: (ring(side, 0).turn + 1) % 4 },
-    { end: "right", cell: ring(side, cells - 1), turn: (ring(side, cells - 1).turn + 3) % 4 },
-  ] as const;
   for (const { end, cell, turn } of ends) {
-    if (stairs !== end) {
-      placed.push({ piece: "fence", x: cell.x, z: cell.z, y, turn });
-      continue;
-    }
+    if (stairs !== end) continue;
     // The stairs stand in the next cell along, rising toward the balcony: to their own +x, the end's edge turned a half.
     const [dx, dz] = STEP[turn];
     placed.push({ piece: spec.handrail === true ? "stairs-wood-handrail" : "stairs-wood", x: cell.x + dx, z: cell.z + dz, y: 0, turn: (turn + 2) % 4 });

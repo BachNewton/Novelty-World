@@ -3,10 +3,11 @@ import { cameraProjectionMatrix, equirectUV, modelViewMatrix, positionLocal, tex
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { themeColor } from "@/shared/lib/three/theme-color";
-import { characterOrThrow, type Character, type CharacterId } from "../characters";
+import { characterOrThrow, type Character, type CharacterId, type Family } from "../characters";
 import { Controls } from "../input/controls";
 import { playerOf, type Lineup } from "../input/lineup";
 import { piecesOf, SCATTERED, type MapDocument } from "../editor/map";
+import type { LineSocket, WaySocket } from "@/shared/lib/physics/sockets";
 import { ColliderGroups } from "@/shared/lib/physics/collider-groups";
 import { loadRapier } from "@/shared/lib/physics/rapier";
 import { GROUND_SIDE, heightAt, type GroundLayer } from "../ground";
@@ -16,12 +17,19 @@ import { ColliderLines } from "./collider-lines";
 import { DebugOverlay } from "./debug-overlay";
 import { grip } from "./held";
 import { GroundTiles } from "./ground-tiles";
+import { fitCharacter } from "./kit-fit";
 import { MapEditor, type EditorListeners } from "./map-editor";
 import { FOLLOW, PlayerView, TARGET_HEIGHT, type Shown } from "./player-view";
 import { Stage } from "./stage";
 import { Thumbnails } from "./thumbnails";
 import { buildTown } from "./town";
 import { TownLayer } from "./town-layer";
+import { SocketMarks } from "./socket-marks";
+import { SocketOverlay } from "./socket-overlay";
+import { joinsLayout, LAID, summaryLayout } from "../bench-joins";
+import { noFits } from "../bench-nofit";
+import type { KitPiece } from "../kit";
+import { lineSocketsOf, waySocketsOf, waysMeet } from "../sockets";
 import { STANDING } from "../player";
 import { BODY_HEIGHT, BODY_RADIUS, Physics, SLIM, playerBody, playerGroup, standingBodies, type Body, type Queries } from "../physics";
 import { PLAYER_CHARACTER, SEATS, secondPlayerOf, yawOf, type Villager } from "../villagers";
@@ -35,6 +43,8 @@ const START_EYE = new THREE.Vector3(0.7, 0.75 - TARGET_HEIGHT, 1.6);
 const JOIN_BESIDE = 0.8;
 /** The piece bench's side, in cells: the world's. */
 const GRID_SIZE = GROUND_SIDE;
+/** How far above a joined piece its name floats, in the joins view. */
+const JOIN_LABEL_GAP = 0.3;
 /** The piece bench's grid floor: a line every unit and a stronger one every five, a little below y = 0, where the pieces stand. */
 const GRID_MAJOR = 5;
 const FLOOR_DROP = -0.08;
@@ -160,6 +170,13 @@ export class CharacterViewer {
   private readonly bodies: { root: THREE.Object3D; x: number; z: number; radius: number; height: number; round: boolean }[] = [];
   /** The overlay's lines of the colliders round each player. */
   private readonly colliderLines = [new ColliderLines(), new ColliderLines()];
+  /** The overlay's sockets of the ways round each player. */
+  private readonly socketOverlays = [new SocketOverlay(), new SocketOverlay()];
+  /** The map's pieces as last drawn, whose sockets the overlay draws. */
+  private mapPieces: readonly Placement[] = [];
+  /** The joins view's pieces and marks, once it is shown, and the piece asked for last: a piece that loads after another was asked for is never marked. */
+  private joinsShown: { layer: TownLayer; marks: SocketMarks } | null = null;
+  private joinsWanted: KitPiece | "summary" | null = null;
   /** Each villager by their character, so the one a player plays as steps out of the village while they play. */
   private readonly villagers = new Map<CharacterId, THREE.Object3D>();
   /** The weapon asked for last, and in which hand; the character holds it once both have loaded. */
@@ -220,7 +237,7 @@ export class CharacterViewer {
     this.scene.add(new THREE.HemisphereLight(undefined, themeColor("--color-surface-elevated"), 1.6));
     this.scene.add(this.sun, this.sun.target);
 
-    this.scene.add(this.overlay.group, ...this.colliderLines.map((l) => l.lines));
+    this.scene.add(this.overlay.group, ...this.colliderLines.map((l) => l.lines), ...this.socketOverlays.map((o) => o.group));
 
     this.views = [new PlayerView(STANDING, START_EYE, this.renderer.domElement)];
     this.colliders.set(playerGroup(0), playerBody(STANDING));
@@ -333,12 +350,91 @@ export class CharacterViewer {
     const bench = await buildTown(placements, (url) => this.fileOf(url));
     if (this.disposed) return;
     const marks = benchMarks(placements, bench);
-    const { floor, grid } = gridFloor();
-    this.scene.add(bench, marks, floor, grid);
-    this.colliders.set("bench floor", (rapier) => [rapier.ColliderDesc.cuboid(GRID_SIZE / 2, 0.5, GRID_SIZE / 2).setTranslation(0, FLOOR_DROP - 0.5, 0)]);
-    this.grounded = true;
+    this.lay(GRID_SIZE);
+    this.scene.add(bench, marks);
     // It stands in the town's place.
     this.parts.set("town", [bench, marks]);
+  }
+
+  /** For the bench's pages: a floor of a side, gridded, that the players stand on. */
+  private lay(side: number): void {
+    const { floor, grid } = gridFloor(side);
+    this.scene.add(floor, grid);
+    this.colliders.set("bench floor", (rapier) => [rapier.ColliderDesc.cuboid(side / 2, 0.5, side / 2).setTranslation(0, FLOOR_DROP - 0.5, 0)]);
+    this.grounded = true;
+  }
+
+  /**
+   * The joins view in the bench's place: a piece joined to every piece its
+   * sockets say fits it and that can be held up with it (`bench-joins.ts`),
+   * or, asked for `"summary"`, the review's summary of every join. Each join
+   * is drawn with what holds it up and met as the map's pieces are, so it is
+   * walked, with the sockets of both pieces marked, the pair that meet in the
+   * colour of a join, the joined piece named with the level it is raised by,
+   * and a join that can't be held up named in red with why. Asked again, it
+   * shows another in its place. Resolves with how many joins the sockets allow
+   * and how many are held up.
+   */
+  async placeJoins(piece: KitPiece | "summary"): Promise<{ met: number; held: number }> {
+    this.joinsWanted = piece;
+    let shown = this.joinsShown;
+    if (shown === null) {
+      shown = { layer: new TownLayer((url) => this.fileOf(url), this.colliders), marks: new SocketMarks() };
+      this.joinsShown = shown;
+      this.lay(JOINS_FLOOR);
+      this.scene.add(shown.layer.group, shown.marks.group);
+    }
+    const { layer, marks } = shown;
+    const solid = await layer.columnsOf(LAID);
+    const layout = piece === "summary" ? summaryLayout(solid) : joinsLayout(piece, solid);
+    await layer.show(layout.joins.flatMap((j) => [j.base, j.join.placement, ...j.built]));
+    if (this.disposed || this.joinsWanted !== piece) return layout;
+    marks.clear();
+    const same = (a: WaySocket | LineSocket, b: WaySocket | LineSocket, lift: number): boolean => JSON.stringify(raised(a, lift)) === JSON.stringify(b);
+    for (const j of layout.joins) {
+      const placement = j.join.placement;
+      for (const s of waySocketsOf(j.base)) marks.way(s, same(j.socket, s, j.lift) ? "joined" : "measured", false);
+      for (const s of lineSocketsOf(j.base)) marks.line(s, same(j.socket, s, j.lift) ? "joined" : "measured", false);
+      for (const s of waySocketsOf(placement)) marks.way(s, same(j.join.joined, s, j.lift) ? "joined" : "measured", same(j.join.joined, s, j.lift));
+      for (const s of lineSocketsOf(placement)) marks.line(s, same(j.join.joined, s, j.lift) ? "joined" : "measured", same(j.join.joined, s, j.lift));
+      const bounds = layer.shownBoundsOf(placement);
+      if (bounds === undefined) throw new Error(`adventure: the joined ${placement.piece} isn't drawn`);
+      const dy = (placement.y ?? 0) - j.lift;
+      marks.note(`${placement.piece}${dy === 0 ? "" : ` ${dy > 0 ? "+" : ""}${dy}`}`, over(bounds, JOIN_LABEL_GAP), "measured", 0.12);
+      const why = j.failure ?? (piece === "summary" && j.unusual.length > 0 ? j.unusual.join("; ") : null);
+      if (why !== null) marks.note(why, over(bounds, JOIN_LABEL_GAP + 0.2), j.failure === null ? "needed" : "unjoined", 0.1);
+    }
+    for (const row of layout.rows) marks.note(row.title, new THREE.Vector3(row.at[0] + 2, 0.3, row.at[1]), "joined", 0.25);
+    this.parts.set("town", [layer.group, marks.group]);
+    return layout;
+  }
+
+  /**
+   * The no-fit view in the bench's place: each cell asking for a piece no kit
+   * makes (`bench-nofit.ts`), the pieces round it drawn and met, the cell
+   * crossed out at its height with the sockets it would need on its sides, and
+   * every other socket marked joined or not.
+   */
+  async placeNoFits(): Promise<void> {
+    const cases = noFits();
+    const layer = new TownLayer((url) => this.fileOf(url), this.colliders);
+    const marks = new SocketMarks();
+    await layer.show(cases.flatMap((c) => c.placements));
+    if (this.disposed) return;
+    for (const c of cases) {
+      const sockets = c.placements.flatMap(waySocketsOf);
+      for (const s of sockets) {
+        const joined = sockets.some((t) => t !== s && waysMeet(s, t));
+        if (!c.asked.some((a) => JSON.stringify(a) === JSON.stringify(s))) marks.way(s, joined ? "joined" : "unjoined", !joined);
+      }
+      for (const s of c.asked) marks.way(s, "needed");
+      marks.cross(c.cell[0], c.cell[1], c.y, "needed");
+      const fits = c.fits.length === 0 ? "no piece in either kit fits" : `${c.fits.length} placements fit`;
+      marks.note(`${c.title}: ${fits}`, new THREE.Vector3(c.cell[0] + 0.5, c.y + 1.2, c.cell[1] + 0.5), "needed", 0.16);
+    }
+    this.lay(GRID_SIZE);
+    this.scene.add(layer.group, marks.group);
+    this.parts.set("town", [layer.group, marks.group]);
   }
 
   /**
@@ -393,6 +489,7 @@ export class CharacterViewer {
       this.overlay.add("cliff", cliff.piece, () => at);
     }
     this.groundLayer = map.ground;
+    this.mapPieces = piecesOf(map);
     for (const place of map.places) {
       const box = new THREE.Box3();
       for (const placement of place.placements) {
@@ -440,7 +537,7 @@ export class CharacterViewer {
    * the ground or sitting on its seat. They cast no shadow: only the player does.
    */
   async placeVillagers(villagers: readonly Villager[]): Promise<void> {
-    const files = await Promise.all(villagers.map((v) => this.fileOf(characterOrThrow(v.character).url)));
+    const files = await Promise.all(villagers.map((v) => this.characterFile(characterOrThrow(v.character))));
     if (this.disposed) return;
     villagers.forEach((villager, i) => {
       const gltf = files[i];
@@ -455,7 +552,7 @@ export class CharacterViewer {
       mixer.setTime(((i * IDLE_PHASE) % 1) * clip.duration);
       this.idles.push(mixer);
       if (villager.sits === undefined) this.standing.push({ at: villager, root });
-      else seat(root, new THREE.Vector3(villager.x, SEATS[villager.sits], villager.z));
+      else seat(root, characterOrThrow(villager.character).family, new THREE.Vector3(villager.x, SEATS[villager.sits], villager.z));
       this.scene.add(root);
       this.villagers.set(villager.character, root);
       this.bodies.push({ root, x: villager.x, z: villager.z, radius: BODY_RADIUS, height: BODY_HEIGHT, round: true });
@@ -551,7 +648,7 @@ export class CharacterViewer {
       view.playOn(clip, true);
       return;
     }
-    const gltf = await this.fileOf(characterOrThrow(character).url);
+    const gltf = await this.characterFile(characterOrThrow(character));
     if (this.disposed || this.views[player] !== view || this.castOf(player) !== character) return;
     view.shown?.mixer.stopAllAction();
     view.shown?.root.removeFromParent();
@@ -597,7 +694,7 @@ export class CharacterViewer {
       if (child instanceof THREE.Mesh) child.castShadow = true;
     });
     this.scene.add(root);
-    return { character, root, mixer: new THREE.AnimationMixer(root), clips: gltf.animations, action: null, playing: "" };
+    return { character, family: characterOrThrow(character).family, root, mixer: new THREE.AnimationMixer(root), clips: gltf.animations, action: null, playing: "" };
   }
 
   /**
@@ -654,13 +751,20 @@ export class CharacterViewer {
   /** Parent the held weapon to the hand's arm joint, so it follows every clip. */
   private attachHeld(): void {
     const shown = this.views[0].shown;
-    if (this.held === null || this.holding === null || shown === null) return;
-    grip(shown.root, this.held, this.holding.weapon, this.holding.hand);
+    if (this.held === null || this.holding === null || shown === null || shown.family === null) return;
+    grip(shown.root, shown.family, this.held, this.holding.weapon, this.holding.hand);
   }
 
   private detachHeld(): void {
     this.held?.removeFromParent();
     this.held = null;
+  }
+
+  /** A character's file, loaded once and fitted to the world. */
+  private async characterFile(character: Character): Promise<GLTF> {
+    const gltf = await this.fileOf(character.url);
+    fitCharacter(character, gltf.scene);
+    return gltf;
   }
 
   /** A file, loaded once: a character, weapon or town piece shown again reuses its scene. */
@@ -687,6 +791,14 @@ export class CharacterViewer {
     this.drawnRay.set(new THREE.Vector3(x, y + FOLLOW, z), DOWN);
     this.drawnRay.far = 2 * FOLLOW;
     return this.drawnRay.intersectObjects(targets, true)[0]?.point.y ?? null;
+  };
+
+  /** The map's pieces, and the ground's tiles and cliffs, in the cells from one corner to another: what the overlay's sockets are drawn for and joined to. */
+  private readonly piecesAround = (x0: number, z0: number, x1: number, z1: number): Placement[] => {
+    const pieces = this.mapPieces.filter((p) => p.x >= x0 - 1 && p.x <= x1 + 1 && p.z >= z0 - 1 && p.z <= z1 + 1);
+    const ground = this.groundTiles;
+    if (ground !== null) for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) pieces.push(...ground.drawnIn(x, z));
+    return pieces;
   };
 
   /**
@@ -773,7 +885,7 @@ export class CharacterViewer {
         view.orbit.enabled = playerOf(this.lineup, "keys") === i;
         // Before the walk, so the keys walk the way the camera now looks.
         view.turnCamera(asked[i], dt);
-        if (physics !== null && physics.has(i) && this.landed) view.walk(asked[i], dt, physics.mover(i), this.drawnSurface);
+        if (physics !== null && physics.has(i) && this.landed) view.walk(asked[i], dt, physics.mover(i), this.drawnSurface, characterOrThrow(this.castOf(i)).family.speeds);
         view.shown?.mixer.update(dt);
         view.orbit.update();
       });
@@ -849,6 +961,9 @@ export class CharacterViewer {
     this.colliderLines.forEach((lines, i) => {
       lines.update(this.overlayOpen && this.editor?.active !== true && i === drawing, this.physics, view.player.x, view.player.z, this.collidersVersion);
     });
+    this.socketOverlays.forEach((sockets, i) => {
+      sockets.update(this.overlayOpen && this.editor?.active !== true && i === drawing, view.player.x, view.player.z, this.collidersVersion, this.piecesAround);
+    });
     this.renderer.render(this.scene, view.camera);
   }
 
@@ -869,41 +984,38 @@ export class CharacterViewer {
   }
 }
 
-/**
- * Where a sitter's hips, the joint their legs swing from, go on a seat: this far
- * ahead of its middle, and this far above its top. The sitting clip swings the
- * legs forward but leaves the thighs sloping down, and the leg blocks reach
- * below the hips, so no height rests both body and thighs on a seat as made:
- * these were chosen by eye across every character, the body a little above the
- * seat and the thighs a little into it.
- */
-const SEAT_FORWARD = 0.045;
-const SEAT_LIFT = 0.067;
-
-/** Sit a posed character on a seat whose top's middle is at a point, facing the way they look. */
-function seat(root: THREE.Object3D, middle: THREE.Vector3): void {
+/** Sit a posed character on a seat whose top's middle is at a point, facing the way they look, their hips where their family sits them. */
+function seat(root: THREE.Object3D, family: Family, middle: THREE.Vector3): void {
   root.updateMatrixWorld(true);
-  const hips = new THREE.Vector3();
-  for (const side of ["leg-left", "leg-right"]) {
-    const leg = root.getObjectByName(side);
-    if (leg === undefined) throw new Error(`adventure: a character has no ${side}`);
-    hips.add(leg.getWorldPosition(new THREE.Vector3()).multiplyScalar(0.5));
-  }
+  // The torso's joint is at the hips, where the legs swing from, and a character without legs has one too.
+  const torso = root.getObjectByName("torso");
+  if (torso === undefined) throw new Error("adventure: a character has no torso");
+  const hips = torso.getWorldPosition(new THREE.Vector3());
   const ahead = new THREE.Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y));
-  const at = middle.clone().addScaledVector(ahead, SEAT_FORWARD).add(new THREE.Vector3(0, SEAT_LIFT, 0));
+  const at = middle.clone().addScaledVector(ahead, family.seat.forward).add(new THREE.Vector3(0, family.seat.lift, 0));
   root.position.add(at.sub(hips));
 }
 
-/** A dark floor the bench's size, with grid lines on it, for the piece bench, which has no ground. */
-function gridFloor(): { floor: THREE.Object3D; grid: THREE.Object3D } {
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GRID_SIZE, GRID_SIZE), new THREE.MeshStandardMaterial({ color: themeColor("--color-surface-tertiary") }));
+/** The joins view's floor: room for the longest list of joins, a landing's. */
+const JOINS_FLOOR = 240;
+
+/** A socket raised, as a pair of the joins view is raised. */
+function raised(socket: WaySocket | LineSocket, lift: number): WaySocket | LineSocket {
+  if (lift === 0) return socket;
+  if ("stretches" in socket) return { ...socket, stretches: socket.stretches.map((t) => ({ ...t, y: t.y + lift })) };
+  return { ...socket, y: socket.y + lift };
+}
+
+/** A dark floor a side across, with grid lines on it, for the bench's pages, which have no ground. */
+function gridFloor(side: number): { floor: THREE.Object3D; grid: THREE.Object3D } {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshStandardMaterial({ color: themeColor("--color-surface-tertiary") }));
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = FLOOR_DROP;
   floor.receiveShadow = true;
   const minor = themeColor("--color-border-hover");
   const major = themeColor("--color-text-muted");
-  const lines = new THREE.GridHelper(GRID_SIZE, GRID_SIZE, minor, minor);
-  const majorLines = new THREE.GridHelper(GRID_SIZE, GRID_SIZE / GRID_MAJOR, major, major);
+  const lines = new THREE.GridHelper(side, side, minor, minor);
+  const majorLines = new THREE.GridHelper(side, side / GRID_MAJOR, major, major);
   // Lifted off the floor, so the lines don't fight it for depth, and still under the pieces.
   lines.position.y = FLOOR_DROP + 0.002;
   majorLines.position.y = FLOOR_DROP + 0.003;

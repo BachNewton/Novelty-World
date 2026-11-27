@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { JUMP_HEIGHT, SLOWEST_WALK, SPEED, STANDING, stepPlayer, type Move, type Mover, type Player } from "./player";
+import { FAMILIES } from "./characters";
+import { JUMP_HEIGHT, SLOWEST_WALK, STANDING, stepPlayer, type Move, type Mover, type Player } from "./player";
+
+/** The Mini Characters' ground speeds, which every test here walks at. */
+const SPEED = FAMILIES.mini.speeds;
 
 const STILL: Move = { x: 0, z: 0, sprint: false, jump: false };
 const DT = 1 / 60;
@@ -13,7 +17,7 @@ const FLAT: Mover = (from, by) => {
 /** Step until `done`, or a few seconds, returning every state along the way. */
 function run(from: Player, move: (step: number) => Move, done: (player: Player) => boolean): Player[] {
   const states = [from];
-  for (let step = 0; step < 600 && !done(states[states.length - 1]); step++) states.push(stepPlayer(states[states.length - 1], move(step), DT, FLAT));
+  for (let step = 0; step < 600 && !done(states[states.length - 1]); step++) states.push(stepPlayer(states[states.length - 1], move(step), DT, FLAT, SPEED));
   return states;
 }
 
@@ -40,7 +44,7 @@ describe("jumping", () => {
 describe("how fast a move goes", () => {
   /** The ground speed of one step of `move` from standing, and the rate its clip plays at. */
   const pace = (move: Move): { speed: number; stride: number } => {
-    const next = stepPlayer(STANDING, move, DT, FLAT);
+    const next = stepPlayer(STANDING, move, DT, FLAT, SPEED);
     return { speed: Math.hypot(next.x, next.z) / DT, stride: next.stride };
   };
 

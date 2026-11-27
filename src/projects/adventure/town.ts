@@ -181,18 +181,11 @@ const SMITHY = building({
   chimney: { side: "back", cell: 0 },
 });
 
-/** The smithy's yard, south of it: a fence round two cells by two, its gate on the way to the square. */
+/** The smithy's yard, south of it: a fence round three cells by two, rounded at its corners, its gate onto the square. */
 const YARD: readonly Placement[] = [
-  { piece: "fence", x: -6, z: 6, turn: 3 },
-  { piece: "fence", x: -5, z: 6, turn: 3 },
-  { piece: "fence", x: -6, z: 5, turn: 2 },
-  { piece: "fence", x: -6, z: 6, turn: 2 },
-  { piece: "fence-gate", x: -5, z: 5, turn: 0 },
-  { piece: "fence", x: -5, z: 6, turn: 0 },
-  { piece: "fence", x: -6, z: 5, turn: 1 },
-  { piece: "fence", x: -5, z: 5, turn: 1 },
+  ...fenceRing(-6, 5, -4, 6),
   // Longer than a cell, the cart stands along the yard's middle, clear of the fence round it.
-  { piece: "cart-high", x: -5.75, z: 5.5 },
+  { piece: "cart-high", x: -5.25, z: 5.5 },
 ];
 
 /** A lookout south-east of the square: two storeys of stone and a timber top under a pointed roof. */

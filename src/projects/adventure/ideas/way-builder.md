@@ -1,6 +1,6 @@
 # The way builder
 
-A design, not yet built. It replaces the editor's face brush: steps, ramps and bridges stop being decorations of a cliff's edge and become what a way is made of where it changes height, as paths are built in RollerCoaster Tycoon 2. Raise and lower stay for shaping the land into levels; getting between the levels is a way the owner draws.
+A design. Its sockets, their catalogue and the debug view that proves them are built (Adventure's `CLAUDE.md`, "Sockets"); the builder is not. It replaces the editor's face brush: steps, ramps and bridges stop being decorations of a cliff's edge and become what a way is made of where it changes height, as paths are built in RollerCoaster Tycoon 2. Raise and lower stay for shaping the land into levels; getting between the levels is a way the owner draws.
 
 ## The problem it solves
 
@@ -11,18 +11,19 @@ Flat ground is easy to make: paint its kind, raise and lower it. Moving between 
 The hard part is knowing which pieces join which, in three dimensions, for every kit, including ones not yet added. The builder never knows a piece by its name. Each piece's **sockets** are measured from its geometry, the way its collision stand-in is:
 
 - A way piece fills one or more cells. On each side of each cell it fills, where a player can walk across that side, its socket is the height of its walking surface at that side's middle (and how wide the walkable stretch is). A side nothing can be walked across has no socket.
-- Two pieces join across a side when their sockets there are at the same height. That is the whole rule. A flight of stairs is a piece with a socket low on one side and high on the opposite one; a landing has all four sockets at one height; a bridge's span has sockets at each end, over a cell whose ground is lower.
+- Two pieces join across a side when their sockets there are at the same height. That is the whole rule. Width counts by the stretches of the side a body crosses: two sockets meet stretch for stretch, or one is open across its whole side (level ground, a landing) and the other's stretches all lie at its height, so a narrow flight lands on a landing but not on a wider flight, and a narrow footbridge joins a broad street only through a landing or the street's open side. A flight of stairs is a piece with a socket low on one side and high on the opposite one; a landing has all four sockets at one height; a bridge's span has sockets at each end, over a cell whose ground is lower.
 - The land has sockets too: flat ground offers one on every side at its height. So a way joins the land wherever their heights meet, and a climb is any chain of way pieces from one height to another.
+- **Everything is held up.** Sockets meeting is half of a join; the other half is that every piece stands on something, down to the ground. Ground can't float: a tile of the ground is never placed at a height but lies on its cell raised to it, with the cliffs the heights derive round it. Any other piece at a height stands on supports (blocks, plinths: pieces measured to carry a standing surface over their cell from their foot). If what holding a piece up needs would cut through the piece beside it (a cliff under raised ground through the flight beside it), the join is no join. The builder offers only joins that keep both rules, and V and its choices come only from them; which of the valid pieces is used is the owner's taste, never a rule.
 
-The catalogue of every piece's sockets is built by a tool from the kits' files, like `town-variants.ts`, and checked: a piece meant to be walked whose sockets come out wrong (a flight that can't be got onto, a gap between steps) is listed for a look. A new pack is measured, not described.
+The catalogue of every piece's sockets is built by a tool from the kits' files, like `town-variants.ts`, and checked: a piece meant to be walked whose sockets come out wrong (a way with none, a flight that can't be got onto, a socket off the drawn surface) is listed for a look. A new pack is measured, not described. A way is laid at the ground's levels, half a storey apart, so a join's height is the level that brings its sockets together.
 
 ## Seeing that the sockets are right
 
-The owner sees the socket system work before anything is built on it, in a debug view of its own:
+The owner sees the socket system work before anything is built on it, in a debug view of its own, built:
 
 - **Every piece's sockets on the bench.** The piece bench (`?view=pieces`) marks each socket on its piece: a disc at the side's middle at the socket's height, its width drawn along the side, and its height as a label. A walkable side with no socket, or a socket floating off the walking surface, shows at a glance.
-- **Every join, built.** For a piece chosen on the bench, a row of it joined to each piece its sockets say fits it, on each side, laid as the builder would lay them: a flight met by each landing and each flight that fits its top and its foot, from both kits. Each join is drawn as the pieces really meet, so a step in the walking surface, a gap or an overlap where two pieces join is seen, not computed. A join the sockets allow and the eye rejects is the evidence that the measuring is wrong.
-- **Where no piece fits**, the builder says so rather than laying something wrong. A cell whose sockets ask for a piece no kit has (a flight turning a corner as it climbs, say) is drawn crossed out, with the sockets it needs shown on its sides, so the gap in the kits is seen for what it is, never mistaken for the builder joining badly. The path painter does the same today for shapes the Nature Kit has no tile for.
+- **Every join, built** (`?view=joins&piece=…`, or J on the bench, and the summary the owner reviews, `?view=joins&summary`). For a piece chosen on the bench, a row of it joined to each piece its sockets say fits it, on each side, laid as the builder would lay them: a flight met by each landing and each flight that fits its top and its foot, from both kits. Each join is drawn as the pieces really meet, so a step in the walking surface, a gap or an overlap where two pieces join is seen, not computed. A join the sockets allow and the eye rejects is the evidence that the measuring is wrong.
+- **Where no piece fits** (`?view=nofit`), the builder says so rather than laying something wrong. A cell whose sockets ask for a piece no kit has (a flight turning a corner as it climbs, say) is drawn crossed out, with the sockets it needs shown on its sides, so the gap in the kits is seen for what it is, never mistaken for the builder joining badly. The path painter does the same today for shapes the Nature Kit has no tile for.
 - **In the world, the ~ overlay** draws the sockets of the way cells round the player, green where they join a neighbour and red where a side's socket meets nothing at its height.
 
 The player can walk the joins on the bench, too: what the sockets say is walkable is what the collision stand-ins hold up.
@@ -57,6 +58,5 @@ Ways on the land only: drag a route, climbs laid where the land changes height, 
 
 ## To settle
 
-- How a socket's width counts: a narrow footbridge joining a broad street.
 - Whether a way is a layer of its own beside the ground's (as in RCT) or a kind of ground.
 - What the editor shows while drawing: the see-through route, the height of the cell under the pointer, the sockets on offer.

@@ -1,15 +1,9 @@
 import * as THREE from "three/webgpu";
 import { themeColor } from "@/shared/lib/three/theme-color";
+import type { Character } from "../characters";
 import { townTextureUrl, type TownTexture } from "../fantasy-town";
-import { isNaturePiece, type KitPiece } from "../kit";
+import { isNaturePiece, NATURE_LIFT, type KitPiece } from "../kit";
 import "./tokens.css";
-
-/**
- * How far the Nature Kit's pieces are lifted: its ground tiles' grass lies at
- * −0.05, and this puts it a hair below y = 0, where the town's pieces and the
- * characters stand, so a town piece's base never fights the grass for depth.
- */
-const NATURE_LIFT = 0.04;
 
 /** The Nature Kit's materials, by name, repainted in the town kit's palette; the rest keep the kit's own colours. */
 const NATURE_PAINT: ReadonlyMap<string, string> = new Map([
@@ -38,6 +32,23 @@ export function fitPiece(piece: KitPiece, scene: THREE.Object3D): THREE.Object3D
       if (material instanceof THREE.MeshStandardMaterial) paintNature(material);
     }
   });
+  return scene;
+}
+
+const stood = new WeakSet<THREE.Object3D>();
+
+/**
+ * A character's file, fitted to the world: a family whose feet stand above its
+ * files' origin is lowered onto them, so it stands on the ground as the others
+ * do. Lowered on the scene's children, above the nodes its clips move. A
+ * character with no legs to stand on floats as made. Fits a file's scene once,
+ * however often it is asked.
+ */
+export function fitCharacter(character: Character, scene: THREE.Object3D): THREE.Object3D {
+  if (stood.has(scene)) return scene;
+  stood.add(scene);
+  if (scene.getObjectByName("leg-left") === undefined) return scene;
+  for (const child of scene.children) child.position.y -= character.family.feet;
   return scene;
 }
 

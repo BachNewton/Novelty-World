@@ -154,13 +154,17 @@ export interface Grid {
   points: readonly number[];
 }
 
-/** A model's grid, `step` apart over its footprint. */
-export function gridOf(meshes: Meshes, step: number, pad = 0): Grid {
+/** A model's grid, `step` apart over its footprint, `pad` past it all round; `aligned`, its columns' edges on whole multiples of `step`, so a cell's sides lie between columns. */
+export function gridOf(meshes: Meshes, step: number, pad = 0, aligned = false): Grid {
   const bounds = boundsOf(meshes);
   bounds.min.x -= pad;
   bounds.min.z -= pad;
   bounds.max.x += pad;
   bounds.max.z += pad;
+  if (aligned) {
+    bounds.min.x = Math.floor(bounds.min.x / step + 1e-6) * step;
+    bounds.min.z = Math.floor(bounds.min.z / step + 1e-6) * step;
+  }
   const nx = Math.max(1, Math.ceil((bounds.max.x - bounds.min.x) / step - 1e-6));
   const nz = Math.max(1, Math.ceil((bounds.max.z - bounds.min.z) / step - 1e-6));
   const points = pointsOf(meshes);
@@ -398,9 +402,13 @@ const NEIGHBOURS = [
 /** How much higher two neighbouring lines of columns stand on average for a cut between them to be a natural seam: a rail beside a walk, a step's edge. */
 const SEAM = 0.05;
 /** How high above its foot a model's edge may stand and still run down to the ground beyond it, for a piece that is climbed. */
-const FOOT = 0.25;
+export const FOOT = 0.25;
 /** How much gentler than the steepest a body walks a slope run down to the ground at a climbed piece's foot is: well inside the limit, so it is never a wall by a rounding. */
 const EASE = 0.8;
+/** How far beyond a climbed piece's edge its slope runs down to the ground, at most: from the highest foot an edge may have. */
+export function footRunOf(walker: Walker): number {
+  return FOOT / (Math.tan(walker.maxSlope) * EASE);
+}
 /** How far back from a drawn step's riser its tread may lie under a slope: about a tread. */
 const STEP_REACH = 0.25;
 /** How far the ground past a riser goes on at least as high for it to be a step, not a rail: wider than a rail, and no deeper than the kits' shallowest tread with the next step after it. */
@@ -990,7 +998,7 @@ export function judge(meshes: Meshes, shapes: readonly Shape[], walker: Walker, 
 }
 
 /** Stand-ins laid on a model's grid: each column's top and the underside below it, read from each shape's own form. */
-function shapesGrid(shapes: readonly Shape[], grid: Grid, i0 = 0, k0 = 0, i1 = grid.nx - 1, k1 = grid.nz - 1): { top: Float32Array; bottom: Float32Array } {
+export function shapesGrid(shapes: readonly Shape[], grid: Grid, i0 = 0, k0 = 0, i1 = grid.nx - 1, k1 = grid.nz - 1): { top: Float32Array; bottom: Float32Array } {
   const spans = shapes.map((shape) => spanOf(shape));
   const n = grid.nx * grid.nz;
   const top = new Float32Array(n).fill(NaN);

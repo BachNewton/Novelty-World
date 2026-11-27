@@ -1,4 +1,4 @@
-import { MINI_CHARACTERS_PATH } from "./characters";
+import { PACKS } from "./characters";
 
 /**
  * Every weapon in Kenney's Mini Characters pack, by its file's name, with the point
@@ -27,7 +27,7 @@ export const HANDS: readonly Hand[] = ["right", "left"];
 export const WEAPONS: readonly Weapon[] = Object.entries(WEAPON_GRIPS).map(([id, grip]) => ({
   id,
   name: id.charAt(0).toUpperCase() + id.slice(1),
-  url: `${MINI_CHARACTERS_PATH}/weapon-${id}.glb`,
+  url: `${PACKS["mini-characters"].path}/weapon-${id}.glb`,
   grip,
 }));
 

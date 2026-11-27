@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Crosshair, Footprints, Grid3x3, MoveUp, LoaderCircle, Rotate3d, Tags, UserMinus, UserPlus, ZoomIn } from "lucide-react";
+import { Cable, Crosshair, Footprints, Grid3x3, MoveUp, LoaderCircle, Rotate3d, Tags, UserMinus, UserPlus, ZoomIn } from "lucide-react";
 import { ControlGlyph, type PadGlyph } from "@/shared/components/prompts";
 import type { InputKind } from "@/shared/lib/input";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
@@ -12,10 +12,15 @@ import { CharacterViewer, type Whereabouts } from "../scene/character-viewer";
 import { bench as benchOf } from "../bench";
 import { PLAYER_CHARACTER, VILLAGERS } from "../villagers";
 import { FAUNA } from "../fauna";
+import { isKitPiece, type KitPiece } from "../kit";
+import { JOINING } from "../sockets";
+import { JoinsPanel } from "./joins-panel";
 import { MapEditorPanel } from "./map-editor-panel";
 import { StagePanel } from "./stage-panel";
 
 const DEFAULT_CLIP = "idle";
+/** On the piece bench, the key that opens the joins view of the nearest joining piece. */
+const JOINS_KEY = { code: "KeyJ", label: "J" };
 /** The sky over the village: Kenney's day sky. */
 const DAY_SKY = "/adventure/skyboxes/skybox-day.png";
 
@@ -44,6 +49,10 @@ export function Adventure() {
   const [editing, setEditing] = useState(false);
   /** Whether the character and animal viewer is open. */
   const [viewing, setViewing] = useState(false);
+  /** The joins view, once the viewer draws it, and the piece it opens on. */
+  const [joins, setJoins] = useState<{ viewer: CharacterViewer; first: KitPiece | "summary" } | null>(null);
+  /** Whether the page is the piece bench, which shows the joins view's key. */
+  const [isBench, setIsBench] = useState(false);
   useFrameStats();
 
   useEffect(() => {
@@ -66,14 +75,31 @@ export function Adventure() {
         },
       });
     }
+    let onBenchKey: ((event: KeyboardEvent) => void) | null = null;
     viewer.start().then(
       (got) => {
         if (got === null) return;
-        // `?view=pieces` is a kit's piece bench, every piece named, in place of the town: the town kit's, or with `&kit=nature` the Nature Kit's.
+        // In place of the town: `?view=pieces` is a kit's piece bench, every piece named with its sockets, the town kit's or with `&kit=nature` the Nature Kit's;
+        // `?view=joins&piece=…` a piece joined to every piece that fits it and is held up with it (`&summary` the review's summary); `?view=nofit` the cells no piece of the kits fits.
         const search = new URLSearchParams(window.location.search);
-        const bench = search.get("view") === "pieces";
+        const view = search.get("view");
+        const bench = view === "pieces" || view === "joins" || view === "nofit";
         const kit = search.get("kit") === "nature" ? "nature" : "town";
-        if (bench) viewer.placeBench(benchOf(kit)).catch((error: unknown) => setFailure(String(error)));
+        const asked = search.get("piece") ?? "";
+        if (view === "pieces") {
+          const placements = benchOf(kit);
+          viewer.placeBench(placements).catch((error: unknown) => setFailure(String(error)));
+          onBenchKey = (event) => {
+            // J opens the joins view of the joining piece nearest the player.
+            if (event.code !== JOINS_KEY.code) return;
+            const { x, z } = viewer.playerAt();
+            const nearest = placements.filter((p) => JOINING.includes(p.piece)).sort((a, b) => Math.hypot(a.x + 0.5 - x, a.z + 0.5 - z) - Math.hypot(b.x + 0.5 - x, b.z + 0.5 - z))[0];
+            window.location.search = `?view=joins&piece=${nearest.piece}`;
+          };
+          window.addEventListener("keydown", onBenchKey);
+          setIsBench(true);
+        } else if (view === "joins") setJoins({ viewer, first: search.has("summary") ? "summary" : isKitPiece(asked) && JOINING.includes(asked) ? asked : JOINING[0] });
+        else if (view === "nofit") viewer.placeNoFits().catch((error: unknown) => setFailure(String(error)));
         else setTownViewer(viewer);
         if (!bench) {
           viewer.showSky(DAY_SKY).catch((error: unknown) => setFailure(String(error)));
@@ -88,7 +114,9 @@ export function Adventure() {
       (error: unknown) => setFailure(String(error)),
     );
     return () => {
+      if (onBenchKey !== null) window.removeEventListener("keydown", onBenchKey);
       setTownViewer(null);
+      setJoins(null);
       viewer.dispose();
     };
     // The store is made once, with the page.
@@ -107,8 +135,15 @@ export function Adventure() {
           <StagePanel viewer={townViewer} input={kindOf(lineup.first)} lineup={lineup} editing={editing} onOpen={setViewing} onFailure={setFailure} />
         </>
       )}
+      {joins !== null && <JoinsPanel first={joins.first} show={joins.viewer.placeJoins.bind(joins.viewer)} onFailure={setFailure} />}
       <div className="pointer-events-none absolute bottom-3 left-3 flex items-center gap-2 text-xs text-text-muted">
         {loading && <LoaderCircle aria-label="Loading" className="size-4 animate-spin" />}
+        {isBench && (
+          <span className="flex items-center gap-1" title="The joins of the joining piece nearest you">
+            <ControlGlyph control={{ key: JOINS_KEY.label }} />
+            <Cable aria-label="Joins" className="size-4" />
+          </span>
+        )}
       </div>
       <div className={`pointer-events-none absolute inset-0 flex ${editing || viewing ? "hidden" : ""}`}>
         {(lineup.second === null ? [lineup.first] : [lineup.first, lineup.second]).map((input, player) => (

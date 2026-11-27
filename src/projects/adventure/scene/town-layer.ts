@@ -1,7 +1,9 @@
 import * as THREE from "three/webgpu";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { ColliderGroups } from "@/shared/lib/physics/collider-groups";
+import type { Grid } from "@/shared/lib/physics/stand-ins";
 import { chunkShapes, descsOf } from "../colliders";
+import { walkedColumnsOf, type SolidOf } from "../support";
 import type { TownTexture } from "../fantasy-town";
 import { kitPieceUrl, type KitPiece } from "../kit";
 import type { Placement } from "../town";
@@ -160,6 +162,20 @@ export class TownLayer {
     const object = solidOf(p, this.pieces, material);
     for (const child of object.children) child.matrix.copy(child.matrixWorld);
     return object;
+  }
+
+  /** Pieces' columns in their own frames (`walkedColumnsOf`), once their files have loaded: what holds a join up is read from them (`support.ts`). */
+  async columnsOf(pieces: readonly KitPiece[]): Promise<SolidOf> {
+    await loadPieces(this.pieces, pieces.map((piece) => ({ piece, x: 0, z: 0 })), this.load);
+    const grids = new Map<KitPiece, Grid>();
+    return (piece) => {
+      let grid = grids.get(piece);
+      if (grid === undefined) {
+        grid = walkedColumnsOf(piece, meshesOf(this.pieces, piece));
+        grids.set(piece, grid);
+      }
+      return grid;
+    };
   }
 
   /** A piece as an object of its own to show apart from the map, fitted to the world, in a texture or the kit's own: a clone sharing its file's geometry and materials. */

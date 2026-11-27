@@ -39,12 +39,15 @@ export interface Move {
 }
 
 /**
- * Ground speeds, in world units a second, that keep a planted foot still on the
- * ground: how fast the walk and sprint clips sweep a foot backward as it touches
- * down, measured from the clips' leg swing about the hip (0.176 above the ground).
- * In the air the player keeps going at the speed their controls ask for.
+ * Ground speeds, in world units a second, for a walk and a sprint at full push:
+ * each character's family has its own (`FAMILIES` in `characters.ts`), which
+ * keep its planted foot still. In the air the player keeps going at the speed
+ * their controls ask for.
  */
-export const SPEED = { walk: 1.45, sprint: 2.3 } as const;
+export interface Speeds {
+  walk: number;
+  sprint: number;
+}
 
 /** How high a jump goes, in world units (a character stands about 0.75), and how long it takes to get there, in seconds. */
 export const JUMP_HEIGHT = 0.5;
@@ -92,15 +95,15 @@ export interface Point {
 export type Mover = (from: Point, by: Point) => Point & { grounded: boolean };
 
 /**
- * The player after `dt` seconds of `move`, as far as `mover` lets them go:
- * the move asked for is theirs (how fast, which way, a jump's rise and fall),
- * where it ends is the world's.
+ * The player after `dt` seconds of `move` at their character's `speeds`, as far
+ * as `mover` lets them go: the move asked for is theirs (how fast, which way, a
+ * jump's rise and fall), where it ends is the world's.
  */
-export function stepPlayer(player: Player, move: Move, dt: number, mover: Mover): Player {
+export function stepPlayer(player: Player, move: Move, dt: number, mover: Mover, speeds: Speeds): Player {
   const length = Math.hypot(move.x, move.z);
   const pace = move.sprint ? "sprint" : "walk";
   const push = pushOf(move);
-  const step = length === 0 ? 0 : (SPEED[pace] * push * dt) / length;
+  const step = length === 0 ? 0 : (speeds[pace] * push * dt) / length;
 
   let { rise, airborne } = player;
   if (!airborne && move.jump) {

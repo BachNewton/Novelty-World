@@ -3,12 +3,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ColliderGroups } from "@/shared/lib/physics/collider-groups";
 import { loadRapier, type Rapier } from "@/shared/lib/physics/rapier";
 import { box, fitStandIns, type Shape } from "@/shared/lib/physics/stand-ins";
+import { FAMILIES } from "./characters";
 import { chunkShapes, COLUMN, descsOf, fittingOf, groundShapes, WALKER } from "./colliders";
 import { flatGround, painted, raised } from "./ground";
 import type { KitPiece } from "./kit";
 import { BODY_RADIUS, emptyBoxes, Physics, playerBody, playerGroup, SNAP, standingBodies } from "./physics";
-import { pushOf, SPEED, STANDING, stepPlayer, type Move, type Player } from "./player";
+import { pushOf, STANDING, stepPlayer, type Move, type Player } from "./player";
 import type { Placement } from "./town";
+
+/** The Mini Characters' ground speeds, which every test here walks at. */
+const SPEED = FAMILIES.mini.speeds;
 
 let rapier: Rapier;
 beforeAll(async () => {
@@ -35,7 +39,7 @@ function walk(physics: Physics, from: Player, move: (frame: number) => Move, don
   const states = [from];
   const mover = physics.mover(player);
   for (let frame = 0; frame < 300 && !done(states[states.length - 1]); frame++) {
-    states.push(stepPlayer(states[states.length - 1], move(frame), DT, mover));
+    states.push(stepPlayer(states[states.length - 1], move(frame), DT, mover, SPEED));
     physics.settle();
   }
   return states;
@@ -99,7 +103,7 @@ describe("a wall", () => {
   it("is never passed through at a sprint on a slow frame", () => {
     const physics = world([wall]);
     let p = at(0, 0);
-    for (let i = 0; i < 20; i++) p = stepPlayer(p, { ...STILL, x: 1, sprint: true }, 0.1, physics.mover(0));
+    for (let i = 0; i < 20; i++) p = stepPlayer(p, { ...STILL, x: 1, sprint: true }, 0.1, physics.mover(0), SPEED);
     expect(p.x).toBeLessThan(1);
   });
 });

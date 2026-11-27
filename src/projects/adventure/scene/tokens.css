@@ -10,3 +10,15 @@
   --color-adventure-dirt: #eeba88;
   --color-adventure-dirt-dark: #d79f72;
 }
+
+/*
+ * The socket debug view's marks: a socket as measured, one joined to its
+ * neighbour, one meeting nothing at its height, and what a cell no piece fits
+ * would need.
+ */
+:root {
+  --color-adventure-socket: #facc15;
+  --color-adventure-socket-joined: var(--color-brand-green);
+  --color-adventure-socket-unjoined: #ef4444;
+  --color-adventure-socket-needed: var(--color-brand-orange);
+}

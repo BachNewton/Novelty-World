@@ -1,7 +1,8 @@
 import * as THREE from "three/webgpu";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import type { Family } from "../characters";
 import type { ControlState } from "../input/controls";
-import { stepPlayer, type Move, type Mover, type Player } from "../player";
+import { stepPlayer, type Move, type Mover, type Player, type Speeds } from "../player";
 
 /** Where the orbit turns, above the player's feet: about the middle of a character, who stands some 0.7 to 0.85 tall. */
 export const TARGET_HEIGHT = 0.4;
@@ -31,9 +32,10 @@ export const FOLLOW = 0.35;
 /** The drawn surface's height under a point, looked for no further than `FOLLOW` above or below a height, or null where nothing is drawn there. */
 export type DrawnSurface = (x: number, z: number, y: number) => number | null;
 
-/** A character on show: its file's scene or a clone of it, its mixer, and the clip playing. */
+/** A character or an animal on show: its file's scene or a clone of it, a character's family, its mixer, and the clip playing. */
 export interface Shown {
   character: string;
+  family: Family | null;
   root: THREE.Object3D;
   mixer: THREE.AnimationMixer;
   clips: THREE.AnimationClip[];
@@ -140,13 +142,14 @@ export class PlayerView {
   }
 
   /**
-   * Step the player as their controls ask, as far as `mover` lets them go,
-   * their feet drawn on the `surface` under them, and the camera after them.
+   * Step the player as their controls ask, at their character's `speeds`, as
+   * far as `mover` lets them go, their feet drawn on the `surface` under them,
+   * and the camera after them.
    * Says whether the clip playing changed by itself: they set off, or stopped.
    */
-  walk(asked: ControlState, dt: number, mover: Mover, surface: DrawnSurface): boolean {
+  walk(asked: ControlState, dt: number, mover: Mover, surface: DrawnSurface, speeds: Speeds): boolean {
     const before = this.player;
-    this.player = stepPlayer(before, this.move(asked), dt, mover);
+    this.player = stepPlayer(before, this.move(asked), dt, mover, speeds);
     // On the ground the feet are drawn on the drawn surface under them: into a path's bed, on a stair's tread under the slope the world
     // stands them on. Each change is eased in as a settle, so a step of the ground under them reads as a step, never a jolt.
     let target = 0;

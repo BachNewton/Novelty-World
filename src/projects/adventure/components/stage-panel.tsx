@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Clapperboard, Hand as HandIcon, PawPrint, PersonStanding, Rotate3d, Sword, UserRound, Users, X, ZoomIn, type LucideIcon } from "lucide-react";
+import { Ban, Clapperboard, Ghost, Hand as HandIcon, PawPrint, PersonStanding, Rotate3d, Sword, TreePine, UserRound, Users, X, ZoomIn, type LucideIcon } from "lucide-react";
 import { ControlGlyph, type Control } from "@/shared/components/prompts";
 import { subscribeGamepads, usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
 import { isTextEntryTarget } from "@/shared/lib/utils";
 import { ANIMALS } from "../animals";
-import { CHARACTERS, characterOrThrow, type CharacterId } from "../characters";
+import { CHARACTERS, characterOrThrow, type CharacterId, type Pack } from "../characters";
 import { BINDINGS, keyLabel, PAD_BINDINGS } from "../input/controls";
 import { playerOf, type Lineup } from "../input/lineup";
 import type { CharacterViewer } from "../scene/character-viewer";
@@ -19,6 +19,14 @@ import { BUTTON, letGo, PRESSED, SidePanel, Tile, TilePicture } from "./side-pan
 /** The viewer's key, and its button on a pad: C for characters, beside the keys play uses, and Y, the face button play leaves free. */
 const KEY = { code: "KeyC", label: "C" } as const;
 const PAD = "Y" as const;
+
+/** Which of Kenney's packs a subject comes from, marked on its portrait as the map editor marks a piece's kit. */
+const PACK_MARK: Record<Pack | "cube-pets", { icon: LucideIcon; name: string }> = {
+  "mini-characters": { icon: Users, name: "Mini Characters" },
+  "mini-forest": { icon: TreePine, name: "Mini Forest" },
+  "graveyard-kit": { icon: Ghost, name: "Graveyard Kit" },
+  "cube-pets": { icon: PawPrint, name: "Cube Pets" },
+};
 
 /**
  * The character and animal viewer: a button and key that open it from play,
@@ -163,6 +171,7 @@ export function StagePanel({
                 url={portraits[portraitOf("character", c.id)]}
                 chosen={character && subject.id === c.id}
                 player={c.id === player}
+                pack={PACK_MARK[c.pack]}
                 start={character && subject.id === c.id}
                 onPick={() => stand({ kind: "character", id: c.id }, clip)}
               />
@@ -178,6 +187,7 @@ export function StagePanel({
                 url={portraits[portraitOf("animal", a.id)]}
                 chosen={!character && subject.id === a.id}
                 player={false}
+                pack={PACK_MARK["cube-pets"]}
                 start={!character && subject.id === a.id}
                 onPick={() => stand({ kind: "animal", id: a.id }, clip)}
               />
@@ -263,8 +273,24 @@ function Section({ icon: Icon, label, children }: { icon: LucideIcon; label: str
   );
 }
 
-/** One of the roster, or a weapon, by its portrait, its name its tooltip; the character the player plays as is badged. */
-function Portrait({ name, url, chosen, player, start, onPick }: { name: string; url: string | undefined; chosen: boolean; player: boolean; start: boolean; onPick: () => void }) {
+/** One of the roster, or a weapon, by its portrait, its name its tooltip; the character the player plays as is badged, and one of the roster marked with its pack. */
+function Portrait({
+  name,
+  url,
+  chosen,
+  player,
+  pack,
+  start,
+  onPick,
+}: {
+  name: string;
+  url: string | undefined;
+  chosen: boolean;
+  player: boolean;
+  pack?: { icon: LucideIcon; name: string };
+  start: boolean;
+  onPick: () => void;
+}) {
   return (
     <Tile
       name={name}
@@ -272,11 +298,18 @@ function Portrait({ name, url, chosen, player, start, onPick }: { name: string; 
       pressed={chosen}
       start={start}
       badges={
-        player && (
-          <span className="absolute top-0.5 right-0.5 rounded-full bg-brand-orange p-0.5">
-            <UserRound aria-label="You play as them" className="size-2.5 text-surface-primary" />
-          </span>
-        )
+        <>
+          {pack !== undefined && (
+            <span title={pack.name} className="absolute top-1 left-1 opacity-60">
+              <pack.icon aria-label={pack.name} className="size-3" />
+            </span>
+          )}
+          {player && (
+            <span className="absolute top-0.5 right-0.5 rounded-full bg-brand-orange p-0.5">
+              <UserRound aria-label="You play as them" className="size-2.5 text-surface-primary" />
+            </span>
+          )}
+        </>
       }
       onPick={onPick}
     >

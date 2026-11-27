@@ -54,11 +54,23 @@ export const VILLAGERS: readonly Villager[] = [
   { character: "robot", x: 11.7, z: -0.5, looks: [9, -0.5] },
   // A knight waiting at the smithy's door, and a worker in its yard by the cart.
   { character: "knight", x: -3.3, z: 3.5, looks: [-5, 3.5] },
-  { character: "worker", x: -4.6, z: 6.4, looks: [-5.5, 5.5] },
+  { character: "worker", x: -4.1, z: 6.4, looks: [-5, 5.5] },
   // The lookout's guard, in the gap in the hedge before its door.
   { character: "male-g", x: 5.5, z: 3.6, looks: [5.5, 0] },
   // Out among the trees.
   { character: "zombie", x: -6.4, z: 15.2, looks: [-5.5, 16.5] },
   { character: "alien", x: 11.5, z: 7, looks: [11.5, 5.5] },
   { character: "raider", x: 15.2, z: 13.4, looks: [15.5, 12.5] },
+  // The chapel's keeper at its door, looking down the lane.
+  { character: "keeper", x: 11.2, z: -11.05, looks: [9, -12] },
+  // A ghost at home in the ruins inside the old town wall.
+  { character: "ghost", x: -14.5, z: -6.5, looks: [-14.5, -3] },
+  // An archer by the fire at the camp in the pines.
+  { character: "archer", x: -36.4, z: -4.9, looks: [-37, -4] },
+  // The manor's lord at its door.
+  { character: "vampire", x: 15, z: -14.6, looks: [15, -13] },
+  // An old soul up among the fallen temple's columns, looking at its stone head.
+  { character: "skeleton", x: -3, z: 29.5, looks: [-2, 29.5] },
+  // A zombie minding the pumpkin patch.
+  { character: "graveyard-zombie", x: 30.5, z: 9.6, looks: [31.5, 9.6] },
 ];

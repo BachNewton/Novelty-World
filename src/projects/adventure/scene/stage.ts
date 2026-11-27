@@ -8,6 +8,7 @@ import type { ControlState } from "../input/controls";
 import { STANDING } from "../player";
 import { WEAPONS, type Hand, type Weapon } from "../weapons";
 import { grip } from "./held";
+import { fitCharacter } from "./kit-fit";
 import { PlayerView } from "./player-view";
 import { Snapshots } from "./snapshot";
 
@@ -17,7 +18,6 @@ export type Subject = { kind: "character"; id: CharacterId } | { kind: "animal";
 /** A portrait's name: what it shows, so a character, an animal and a weapon never share one. */
 export const portraitOf = (kind: Subject["kind"] | "weapon", id: string): string => `${kind}:${id}`;
 
-const urlOf = (subject: Subject): string => (subject.kind === "character" ? characterOrThrow(subject.id) : animalOrThrow(subject.id)).url;
 
 /** The stage's floor: a disc of the world's grass, this wide. */
 const STAGE_RADIUS = 0.9;
@@ -30,19 +30,24 @@ const NEAREST = 0.6;
 const FURTHEST = 6;
 /**
  * The frame every character is seen in, as tall and as wide as the tallest stands
- * in its clips: a skinned model's bounds are its bind pose's, arms out, so a
- * character is framed by this rather than by its own.
+ * in its clips: a skinned model's bounds are its bind pose's, and a rigid one's
+ * its file's pose, both with the arms out, so a character is framed by this
+ * rather than by its own.
  */
-const CHARACTER_FRAME = { height: 0.85, reach: 0.85 };
+const CHARACTER_FRAME = { height: 0.86, reach: 0.86 };
 /** How far round the subject the sun casts shadows on the stage. */
 const SHADOW_REACH = 1;
 
 /** The lens the portraits are taken with, and the way it looks from: in front, a little to the subject's left and above, as a portrait is taken. */
 const PORTRAIT_FOV = 30;
 const PORTRAIT_FROM = new THREE.Vector3(0.45, 0.25, 1).normalize();
-/** A character's portrait is head and shoulders: the frame's middle this far above the head's joint, and this tall. */
-const HEAD_ABOVE_JOINT = 0.1;
-const HEAD_FRAME = 0.42;
+/**
+ * A character's portrait is head and shoulders, by the head's height above its
+ * joint, so a family with bigger heads is framed alike: the frame's middle this
+ * share of it above the joint, and this many times as tall.
+ */
+const HEAD_ABOVE_JOINT = 0.3;
+const HEAD_FRAME = 1.28;
 /** An animal's or a weapon's portrait is the whole of it, filling this much of the frame. */
 const WHOLE_FILL = 0.9;
 
@@ -62,7 +67,6 @@ export class Stage {
   private readonly sun = new THREE.DirectionalLight(undefined, 2.2);
   /** The subject asked for last; what stands on the stage once its file has loaded. */
   private asked: Subject | null = null;
-  private subject: Subject | null = null;
   /** The weapon asked for last, and in which hand, and its model once loaded. */
   private holding: { weapon: Weapon; hand: Hand } | null = null;
   private held: THREE.Object3D | null = null;
@@ -107,7 +111,9 @@ export class Stage {
    */
   async show(subject: Subject, clip: string): Promise<{ clips: string[]; playing: string } | null> {
     this.asked = subject;
-    const gltf = await this.fileOf(urlOf(subject));
+    const character = subject.kind === "character" ? characterOrThrow(subject.id) : null;
+    const gltf = await this.fileOf(subject.kind === "character" ? characterOrThrow(subject.id).url : animalOrThrow(subject.id).url);
+    if (character !== null) fitCharacter(character, gltf.scene);
     if (this.disposed || this.asked !== subject) return null;
     const root = clone(gltf.scene);
     root.traverse((child) => {
@@ -120,8 +126,7 @@ export class Stage {
     before?.root.removeFromParent();
     this.scene.add(root);
     const names = gltf.animations.map((c) => c.name);
-    this.view.show({ character: subject.id, root, mixer: new THREE.AnimationMixer(root), clips: gltf.animations, action: null, playing: "" }, names.includes(clip) ? clip : "idle");
-    this.subject = subject;
+    this.view.show({ character: subject.id, family: character?.family ?? null, root, mixer: new THREE.AnimationMixer(root), clips: gltf.animations, action: null, playing: "" }, names.includes(clip) ? clip : "idle");
     this.attachHeld();
     this.aim(subject.kind === "character" ? CHARACTER_FRAME : sizeOf(root));
     return { clips: names, playing: this.view.shown?.playing ?? clip };
@@ -152,8 +157,8 @@ export class Stage {
 
   private attachHeld(): void {
     const shown = this.view.shown;
-    if (this.held === null || this.holding === null || shown === null || this.subject?.kind !== "character") return;
-    grip(shown.root, this.held, this.holding.weapon, this.holding.hand);
+    if (this.held === null || this.holding === null || shown === null || shown.family === null) return;
+    grip(shown.root, shown.family, this.held, this.holding.weapon, this.holding.hand);
   }
 
   private detachHeld(): void {
@@ -204,14 +209,15 @@ export class Stage {
   private async takePortraits(taken: (name: string, url: string) => void): Promise<void> {
     const snapshots = new Snapshots(this.renderer, PORTRAIT_FOV);
     const sitters = [
-      ...CHARACTERS.map((c) => ({ name: portraitOf("character", c.id), url: c.url, kind: "character" as const })),
-      ...ANIMALS.map((a) => ({ name: portraitOf("animal", a.id), url: a.url, kind: "animal" as const })),
-      ...WEAPONS.map((w) => ({ name: portraitOf("weapon", w.id), url: w.url, kind: "weapon" as const })),
+      ...CHARACTERS.map((c) => ({ name: portraitOf("character", c.id), url: c.url, kind: "character" as const, character: c })),
+      ...ANIMALS.map((a) => ({ name: portraitOf("animal", a.id), url: a.url, kind: "animal" as const, character: null })),
+      ...WEAPONS.map((w) => ({ name: portraitOf("weapon", w.id), url: w.url, kind: "weapon" as const, character: null })),
     ];
     try {
       for (const sitter of sitters) {
         const gltf = await this.fileOf(sitter.url);
         if (this.disposed) return;
+        if (sitter.character !== null) fitCharacter(sitter.character, gltf.scene);
         const root = clone(gltf.scene);
         // Posed in the first frame of its idle, a character's arms down rather than out as it rests in the file.
         const idle = THREE.AnimationClip.findByName(gltf.animations, "idle");
@@ -241,12 +247,19 @@ function sizeOf(root: THREE.Object3D): { height: number; reach: number } {
   return { height, reach: Math.max(height, box.max.x - box.min.x, box.max.z - box.min.z) };
 }
 
-/** Aim a portrait's camera at a posed character's head and shoulders, by its head's joint, which every character shares. */
+/**
+ * Aim a portrait's camera at a posed character's head and shoulders, by its
+ * head's joint and how far its top stands above it. A character without a head
+ * of its own, as the ghost is all one, is framed by its torso's joint instead.
+ */
 function aimAtHead(camera: THREE.PerspectiveCamera, root: THREE.Object3D): void {
-  const head = root.getObjectByName("head");
-  if (head === undefined) throw new Error(`adventure: ${root.name} has no head`);
-  const at = head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, HEAD_ABOVE_JOINT, 0));
-  const distance = HEAD_FRAME / 2 / Math.tan(THREE.MathUtils.degToRad(PORTRAIT_FOV) / 2);
+  const head = root.getObjectByName("head") ?? root.getObjectByName("torso");
+  if (head === undefined) throw new Error(`adventure: ${root.name} has neither a head nor a torso`);
+  root.updateMatrixWorld(true);
+  const joint = head.getWorldPosition(new THREE.Vector3());
+  const tall = new THREE.Box3().setFromObject(root).max.y - joint.y;
+  const at = joint.add(new THREE.Vector3(0, tall * HEAD_ABOVE_JOINT, 0));
+  const distance = (tall * HEAD_FRAME) / 2 / Math.tan(THREE.MathUtils.degToRad(PORTRAIT_FOV) / 2);
   camera.position.copy(at).addScaledVector(PORTRAIT_FROM, distance);
   camera.lookAt(at);
 }
