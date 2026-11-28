@@ -5,10 +5,12 @@ import type { Placement } from "./town";
 const LAYOUT: Record<Kit, { spacing: number; perRow: number }> = {
   town: { spacing: 3, perRow: 13 },
   nature: { spacing: 2, perRow: 19 },
+  graveyard: { spacing: 3, perRow: 10 },
+  forest: { spacing: 3, perRow: 5 },
 };
 
 /**
- * A kit's piece bench (`?view=pieces`, `&kit=nature` for the Nature Kit): every
+ * A kit's piece bench (`?view=pieces`, `&kit=nature`, `graveyard` or `forest` for the others): every
  * piece of the kit on the grid, unturned, in its name's order, a few cells
  * apart, so a session building with the kit sees each piece's shape, size and
  * own axes before placing it. The player starts on a cell between the first

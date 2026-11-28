@@ -3,7 +3,7 @@ import { walkingSurfaceOf } from "@/shared/lib/physics/sockets";
 import { lipOf, type Grid, type Meshes } from "@/shared/lib/physics/stand-ins";
 import { cliffPieces, type Terrain } from "./cliffs";
 import { COLUMN, placementMatrix, shapesOf, WALKER } from "./colliders";
-import { isNaturePiece, type KitPiece } from "./kit";
+import { kitOf, type KitPiece } from "./kit";
 import { SUPPORTS } from "./socket-catalogue";
 import { cellOfSocket, familyOf, MEET, waySocketsOf } from "./sockets";
 import type { Placement } from "./town";
@@ -130,9 +130,9 @@ export function holdUp(pieces: readonly Placement[], solid: SolidOf): Held {
     for (const [x, z] of cellsOf(p)) {
       const ground = (levels.get(`${x},${z}`) ?? 0) / 2;
       if (Math.abs(y - ground) <= MEET) continue;
-      const stack = stackTo(y - ground, (s) => isNaturePiece(s) === isNaturePiece(p.piece));
+      const stack = stackTo(y - ground, (s) => kitOf(s) === kitOf(p.piece));
       if (stack === null) return { built, failure: `nothing holds ${p.piece} up ${y - ground}`, unusual };
-      if (stack.length > 1 || stack.some((s) => isNaturePiece(s) !== isNaturePiece(p.piece))) unusual.push(`${p.piece} on ${stack.join(" on ")}`);
+      if (stack.length > 1 || stack.some((s) => kitOf(s) !== kitOf(p.piece))) unusual.push(`${p.piece} on ${stack.join(" on ")}`);
       let at = ground;
       for (const support of stack) {
         built.push({ piece: support, x, z, ...(at === 0 ? {} : { y: at }) });

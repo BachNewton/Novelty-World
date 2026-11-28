@@ -9,14 +9,17 @@ import {
   ArrowUpToLine,
   BrickWall,
   Castle,
+  Cross,
   Cog,
   Download,
   Eraser,
   Droplets,
   Fence,
   Footprints,
+  Ghost,
   Move,
   Grid2x2,
+  Lamp,
   House,
   Layers,
   Leaf,
@@ -51,10 +54,10 @@ import type { Cliff, Face } from "../cliffs";
 import { BINDINGS, keyLabel } from "../input/controls";
 import { EDIT_KEYS, FINE_RAISE_STEP, RAISE_STEP, type EditAction } from "../editor/keys";
 import { codeMap, parseMap, serializeMap, type MapDocument } from "../editor/map";
-import { entryName, kitOf, matches, PALETTE, TEXTURE_MARK, type Group, type PaletteEntry } from "../editor/palette";
+import { entryName, matches, PALETTE, TEXTURE_MARK, type Group, type PaletteEntry } from "../editor/palette";
 import { discardSavedMap, savedMap, saveMap } from "../editor/saved";
 import type { TownTexture } from "../fantasy-town";
-import type { Kit, KitPiece } from "../kit";
+import { KIT_NAMES, KIT_TITLES, kitOf, type Kit, type KitPiece } from "../kit";
 import { tilePiece } from "../ways";
 import type { CharacterViewer } from "../scene/character-viewer";
 import { BRUSH_FACES, type Brush, type EditMode, type EditorView, type MapEditor } from "../scene/map-editor";
@@ -78,11 +81,18 @@ const GROUP_ICON: Record<Group, LucideIcon> = {
   ground: Grid2x2,
   "bridges and paths": Route,
   mills: Cog,
+  graves: Cross,
+  lights: Lamp,
   things: Tent,
 };
 
 /** Each kit's mark beside its pieces: a shape of its own, in the row's own colour, since a colour alone reads as a status. */
-const KIT_MARK: Record<Kit, { icon: LucideIcon; name: string }> = { town: { icon: House, name: "Fantasy Town Kit" }, nature: { icon: Leaf, name: "Nature Kit" } };
+const KIT_MARK: Record<Kit, { icon: LucideIcon; name: string }> = {
+  town: { icon: House, name: KIT_TITLES.town },
+  nature: { icon: Leaf, name: KIT_TITLES.nature },
+  graveyard: { icon: Ghost, name: KIT_TITLES.graveyard },
+  forest: { icon: TreePine, name: KIT_TITLES.forest },
+};
 
 const key = (action: EditAction): Control => ({ key: EDIT_KEYS[action].label });
 
@@ -323,7 +333,7 @@ export function MapEditorPanel({ viewer, onEditing, onFailure }: { viewer: Chara
                   />
                 </label>
                 <div role="group" aria-label="Only the pieces of" className="flex gap-1">
-                  {(["town", "nature"] as const).map((shown) => {
+                  {KIT_NAMES.map((shown) => {
                     const { icon: Icon, name } = KIT_MARK[shown];
                     return (
                       <button
@@ -650,7 +660,7 @@ function PieceImage({
 }
 
 /**
- * Every piece of both kits, or of one, by group, filtered by the search, each
+ * Every piece of every kit, or of those chosen, by group, filtered by the search, each
  * as its picture with its name under it, and a town piece another colour map
  * changes again in that map; picking one arms it to place. Hundreds of
  * buttons, so it draws again only when what it shows changes.

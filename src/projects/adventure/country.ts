@@ -1,4 +1,6 @@
 import { cliffPieces, risesTerrain, type Rise } from "./cliffs";
+import { FOREST_CAMP, FOREST_CAMP_CELLS } from "./forest-camp";
+import { GRAVEYARD_CELLS } from "./graveyard";
 import type { NaturePiece } from "./nature-kit";
 import type { Place, Placement } from "./town";
 import { cellsAlong, GROUND, type Cell } from "./ways";
@@ -640,7 +642,7 @@ const WOODCUTTERS: readonly Placement[] = [
 // ---------------------------------------------------------------------------
 // Woods, scattered: trees and what grows under them, each kept clear of what else stands there.
 
-/** Cells nothing is scattered on: water, paths, dirt, the village, and every cell a placed piece stands in or reaches. */
+/** Cells nothing is scattered on: water, paths, dirt, the village, the graveyard and the forest camp, and every cell a placed piece stands in or reaches. */
 const village = { x0: -23, z0: -22, x1: 17, z1: 17 };
 const villageTrees: readonly Cell[] = [[-24, -8], [-24, 6], [-23, 15], [-19, -22], [10, -22], [22, -12], [21, 4], [23, 16], [-8, 22], [6, 21], [18, 22]];
 
@@ -659,6 +661,8 @@ const taken = new Set<string>([
   ...rect(village.x0, village.z0, village.x1, village.z1),
   ...rect(Math.floor(STONE_CIRCLE_AT.x) - 3, Math.floor(STONE_CIRCLE_AT.z) - 3, Math.floor(STONE_CIRCLE_AT.x) + 3, Math.floor(STONE_CIRCLE_AT.z) + 3),
   ...PLACED.flat().map((p): Cell => [Math.floor(p.x + 0.5), Math.floor(p.z + 0.5)]),
+  ...GRAVEYARD_CELLS,
+  ...FOREST_CAMP_CELLS,
   ...RISEN,
 ].map(key));
 
@@ -745,7 +749,7 @@ const WEST_WOOD: readonly Placement[] = [
 const AUTUMN_WOOD: readonly Placement[] = [
   ...AUTUMN_TREES,
   ...scatter({ area: [18, -38, 38, -12], pieces: ["mushroom_tan", "mushroom_tanGroup", "mushroom_tanTall", "grass_leafs", "plant_bushSmall", "plant_bush"], spacing: 1.4, gaps: 0.55, clear: 0, apart: underTrees, seed: 13 }),
-  at("log_large", 21, -19, { turn: 1 }),
+  at("log_large", 31, -18, { turn: 1 }),
   at("log", 33.6, -27.4),
 ];
 const RIDGE_WOOD: readonly Placement[] = [...RIDGE_PINES, ...RIDGE_EAST_PINES];
@@ -783,6 +787,7 @@ export const COUNTRY: readonly Place[] = [
   { name: "WEST_CAMP", placements: WEST_CAMP },
   { name: "WEST_WOOD", placements: WEST_WOOD },
   { name: "WILDWOOD", placements: WILDWOOD },
+  { name: "FOREST_CAMP", placements: FOREST_CAMP },
   { name: "AUTUMN_WOOD", placements: AUTUMN_WOOD },
   { name: "WOODCUTTERS", placements: WOODCUTTERS },
   { name: "CORN", placements: CORN },

@@ -1,8 +1,6 @@
 import { facing, linesJoin, meetOf, putLineSocket, putWaySocket, waysJoin, type Direction, type LineSocket, type Put, type WaySocket } from "@/shared/lib/physics/sockets";
 import { fittingOf, WALKER } from "./colliders";
-import { FANTASY_TOWN_PIECES } from "./fantasy-town";
-import type { KitPiece } from "./kit";
-import { NATURE_KIT_PIECES } from "./nature-kit";
+import { EVERY_PIECE, type KitPiece } from "./kit";
 import { LINE_SOCKETS, SUPPORTS, WAY_SOCKETS } from "./socket-catalogue";
 import type { Placement } from "./town";
 
@@ -15,7 +13,8 @@ import type { Placement } from "./town";
  * by the kits' names for them.
  *
  * - **Flat ways**: the Nature Kit's plank and stone paths, the town's paving
- *   and its floor of planks.
+ *   and its floor of planks, and the Mini Forest's decks: its bridge and its
+ *   building's platform.
  * - **Climbs**: every piece colliders climb (stairs, cliff steps, ramps, sloped
  *   paving, bridges).
  * - **Landings**: every support (`SUPPORTS`, measured by `supportOf`): a
@@ -23,14 +22,18 @@ import type { Placement } from "./town";
  *   a way crosses on top.
  * - **The ground**: the Nature Kit's tiles of grass, path and river, which the
  *   ground lays, the land's own sockets.
- * - **Lines**: fences and hedges, along the cells' edges.
+ * - **Lines**: fences and hedges, along the cells' edges, and the Graveyard
+ *   Kit's iron fences and its brick and stone walls.
+ *
+ * Each kit names its own: the Graveyard Kit's `road` is loose flagstones, not
+ * the town's paving, so a family's names are read whole, kit and all.
  */
 export type Family = "flat" | "climb" | "landing" | "ground" | "line";
 
 const FAMILIES: readonly [Family, RegExp][] = [
   ["ground", /^ground_(grass|path|river)/],
-  ["line", /^(fence|hedge)/],
-  ["flat", /^(path_|road(-bend|-corner|-corner-inner|-curb|-curb-end|-edge)?$|planks)/],
+  ["line", /^(fence|hedge|graveyard\/(fence|iron-fence(?!-bar)|brick-wall|stone-wall)|forest\/fence)/],
+  ["flat", /^(path_|road(-bend|-corner|-corner-inner|-curb|-curb-end|-edge)?$|planks|forest\/(bridge|building-platform)$)/],
 ];
 
 const SUPPORTING: ReadonlySet<KitPiece> = new Set(SUPPORTS.map((s) => s.piece));
@@ -50,8 +53,8 @@ export const waysMeet = (a: WaySocket, b: WaySocket): boolean => waysJoin(a, b, 
 /** Whether two line sockets, where they are put, join. */
 export const linesMeet = (a: LineSocket, b: LineSocket): boolean => linesJoin(a, b, MEET);
 
-/** Every piece of both kits that joins others, town first. */
-export const JOINING: readonly KitPiece[] = [...FANTASY_TOWN_PIECES, ...NATURE_KIT_PIECES].filter((p) => familyOf(p) !== null);
+/** Every piece of every kit that joins others, town first. */
+export const JOINING: readonly KitPiece[] = EVERY_PIECE.filter((p) => familyOf(p) !== null);
 
 /** A placement as a put: its cell's middle, its height, its turns and its mirror. */
 export function putOf(p: Placement): Put {
@@ -84,7 +87,7 @@ export interface Join {
 }
 
 /**
- * Every way a piece joins a way socket, from both kits: each piece, turned
+ * Every way a piece joins a way socket, from every kit: each piece, turned
  * each way, mirrored or not, put in the cell the socket leads to at the height
  * of one of the ground's levels (`LEVEL`) that brings one of its sockets level
  * with it, wherever that socket then joins it. Placements of one piece that
@@ -122,7 +125,7 @@ export function joinsOf(socket: WaySocket): Join[] {
   return joins;
 }
 
-/** Every way a piece joins a line socket, from both kits: each line piece turned and mirrored, in the cell that brings one of its ends onto the socket's, at the height that brings it level. */
+/** Every way a piece joins a line socket, from every kit: each line piece turned and mirrored, in the cell that brings one of its ends onto the socket's, at the height that brings it level. */
 export function lineJoinsOf(socket: LineSocket): Join[] {
   const joins: Join[] = [];
   const seen = new Set<string>();
@@ -154,7 +157,7 @@ export type Asked = readonly WaySocket[];
 
 /**
  * The placements in a cell, by its −x, −z corner, that join every socket asked
- * of it: each single-cell way of both kits turned each way and mirrored or
+ * of it: each single-cell way of every kit turned each way and mirrored or
  * not, at each of the ground's levels that brings one of its sockets level
  * with one asked. None is a gap in the kits.
  */

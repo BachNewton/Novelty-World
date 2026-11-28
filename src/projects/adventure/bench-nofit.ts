@@ -7,7 +7,7 @@ import { laidShapeAt, shapeAt, tilePiece, type Cell } from "./ways";
 /**
  * A cell asking for a piece no kit makes: the pieces round it as they would be
  * laid, the cell itself left empty, the sockets its neighbours ask of it on
- * its sides, and every placement of every piece of both kits that would join
+ * its sides, and every placement of every piece of every kit that would join
  * them all, which for a gap in the kits is none.
  */
 export interface NoFit {

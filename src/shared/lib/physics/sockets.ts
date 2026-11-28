@@ -320,14 +320,14 @@ export function lineSockets(meshes: Meshes, step: number): LineSocket[] {
   return sockets;
 }
 
-/** The widest gap a line runs on across: a gate's opening. */
-const LINE_GAP = 0.5;
+/** The widest gap a line runs on across: a gate's opening, the Graveyard Kit's iron gate between its posts the widest. */
+const LINE_GAP = 0.6;
 /** How thick the thickest line is, where it crosses an edge: a large hedge. */
 const LINE_THICK = 0.45;
 /** How near its cell's edge a line's column is to touch it. */
 const LINE_TOUCH = 0.075;
-/** How near a corner an end is to be at it: a line's own inset from the edge it runs along. */
-const LINE_CORNER = 0.1;
+/** How near a corner an end is to be at it: nearer than a line runs inside the edge it hugs (the Graveyard Kit's stone walls run a tenth of a cell inside theirs). */
+const LINE_CORNER = 0.075;
 /** How far round its end the way a line leaves and its height are read. */
 const LINE_REACH = 0.2;
 

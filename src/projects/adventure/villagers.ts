@@ -65,8 +65,8 @@ export const VILLAGERS: readonly Villager[] = [
   { character: "keeper", x: 11.2, z: -11.05, looks: [9, -12] },
   // A ghost at home in the ruins inside the old town wall.
   { character: "ghost", x: -14.5, z: -6.5, looks: [-14.5, -3] },
-  // An archer by the fire at the camp in the pines.
-  { character: "archer", x: -36.4, z: -4.9, looks: [-37, -4] },
+  // An archer at the forest camp, by the tent, facing the targets.
+  { character: "archer", x: -21.6, z: -17.6, looks: [-25, -18] },
   // The manor's lord at its door.
   { character: "vampire", x: 15, z: -14.6, looks: [15, -13] },
   // An old soul up among the fallen temple's columns, looking at its stone head.

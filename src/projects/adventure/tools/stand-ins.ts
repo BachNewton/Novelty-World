@@ -9,9 +9,7 @@
 
 import { judge } from "@/shared/lib/physics/stand-ins";
 import { colliderOf, COLUMN, fittingOf, shapesOf, WALKER } from "../colliders";
-import { FANTASY_TOWN_PIECES } from "../fantasy-town";
-import type { KitPiece } from "../kit";
-import { NATURE_KIT_PIECES } from "../nature-kit";
+import { EVERY_PIECE, type KitPiece } from "../kit";
 import { kitMeshes } from "./kit-meshes";
 
 /** More shapes than this for one piece is more than a player can feel: a staircase of boxes where a few would do. */
@@ -19,8 +17,8 @@ const MANY = 8;
 
 const only = new Set(process.argv.slice(2));
 const rows: { piece: KitPiece; surface: number; blocked: number; climbed: boolean | null; shapes: number; flags: string[] }[] = [];
-for (const pieces of [FANTASY_TOWN_PIECES, NATURE_KIT_PIECES]) {
-  for (const piece of pieces) {
+{
+  for (const piece of EVERY_PIECE) {
     if (only.size > 0 && !only.has(piece)) continue;
     if (colliderOf(piece) === "none") continue;
     const meshes = kitMeshes(piece);
@@ -35,9 +33,10 @@ for (const pieces of [FANTASY_TOWN_PIECES, NATURE_KIT_PIECES]) {
     }
     const { surface, excess, blocked, climbed } = judged;
     const flags: string[] = [];
-    // A closed doorway is meant to block its opening; every other piece keeps its gaps.
-    if (blocked > 0 && colliderOf(piece) !== "closed") flags.push("gap blocked");
-    if (excess > COLUMN) flags.push("surface off");
+    // A closed doorway is meant to block its opening, and a building closed whole its inside, whose floor is then no surface; every other piece keeps its gaps.
+    const closed = colliderOf(piece) === "closed";
+    if (blocked > 0 && !closed) flags.push("gap blocked");
+    if (excess > COLUMN && !(closed && blocked > 0)) flags.push("surface off");
     if (climbed === false) flags.push("not climbable");
     if (shapes.length > MANY) flags.push("many shapes");
     rows.push({ piece, surface, blocked, climbed, shapes: shapes.length, flags });

@@ -8,11 +8,15 @@
  *
  * Only what a player would expect to brush through has none: flowers, grass,
  * small plants, mushrooms, leafy crops, lilies on the water and moss trailing
- * down a face. Buildings are solid until they have insides: every door and
- * doorway, and the timber arch a barn's side is built of, is closed across
- * its cell by a box as tall as the piece, so a wide doorway's two halves
- * together close it. The stone arch is a way through a wall, not into a
- * building (the town wall's gate, a ruin's fallen side): it is its pier.
+ * down a face; and what is laid flat on the ground is walked over, the ground
+ * holding the player: patches of grass and dirt, and paving. Buildings are
+ * solid until they have insides: every doorway, and the timber arch a barn's
+ * side is built of, is closed across its cell by a box as tall as the piece,
+ * so a wide doorway's two halves together close it, and a building made in
+ * one piece (a crypt) is closed whole. A door that stands alone, with no wall
+ * across its cell, is a thing like any other. The stone arch is a way through
+ * a wall, not into a building (the town wall's gate, a ruin's fallen side):
+ * it is its pier.
  */
 
 import * as THREE from "three";
@@ -20,7 +24,7 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import type { Rapier } from "@/shared/lib/physics/rapier";
 import { box, boundsOf, cylinderOf, fitStandIns, hullOf, keeps, lipOf, ring, mergeBoxes, placeShape, shapeDesc, type Box, type Fitting, type Meshes, type Shape, type Walker } from "@/shared/lib/physics/stand-ins";
 import { GROUND, heightAt, kindAt, type GroundLayer } from "./ground";
-import type { KitPiece } from "./kit";
+import { ownName, type KitPiece } from "./kit";
 import { BODY_HEIGHT, BODY_RADIUS, MAX_SLOPE, PASS_MARGIN, SKIN } from "./physics";
 import type { Placement } from "./town";
 
@@ -28,17 +32,25 @@ import type { Placement } from "./town";
 export type Collider = "none" | "closed" | "solid";
 
 /**
- * Walked through. Pumpkins and melons are solid fruit, and rocks, logs and
- * stumps are solid however low. The leafy crops (corn, wheat, greens, bamboo,
- * carrots, turnips) are pushed through, as a field is.
+ * Walked through, by a piece's name in its own kit. Pumpkins and melons are
+ * solid fruit, and rocks, logs and stumps are solid however low. The leafy
+ * crops (corn, wheat, greens, bamboo, carrots, turnips) are pushed through,
+ * as a field is. Patches and paving are walked over: the ground holds the
+ * player, and their drawn feet follow the patch's surface.
  */
-const WALKED_THROUGH = /^(flower_|grass|plant_|mushroom_|crops_(corn|wheat|leafs|bamboo)|crop_(carrot|turnip)|lily_|hanging_moss)/;
+const WALKED_THROUGH = /^(flower_|grass|plant(_|$)|mushroom_|crops_(corn|wheat|leafs|bamboo)|crop_(carrot|turnip)|lily_|hanging_moss|patch-|road$)/;
+/** Buildings made in one piece, closed whole until they have insides: the crypts a body could walk into. */
+const BUILDINGS = /^crypt-(small|large)$/;
 
 export function colliderOf(piece: KitPiece): Collider {
-  if (WALKED_THROUGH.test(piece)) return "none";
-  if (piece.includes("door") || piece === "wall-wood-arch") return "closed";
+  const name = ownName(piece);
+  if (WALKED_THROUGH.test(name)) return "none";
+  if (name.includes("door") || BUILDINGS.test(name) || piece === "wall-wood-arch") return "closed";
   return "solid";
 }
+
+/** How much of a cell's width a piece must cross to be a wall across it, its doorway closed. */
+const SPANNED = 0.9;
 
 /** The grid a piece is read on: a twentieth of a cell, finer than a fence is thick. */
 export const COLUMN = 1 / 20;
@@ -59,14 +71,14 @@ const STANDING = 0.06;
  */
 const CLIMBED = 0.32;
 
-/** Climbed: stairs, the Nature Kit's cliff steps and ramps, the town's sloped paving, and bridges, whose ends step up to their decks and whose arches rise and fall. */
-const CLIMBED_PIECES = /^(stairs|cliff_steps|cliff_blockSlope|road-slope|road-edge-slope|bridge_)/;
+/** Climbed: stairs, the Nature Kit's cliff steps and ramps, the Mini Forest's ramp of rock, the town's sloped paving, and bridges, whose ends step up to their decks and whose arches rise and fall. */
+const CLIMBED_PIECES = /^(stairs|cliff_steps|cliff_blockSlope|rocks-ramp|road-slope|road-edge-slope|bridge_)/;
 /** No floor: a tree's crown is leaves, and only its trunk is met. */
-const NO_FLOOR = /^tree/;
+const NO_FLOOR = /^(tree|pine)/;
 
 export function fittingOf(piece: KitPiece): Fitting {
-  const climbed = CLIMBED_PIECES.test(piece);
-  return { climbed, tolerance: NO_FLOOR.test(piece) ? Infinity : STANDING, steps: CLIMBED };
+  const name = ownName(piece);
+  return { climbed: CLIMBED_PIECES.test(name), tolerance: NO_FLOOR.test(name) ? Infinity : STANDING, steps: CLIMBED };
 }
 
 /**
@@ -91,12 +103,13 @@ const OVERRIDES: Partial<Record<KitPiece, Shape[]>> = {
  * The kinds whose stand-in is one curved shape or hull by what they are, tried
  * first and kept where it keeps the rule: a trunk, a post, a round fruit or
  * pot an upright cylinder, a tree's as wide as its trunk, not its crown; a
- * rock, a log, a boat, a tent or a statue its own hull, round and solid.
+ * rock, a log, a boat, a tent or a statue its own hull, round and solid; a
+ * lightpost's as wide as its post, its lamps hung above a body's head.
  */
 const SHAPED: readonly { pieces: RegExp; shapes: (meshes: Meshes) => Shape[] }[] = [
-  { pieces: /^tree/, shapes: (m) => [cylinderOf(m, 0.25)] },
+  { pieces: /^(tree|pine|lightpost)/, shapes: (m) => [cylinderOf(m, 0.25)] },
   { pieces: /^(lantern|pillar|crop_(pumpkin|melon)|pot_|stump_|cactus|statue_(column|obelisk))/, shapes: (m) => [cylinderOf(m)] },
-  { pieces: /^(rock|stone_|log|statue_|canoe|tent_)/, shapes: (m) => [hullOf(m)] },
+  { pieces: /^(rock|stone_|log|statue_|canoe|tent(_|$))/, shapes: (m) => [hullOf(m)] },
 ];
 
 /**
@@ -111,14 +124,18 @@ function measure(piece: KitPiece, meshes: Meshes): Shape[] {
   if (kind === "none") return [];
   const { min, max } = boundsOf(meshes);
   if (kind === "closed") {
-    // A wall piece stands along its cell's +x edge: the box is as thick and as tall as the piece, and the cell's whole width.
-    return [box([min.x, min.y, -0.5], [max.x, max.y, 0.5])];
+    // A building in one piece, closed whole.
+    if (BUILDINGS.test(ownName(piece))) return [box([min.x, min.y, min.z], [max.x, max.y, max.z])];
+    // A doorway is a wall across its cell: the box is as thick and as tall as the piece, and the cell's whole width along the wall.
+    // A door with no wall across its cell is fitted as anything else.
+    if (max.z - min.z >= SPANNED) return [box([min.x, min.y, -0.5], [max.x, max.y, 0.5])];
+    if (max.x - min.x >= SPANNED) return [box([-0.5, min.y, min.z], [0.5, max.y, max.z])];
   }
   if (max.y - min.y <= lipOf(WALKER)) return [];
   const set = OVERRIDES[piece];
   if (set !== undefined) return set;
   const fitting = fittingOf(piece);
-  const shaped = SHAPED.find(({ pieces }) => pieces.test(piece))?.shapes(meshes);
+  const shaped = SHAPED.find(({ pieces }) => pieces.test(ownName(piece)))?.shapes(meshes);
   if (shaped !== undefined && keeps(meshes, shaped, WALKER, fitting, COLUMN)) return shaped;
   return fitStandIns(meshes, WALKER, fitting, COLUMN);
 }

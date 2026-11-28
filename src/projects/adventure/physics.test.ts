@@ -234,6 +234,15 @@ describe("doors and arches", () => {
   it("leaves an opening in a wall open, under what spans it", () => {
     expect(through("wall-arch-top")).toBeGreaterThan(2);
   });
+
+  it("closes no cell round a door that stands alone, with no wall across its cell", () => {
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.74, 0.12));
+    leaf.position.set(0, 0.37, 0);
+    leaf.updateMatrixWorld(true);
+    const placements: Placement[] = [{ piece: "graveyard/crypt-door", x: 0, z: 0 }];
+    const end = last(walk(world(chunkShapes(placements, () => [leaf])), at(-0.5, 0.85), () => ({ ...STILL, x: 1 }), (p) => p.x > 1.5));
+    expect(end.x).toBeGreaterThan(1.5);
+  });
 });
 
 describe("slopes", () => {

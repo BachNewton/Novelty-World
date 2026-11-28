@@ -12,7 +12,7 @@ import { CharacterViewer, type Whereabouts } from "../scene/character-viewer";
 import { bench as benchOf } from "../bench";
 import { PLAYER_CHARACTER, VILLAGERS } from "../villagers";
 import { FAUNA } from "../fauna";
-import { isKitPiece, type KitPiece } from "../kit";
+import { isKitPiece, KIT_NAMES, type KitPiece } from "../kit";
 import { JOINING } from "../sockets";
 import { JoinsPanel } from "./joins-panel";
 import { MapEditorPanel } from "./map-editor-panel";
@@ -79,12 +79,12 @@ export function Adventure() {
     viewer.start().then(
       (got) => {
         if (got === null) return;
-        // In place of the town: `?view=pieces` is a kit's piece bench, every piece named with its sockets, the town kit's or with `&kit=nature` the Nature Kit's;
+        // In place of the town: `?view=pieces` is a kit's piece bench, every piece named with its sockets, the town kit's, or another's by `&kit=` (`nature`, `graveyard`, `forest`);
         // `?view=joins&piece=…` a piece joined to every piece that fits it and is held up with it (`&summary` the review's summary); `?view=nofit` the cells no piece of the kits fits.
         const search = new URLSearchParams(window.location.search);
         const view = search.get("view");
         const bench = view === "pieces" || view === "joins" || view === "nofit";
-        const kit = search.get("kit") === "nature" ? "nature" : "town";
+        const kit = KIT_NAMES.find((k) => k === search.get("kit")) ?? "town";
         const asked = search.get("piece") ?? "";
         if (view === "pieces") {
           const placements = benchOf(kit);

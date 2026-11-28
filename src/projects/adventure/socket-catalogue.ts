@@ -550,6 +550,19 @@ export const WAY_SOCKETS: Partial<Record<KitPiece, readonly WaySocket[]>> = {
   "path_woodEnd": [
     {"cell":[0,0],"out":[1,0],"stretches":[{"from":-0.25,"to":0.25,"y":0.04}]},
   ],
+  "forest/bridge": [
+    {"cell":[0,0],"out":[1,0],"stretches":[{"from":-0.25,"to":0.25,"y":0.211,"sunk":true}]},
+  ],
+  "forest/building-platform": [
+    {"cell":[0,0],"out":[1,0],"stretches":[{"from":-0.3,"to":0.3,"y":0.1}]},
+    {"cell":[0,0],"out":[-1,0],"stretches":[{"from":-0.3,"to":0.3,"y":0.1}]},
+  ],
+  "forest/rocks-ramp": [
+    {"cell":[0,0],"out":[1,0],"stretches":[{"from":-0.5,"to":-0.15,"y":0.308},{"from":-0.15,"to":0.2,"y":0.2}]},
+    {"cell":[0,0],"out":[-1,0],"stretches":[{"from":-0.5,"to":-0.15,"y":0.5},{"from":0.15,"to":0.5,"y":0.45}]},
+    {"cell":[0,0],"out":[0,1],"stretches":[{"from":-0.5,"to":-0.15,"y":0.45},{"from":-0.15,"to":0.2,"y":0.209}]},
+    {"cell":[0,0],"out":[0,-1],"stretches":[{"from":-0.5,"to":-0.1,"y":0.5}]},
+  ],
 };
 
 /** A line's sockets, by its ends. */
@@ -641,6 +654,82 @@ export const LINE_SOCKETS: Partial<Record<KitPiece, readonly LineSocket[]>> = {
   "fence_simpleLow": [
     {"at":[0.5,-0.5],"y":0.185,"out":[1,0]},
     {"at":[-0.5,-0.5],"y":0.185,"out":[-1,0]},
+  ],
+  "graveyard/brick-wall": [
+    {"at":[0.5,-0.35],"y":0.724,"out":[1,0]},
+    {"at":[-0.5,-0.35],"y":0.724,"out":[-1,0]},
+  ],
+  "graveyard/brick-wall-curve": [
+    {"at":[0.325,0.5],"y":0.725,"out":[0,1]},
+    {"at":[-0.5,-0.325],"y":0.725,"out":[-1,0]},
+  ],
+  "graveyard/brick-wall-curve-small": [
+    {"at":[0.35,0.5],"y":0.724,"out":[0,1]},
+    {"at":[-0.5,-0.35],"y":0.724,"out":[-1,0]},
+  ],
+  "graveyard/brick-wall-end": [
+    {"at":[0.5,-0.35],"y":0.724,"out":[1,0]},
+    {"at":[-0.5,-0.35],"y":0.85,"out":[-1,0]},
+  ],
+  "graveyard/fence": [
+    {"at":[0.5,0],"y":0.58,"out":[1,0]},
+    {"at":[-0.5,0],"y":0.62,"out":[-1,0]},
+  ],
+  "graveyard/fence-damaged": [
+    {"at":[0.5,0],"y":0.58,"out":[1,0]},
+    {"at":[-0.5,0],"y":0.62,"out":[-1,0]},
+  ],
+  "graveyard/fence-gate": [
+    {"at":[0.5,0],"y":0.58,"out":[1,0]},
+    {"at":[-0.5,0],"y":0.62,"out":[-1,0]},
+  ],
+  "graveyard/iron-fence": [
+    {"at":[0.5,-0.325],"y":0.879,"out":[1,0]},
+    {"at":[-0.5,-0.325],"y":0.879,"out":[-1,0]},
+  ],
+  "graveyard/iron-fence-border": [
+    {"at":[0.5,-0.325],"y":0.879,"out":[1,0]},
+    {"at":[-0.5,-0.325],"y":0.879,"out":[-1,0]},
+  ],
+  "graveyard/iron-fence-border-column": [
+    {"at":[-0.5,-0.325],"y":0.879,"out":[-1,0]},
+    {"at":[0.5,-0.325],"y":0.76,"out":[1,0]},
+  ],
+  "graveyard/iron-fence-border-curve": [
+    {"at":[-0.3,0.5],"y":0.879,"out":[0,1]},
+    {"at":[0.5,-0.3],"y":0.879,"out":[1,0]},
+  ],
+  "graveyard/iron-fence-border-gate": [
+    {"at":[0.5,-0.325],"y":0.76,"out":[1,0]},
+    {"at":[-0.5,-0.325],"y":0.76,"out":[-1,0]},
+  ],
+  "graveyard/iron-fence-curve": [
+    {"at":[-0.325,0.5],"y":0.879,"out":[0,1]},
+    {"at":[0.5,-0.325],"y":0.879,"out":[1,0]},
+  ],
+  "graveyard/iron-fence-damaged": [
+    {"at":[0.5,-0.325],"y":0.879,"out":[1,0]},
+    {"at":[-0.5,-0.325],"y":0.878,"out":[-1,0]},
+  ],
+  "graveyard/stone-wall": [
+    {"at":[0.5,-0.4],"y":0.724,"out":[1,0]},
+    {"at":[-0.5,-0.4],"y":0.724,"out":[-1,0]},
+  ],
+  "graveyard/stone-wall-column": [
+    {"at":[0.5,-0.4],"y":0.724,"out":[1,0]},
+    {"at":[-0.5,-0.4],"y":0.724,"out":[-1,0]},
+  ],
+  "graveyard/stone-wall-curve": [
+    {"at":[0.375,0.5],"y":0.725,"out":[0,1]},
+    {"at":[-0.5,-0.375],"y":0.725,"out":[-1,0]},
+  ],
+  "graveyard/stone-wall-damaged": [
+    {"at":[0.5,-0.4],"y":0.723,"out":[1,0]},
+    {"at":[-0.5,-0.4],"y":0.369,"out":[-1,0]},
+  ],
+  "forest/fence": [
+    {"at":[0.5,0],"y":0.4,"out":[1,0]},
+    {"at":[-0.5,0],"y":0.4,"out":[-1,0]},
   ],
 };
 

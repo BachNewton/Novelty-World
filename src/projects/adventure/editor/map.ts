@@ -15,7 +15,7 @@ import {
   type GroundLayer,
 } from "../ground";
 import { isTownTexture, TOWN_TEXTURES } from "../fantasy-town";
-import { isKitPiece, isNaturePiece } from "../kit";
+import { isKitPiece, KIT_TITLES, kitOf } from "../kit";
 import { PATHS, PLACES, PLANTS, TREES, type Place, type Placement } from "../town";
 
 /**
@@ -322,7 +322,7 @@ function parsePlacement(p: unknown): Placement | string {
   const texture = typeof p.texture === "string" && isTownTexture(p.texture) ? p.texture : undefined;
   if (p.texture !== undefined && texture === undefined) {
     wrong.push(`has no texture ${JSON.stringify(p.texture)}: the town kit's are ${TOWN_TEXTURES.join(", ")}, and its own is no texture at all`);
-  } else if (texture !== undefined && piece !== null && isNaturePiece(piece)) wrong.push(`has a texture, and ${piece} is a Nature Kit piece, which has none`);
+  } else if (texture !== undefined && piece !== null && kitOf(piece) !== "town") wrong.push(`has a texture, and ${piece} is a ${KIT_TITLES[kitOf(piece)]} piece, which has none`);
   if (wrong.length > 0 || piece === null || !isNumber(p.x) || !isNumber(p.z)) return wrong.join(", ");
   const placement: Placement = { piece, x: p.x, z: p.z };
   if (isNumber(p.y)) placement.y = p.y;

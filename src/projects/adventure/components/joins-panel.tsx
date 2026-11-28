@@ -32,7 +32,7 @@ const FAMILY_ORDER: readonly Family[] = ["flat", "climb", "landing", "ground", "
 /**
  * The joins view's panel: the piece shown and how many joins it has, the keys
  * and buttons that step to the piece before or after it, and every joining
- * piece of both kits by family, any of them shown at a click. The page's
+ * piece of every kit by family, any of them shown at a click. The page's
  * address follows the piece, so a reload shows it again.
  */
 export function JoinsPanel({ first, show, onFailure }: { first: Shown; show: (piece: Shown) => Promise<Counts>; onFailure: (message: string) => void }) {

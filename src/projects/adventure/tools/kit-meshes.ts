@@ -5,9 +5,7 @@
 /* eslint-disable security/detect-non-literal-fs-filename -- a tool reading the kits' own folders */
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
-import { isNaturePiece, NATURE_LIFT, type KitPiece } from "../kit";
-
-const FOLDERS = { town: "public/adventure/fantasy-town", nature: "public/adventure/nature-kit" } as const;
+import { isNaturePiece, kitPieceUrl, NATURE_LIFT, type KitPiece } from "../kit";
 
 interface Gltf {
   scenes: { nodes: number[] }[];
@@ -20,7 +18,7 @@ interface Gltf {
 
 /** A piece's meshes as fitted to the world, each placed in the piece's frame by its `matrixWorld`. */
 export function kitMeshes(piece: KitPiece): THREE.Mesh[] {
-  const file = readFileSync(`${isNaturePiece(piece) ? FOLDERS.nature : FOLDERS.town}/${piece}.glb`);
+  const file = readFileSync(`public${kitPieceUrl(piece)}`);
   const jsonLength = file.readUInt32LE(12);
   const gltf = JSON.parse(file.subarray(20, 20 + jsonLength).toString("utf8")) as Gltf;
   const bin = file.subarray(20 + jsonLength + 8);

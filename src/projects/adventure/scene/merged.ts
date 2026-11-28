@@ -2,7 +2,7 @@ import * as THREE from "three/webgpu";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { placementMatrix } from "../colliders";
-import { kitPieceUrl, type KitPiece } from "../kit";
+import { kitOf, kitPieceUrl, type Kit, type KitPiece } from "../kit";
 import type { Placement } from "../town";
 import { fitPiece, type TownTextures } from "./kit-fit";
 
@@ -44,8 +44,9 @@ export function chunkOf(p: Placement): string {
  * sorted by its own place, so the near chunks are drawn first and hide what is
  * behind them before it is shaded: the frame is bound by shading pixels, and a
  * pixel hidden by depth costs almost nothing. The kits' pieces share a handful
- * of materials (the town kit's colour map and its water, the Nature Kit's flat
- * colours), so a chunk is a few draws, and one more for each of the town
+ * of materials (the town kit's colour map and its water, the Graveyard Kit's
+ * and the Mini Forest's colour maps, the Nature Kit's flat colours), so a
+ * chunk is a few draws, and one more for each of the town
  * kit's other colour maps its pieces wear. They only receive shadows: only the
  * player casts one.
  */
@@ -60,7 +61,7 @@ export function mergeChunk(
     const matrix = placementMatrix(p);
     const box = new THREE.Box3();
     for (const child of meshesOf(pieces, p.piece)) {
-      const material = textures.paint(shared(materials, single(child.material)), p.texture);
+      const material = textures.paint(shared(materials, single(child.material), kitOf(p.piece)), p.texture);
       const geometry = child.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(matrix, child.matrixWorld));
       if (p.mirror === true) turnFaces(geometry);
       geometry.computeBoundingBox();
@@ -114,11 +115,15 @@ export function single(material: THREE.Material | THREE.Material[]): THREE.Mater
 
 /**
  * The first copy of a material: every file of a kit loads its own copy of the
- * kit's materials, alike but for their textures, which are copies of the kit's one image.
+ * kit's materials, alike but for their textures, which are copies of the kit's
+ * one image. Kits name their materials alike (the town kit's, the Graveyard
+ * Kit's and the Mini Forest's are each `colormap`) over different images, so
+ * a material is shared only within its kit.
  */
-function shared(materials: Map<string, THREE.Material>, material: THREE.Material): THREE.Material {
+function shared(materials: Map<string, THREE.Material>, material: THREE.Material, kit: Kit): THREE.Material {
   const standard = material instanceof THREE.MeshStandardMaterial ? material : null;
   const key = [
+    kit,
     material.type,
     material.name,
     standard?.color.getHexString(),

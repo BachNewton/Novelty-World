@@ -1,5 +1,6 @@
 import { building, winged } from "./buildings";
 import { COUNTRY, COUNTRY_PATHS } from "./country";
+import { GRAVEYARD } from "./graveyard";
 import type { Cell } from "./ground";
 import type { TownTexture } from "./fantasy-town";
 import type { KitPiece } from "./kit";
@@ -795,6 +796,8 @@ export const PATHS: readonly (readonly Cell[])[] = [
   [[7, -13], [7, -12]],
   [[-14, -15], [-14, -13]],
   [[15, -15], [15, -14], [11, -14], [11, -13]],
+  // From the manor's way past the chapel's shrine to the churchyard's gate, and into the keeper's yard.
+  [[16, -14], [21, -14], [21, -12]],
   [[-2, -8], [-2, -11]],
   [[-6, -13], [-6, -11]],
   [[-8, -15], [-8, -13]],
@@ -850,6 +853,7 @@ export const PLACES: readonly Place[] = [
   { name: "FARM", placements: FARM },
   { name: "FARMHOUSE", placements: FARMHOUSE },
   { name: "CHAPEL", placements: CHAPEL },
+  ...GRAVEYARD,
   { name: "MANOR", placements: MANOR },
   { name: "SAWMILL", placements: SAWMILL },
 ];

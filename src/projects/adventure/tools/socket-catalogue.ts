@@ -1,4 +1,4 @@
-// Measures the sockets of every piece of both kits that joins others (`familyOf` in `sockets.ts`), from its geometry
+// Measures the sockets of every piece of every kit that joins others (`familyOf` in `sockets.ts`), from its geometry
 // as fitted to the world, and writes them into `socket-catalogue.ts`: a way's walking surface on each side of each
 // cell it fills, read on its collision stand-ins by the rule they are fitted by, and a line's ends. Then it lists the
 // suspect pieces for a look: a way with no socket, a climb that can't be got onto at its lowest, and a socket off the drawn surface by more than the piece's stand-ins may be. Rerun it whenever a pack is
@@ -14,9 +14,7 @@ import { fileURLToPath } from "node:url";
 import { gridOf, lipOf } from "@/shared/lib/physics/stand-ins";
 import { lineSockets, supportOf, walkingSurfaceOf, waySockets, type LineSocket, type WaySocket } from "@/shared/lib/physics/sockets";
 import { colliderOf, COLUMN, fittingOf, shapesOf, WALKER } from "../colliders";
-import { FANTASY_TOWN_PIECES } from "../fantasy-town";
-import { NATURE_KIT_PIECES } from "../nature-kit";
-import type { KitPiece } from "../kit";
+import { EVERY_PIECE, type KitPiece } from "../kit";
 import { FINE_RAISE_STEP } from "../editor/keys";
 import { familyOf } from "../sockets";
 import { kitMeshes } from "./kit-meshes";
@@ -26,12 +24,29 @@ const OUT = join(dirname(fileURLToPath(import.meta.url)), "../socket-catalogue.t
 const named = process.argv.slice(2) as KitPiece[];
 const ways: [KitPiece, WaySocket[]][] = [];
 const lines: [KitPiece, LineSocket[]][] = [];
+
+/**
+ * The lines whose ends the rule misreads, set by hand from what it measures, each with its reason. The iron fences run
+ * along their cell's −z side, their ends where the rail crosses the cell's edge: the end posts of the bordered fence's
+ * column and gate stand a hair nearer the edge than the rail, and are read as reaching the corner; the damaged fence's
+ * bent bars cross the edges wider than its rail runs. Each end is moved to where its rail crosses, keeping its height.
+ */
+const onRail = (sockets: LineSocket[]): LineSocket[] =>
+  sockets.map((s) => {
+    const x = Math.sign(s.at[0]) * 0.5;
+    return { at: [x, -0.325], y: s.y, out: [x > 0 ? 1 : -1, 0] };
+  });
+const LINE_ENDS: Partial<Record<KitPiece, (measured: LineSocket[]) => LineSocket[]>> = {
+  "graveyard/iron-fence-border-column": onRail,
+  "graveyard/iron-fence-border-gate": onRail,
+  "graveyard/iron-fence-damaged": onRail,
+};
 const suspects: string[] = [];
 const lip = lipOf(WALKER);
 
-// The supports: every piece of both kits that holds up what is laid on it, and how high, to the nearest step a placement is raised by.
+// The supports: every piece of every kit that holds up what is laid on it, and how high, to the nearest step a placement is raised by.
 const supports: [KitPiece, number, number][] = [];
-for (const piece of [...FANTASY_TOWN_PIECES, ...NATURE_KIT_PIECES]) {
+for (const piece of EVERY_PIECE) {
   if (colliderOf(piece) !== "solid") continue;
   const meshes = kitMeshes(piece);
   const shapes = shapesOf(piece, meshes);
@@ -41,12 +56,12 @@ for (const piece of [...FANTASY_TOWN_PIECES, ...NATURE_KIT_PIECES]) {
 
 // Climbs by their fitting, lines, flat ways and the ground by name, landings by the supports just measured.
 const supporting = new Set(supports.map(([piece]) => piece));
-const joining = [...FANTASY_TOWN_PIECES, ...NATURE_KIT_PIECES].filter((p) => familyOf(p, supporting) !== null);
+const joining = EVERY_PIECE.filter((p) => familyOf(p, supporting) !== null);
 
 for (const piece of named.length > 0 ? named : joining) {
   const meshes = kitMeshes(piece);
   if (familyOf(piece, supporting) === "line") {
-    const sockets = lineSockets(meshes, COLUMN);
+    const sockets = LINE_ENDS[piece]?.(lineSockets(meshes, COLUMN)) ?? lineSockets(meshes, COLUMN);
     lines.push([piece, sockets]);
     if (sockets.length < 2) suspects.push(`${piece}: a line with ${sockets.length} end${sockets.length === 1 ? "" : "s"}`);
     continue;
