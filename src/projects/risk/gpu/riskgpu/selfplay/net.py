@@ -23,7 +23,9 @@ board share some steps on.
 **The clock** (`clock`): a net may read the turns left before its game's cap as `CLOCK` more global
 inputs (`obs.py`). A net that has it is told by its `glob_in`'s width; one started from a checkpoint
 without it gets the new inputs' weights at zero, so it plays exactly as the checkpoint did until
-training moves them.
+training moves them. The other way, a net without the clock started from one that reads it takes
+the clock at one fixed reading (`clock_at`, turns left), folded into the global input's bias, so it
+plays as the checkpoint did whenever its clock read that.
 
 **The graph inputs** (`graph`): a net may read what the map says along its borders as more inputs
 in every group (`obs.py`). A net that has them is told by its `node_in`'s width, and one started
@@ -214,13 +216,29 @@ def _zero_inputs(w: torch.Tensor, at: int, count: int) -> torch.Tensor:
     return torch.cat([w[:, :at], w.new_zeros(w.shape[0], count), w[:, at:]], 1)
 
 
-def init_from(net: Net, state: dict[str, torch.Tensor]) -> None:
+def _fold_clock(state: dict[str, torch.Tensor], turns_left: float) -> dict[str, torch.Tensor]:
+    """A clock net's state with its clock input fixed at `turns_left` and removed: the input's
+    weights times its reading (`obs.clock`'s scale) moved into the global input's bias."""
+    w = state["glob_in.weight"]
+    clock = w[:, GLOBAL:GLOBAL + CLOCK]
+    reading = torch.full((CLOCK,), turns_left / 100, dtype=w.dtype, device=w.device)
+    return {**state, "glob_in.bias": state["glob_in.bias"] + clock @ reading,
+            "glob_in.weight": torch.cat([w[:, :GLOBAL], w[:, GLOBAL + CLOCK:]], 1)}
+
+
+def init_from(net: Net, state: dict[str, torch.Tensor], clock_at: float | None = None) -> None:
     """Loads a checkpoint into `net`: all of it from the same space, or only what the spaces share
     (the trunk, the main, value and auxiliary heads) from a bucket-space checkpoint into an
     exact-space net, whose argument head starts fresh. A net with the clock or the graph inputs
     takes a checkpoint without them with their input weights at zero, so its outputs start as the
-    checkpoint's."""
+    checkpoint's. A net without the clock takes a checkpoint that reads it only at a reading of it
+    (`clock_at`, turns left before the cap), folded in (`_fold_clock`)."""
     state = state.get("net", state)
+    if not net.clock and clock_of(state):
+        assert clock_at is not None, "a net without the clock starts from a clock checkpoint at a reading of it: give clock_at"
+        state = _fold_clock(state, clock_at)
+    else:
+        assert clock_at is None, "clock_at folds a checkpoint's clock away, and this one has none to fold"
     if net.clock and not clock_of(state):
         state = {**state, "glob_in.weight": _zero_inputs(state["glob_in.weight"], GLOBAL, CLOCK)}
     if net.graph and not graph_of(state):

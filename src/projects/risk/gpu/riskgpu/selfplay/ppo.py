@@ -67,6 +67,11 @@ network the clock, the turns left before its game's cap (`obs.py`), which `--ini
 without it starts at zero weight. `--obs-graph` gives it the graph inputs, what the map says along
 its borders (`obs.py`), started at zero weight the same way. A resumed run keeps each, as it keeps
 every `RECIPE` choice.
+
+The cap is the harness's and not the game's, so a new run neither shows it to its net nor scores a
+game it cuts (`--cap-score truncate`, `advantages`): a sooner win is paid, when it is, by
+`--time-discount`. `--init-clock` starts such a net from one that read the clock, the clock fixed
+at one reading (`net.init_from`).
 """
 
 import argparse
@@ -134,15 +139,16 @@ class Carry:
         return torch.where((t < T).view(-1, *([1] * (mine.dim() - 1))), mine, held)
 
     def hold(self, env: Env, targets: dict) -> dict:
-        """After the update: drops the decisions just trained, ages the rest, and holds this
-        rollout's newly pending ones. Returns the carry's readings for the log."""
+        """After the update: drops the decisions just trained and those whose game the cap cut
+        before their seat moved again (`cut`, no successor and no target), ages the rest, and holds
+        this rollout's newly pending ones. Returns the carry's readings for the log."""
         trained = targets["complete"]
         out = {"carried": int(targets["hold"].sum()), "carried_trained": int(trained.sum())}
         if out["carried_trained"]:
             ages = self.age[trained].float()
             out["carried_age"] = float(ages.mean())
             out["carried_age_max"] = int(ages.max())
-        self.held &= ~trained
+        self.held &= ~(trained | targets["cut"])
         self.age += self.held
         t, b = targets["hold"].nonzero(as_tuple=True)
         seat = env.buf["active"][t, b].to(torch.int64)
@@ -211,8 +217,9 @@ class Outcomes:
 
     def resolve(self, buf: dict) -> None:
         """Makes ready every waiting entry whose game ended in the rollout, its target its seat's
-        score there. A row's k-th game end in the rollout ends the game it began the rollout in plus
-        k, so an entry finds its own game's end by its `game_id`."""
+        score there, and drops one whose seat the cap cut short (`truncated`), which has no score.
+        A row's k-th game end in the rollout ends the game it began the rollout in plus k, so an
+        entry finds its own game's end by its `game_id`."""
         ended = buf["ended"]
         ends = ended.sum(0)
         most = int(ends.max())
@@ -222,11 +229,17 @@ class Outcomes:
         rank = ended.cumsum(0) - 1
         final = torch.zeros(ended.shape[1], most, MAX_SEATS, device=ended.device)
         final[b, rank[t, b]] = buf["reward"][t, b]
+        cut = torch.zeros(ended.shape[1], most, MAX_SEATS, dtype=torch.bool, device=ended.device)
+        cut[b, rank[t, b]] = buf["truncated"][t, b]
         waiting = self.used & ~self.ready
         k = self.game - buf["game_id"][0][self.row]
         assert not bool((waiting & (k < 0)).any()), "an entry waits on a game its row ended in an earlier rollout"
         now = waiting & (k < ends[self.row])
-        self.target = torch.where(now, final[self.row, k.clamp(0, most - 1), self.seat], self.target)
+        at = (self.row, k.clamp(0, most - 1), self.seat)
+        unfinished = now & cut[at]
+        self.release(unfinished.nonzero()[:, 0])
+        now = now & ~unfinished
+        self.target = torch.where(now, final[at], self.target)
         self.ready |= now
 
     def value(self, net: Net, env: Env, idx: torch.Tensor) -> torch.Tensor:
@@ -306,7 +319,12 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
     With the carry the λ-return of the decisions before a held one is truncated at it, its value
     their bootstrap, as a single rollout ending on that decision would be. `train` marks the
     samples the update takes: `[T, B]` buffer steps, then with the carry `[6, B]` held decisions
-    as steps `T + seat` (`Carry.at`)."""
+    as steps `T + seat` (`Carry.at`).
+
+    A seat the cap cut short (`truncated`, under `--cap-score truncate`) has no score: its last
+    decision before the cut is where its chain ends, on its own value, as a held decision with no
+    successor does. That decision has no target of its own and isn't trained, the ones before it
+    bootstrap from its value, and no outcome target (`mc`) is read from the unfinished game."""
     assert (boot is None) != (carry is None), "close the chains with a bootstrap or carry them, one of the two"
     buf, T, B = env.buf, env.cfg.horizon, env.cfg.batch
     device = buf["value"].device
@@ -328,16 +346,21 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
     # neither a decision of theirs nor a game end since step t.
     open_ = torch.ones(B, MAX_SEATS, dtype=torch.bool, device=device) if carry is not None else None
     hold = torch.zeros(T, B, dtype=torch.bool, device=device)
+    # The seats whose game the cap cut after step t and that have made no decision since.
+    cut = torch.zeros(B, MAX_SEATS, dtype=torch.bool, device=device)
+    cut_last = torch.zeros(T, B, dtype=torch.bool, device=device)
     for t in reversed(range(T)):
         ended = buf["ended"][t]
         reward = buf["reward"][t]
+        truncated = buf["truncated"][t]
+        cut = torch.where(ended[:, None], truncated, cut)
         next_v = torch.where(ended[:, None], 0.0, next_v)
         next_a = torch.where(ended[:, None], 0.0, next_a)
         if next_phi is not None:
             next_phi = torch.where(ended[:, None], 0.0, next_phi)
         pending = torch.where(ended[:, None], reward, pending)
         final = torch.where(ended[:, None], reward, final)
-        final_ok = final_ok | ended
+        final_ok = torch.where(ended, ~truncated.any(1), final_ok)
         a = buf["active"][t].to(torch.int64)
         v = buf["value"][t]
         delta = pending[rows, a] + next_v[rows, a] - v
@@ -358,6 +381,10 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
             # Held back: nothing past it is known, so the links before it stop their λ-sum here.
             advantage = torch.where(last, 0.0, advantage)
             open_[rows, a] = open_[rows, a] & ~mine
+        last_cut = mine & cut[rows, a]
+        cut_last[t] = last_cut
+        advantage = torch.where(last_cut, 0.0, advantage)
+        cut[rows, a] = cut[rows, a] & ~mine
         adv[t] = advantage
         next_v[rows, a] = torch.where(mine, v, next_v[rows, a])
         next_a[rows, a] = torch.where(mine, advantage, next_a[rows, a])
@@ -369,11 +396,11 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
         mc[t] = final
         mc_ok[t] = final_ok
     if carry is None:
-        return {"adv": adv, "ret": adv + buf["value"], "mc": mc, "mc_ok": mc_ok, "train": buf["learner"]}
+        return {"adv": adv, "ret": adv + buf["value"], "mc": mc, "mc_ok": mc_ok, "train": buf["learner"] & ~cut_last}
 
     # The held decisions: at step 0 each one's game is still the row's, so the chain's state there
     # (by seat, `[B, 6]`, turned to `[6, B]`) is what follows it.
-    complete = carry.held & ~open_.T
+    complete = carry.held & ~open_.T & ~cut.T
     v_c = carry.fields["value"]
     if next_turn is None:
         adv_c = pending.T + next_v.T - v_c + lam * next_a.T
@@ -388,7 +415,8 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
     return {"adv": torch.cat([adv, adv_c]), "ret": torch.cat([adv + buf["value"], adv_c + v_c]),
             "mc": torch.cat([mc, final[None].expand(MAX_SEATS, -1, -1)]),
             "mc_ok": torch.cat([mc_ok, final_ok[None].expand(MAX_SEATS, -1)]),
-            "train": torch.cat([buf["learner"] & ~hold, complete]), "hold": hold, "complete": complete}
+            "train": torch.cat([buf["learner"] & ~hold & ~cut_last, complete]), "hold": hold, "complete": complete,
+            "cut": carry.held & cut.T}
 
 
 def value_health(env: Env, targets: dict) -> dict:
@@ -969,7 +997,7 @@ def trained_from_log(out_dir: str, iteration: int) -> float:
 RECIPE = {
     "bootstrap": ("carry", "acting"),
     "carry_policy_age": (1, 0),  # 0: no limit
-    "cap_score": ("loss", "survivors"),
+    "cap_score": ("truncate", "survivors"),
     "serve": ("oldest", "lowest"),
     "deal_spread": (0, 0),
     "time_discount": (1.0, 1.0),
@@ -1046,8 +1074,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--carry-policy-age", type=int, default=None,
                    help="with --bootstrap carry, a held decision taken more than this many updates ago trains the value "
                         "only (0: no limit; a new run's default 1); a resumed run keeps the one it was trained with")
-    p.add_argument("--cap-score", default=None, choices=["loss", "survivors"],
-                   help="what a capped game's seats still in it score: -1, as finishing last (a new run's default), or "
+    p.add_argument("--cap-score", default=None, choices=["loss", "survivors", "truncate"],
+                   help="what a capped game's seats still in it score: nothing, the game is unfinished and each "
+                        "survivor's chain ends on its own value (truncate, a new run's default); -1, as finishing last; or "
                         "their place among the survivors less 0.5 (the old rule); a resumed run keeps the one it was trained with")
     p.add_argument("--serve", default=None, choices=["oldest", "lowest"],
                    help="which due rows a controller over its capacity serves: those that have waited longest (a new "
@@ -1112,6 +1141,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--eval", default="greedy@3,greedy@5", help="opponent@players, comma-separated")
     p.add_argument("--init", default=None,
                    help="start the network from this checkpoint's weights (a bucket-space one's trunk and main heads for an exact-space net)")
+    p.add_argument("--init-clock", type=float, default=None,
+                   help="with --init from a net that reads the clock into one that doesn't: the clock's reading, in "
+                        "player-turns left before the cap, fixed into the new net so it starts playing as the checkpoint "
+                        "did at that reading")
     p.add_argument("--ladder-games", type=int, default=2048)
     p.add_argument("--pair", default="", help="label=checkpoint of each head-to-head test's fixed opponent, comma-separated")
     p.add_argument("--pair-games", type=int, default=1024)
@@ -1183,8 +1216,9 @@ def main(argv: list[str] | None = None) -> int:
     sizes = tuple(int(x) for x in args.sizes.split(","))
     weights = tuple(float(x) for x in args.size_weights.split(","))
     if args.init and iteration == 0:
-        init_from(net, torch.load(args.init, map_location=device, weights_only=False))
-        print(f"initialised from {args.init}", flush=True)
+        init_from(net, torch.load(args.init, map_location=device, weights_only=False), args.init_clock)
+        print(f"initialised from {args.init}" + (f", its clock fixed at {args.init_clock:g} turns left"
+                                                 if args.init_clock is not None else ""), flush=True)
     averages = Averages(net, horizons, None if ck is None else ck.get("ema")) if horizons else None
     evals = [(e.split("@")[0], int(e.split("@")[1])) for e in args.eval.split(",")]
     need_gd = args.gd_share > 0 or args.panel > 0 or any(o.startswith("gd-") for o, _ in evals)

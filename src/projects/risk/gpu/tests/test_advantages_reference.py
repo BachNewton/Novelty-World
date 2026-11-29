@@ -136,6 +136,7 @@ def rollout_buf(cols, reward, r: int) -> dict:
     buf["game_id"] = torch.tensor([cols["game_id"][g] for g in steps])
     buf["value"] = torch.tensor([cols["value"][g] for g in steps], dtype=torch.float32)
     buf["reward"] = torch.tensor([reward[g] for g in steps], dtype=torch.float32)
+    buf["truncated"] = torch.zeros(T, B, MAX_SEATS, dtype=torch.bool)
     # Each step's global index, carried with a held decision, so the test knows which one it holds.
     buf["logp"] = torch.arange(r * T, (r + 1) * T, dtype=torch.float32)[:, None].expand(T, B).clone()
     return buf
@@ -215,7 +216,7 @@ def test_a_held_decision_completes_at_its_games_end_not_at_the_next_games_turn()
         out = {name: torch.zeros(4, 1) for name in CARRIED}
         out.update(active=torch.tensor(active)[:, None], learner=torch.tensor(learner)[:, None],
                    value=torch.tensor(value)[:, None], ended=torch.tensor(ended)[:, None],
-                   reward=torch.zeros(4, 1, MAX_SEATS))
+                   reward=torch.zeros(4, 1, MAX_SEATS), truncated=torch.zeros(4, 1, MAX_SEATS, dtype=torch.bool))
         for t, s in scores.items():
             out["reward"][t, 0, :3] = torch.tensor(s)
         return out
