@@ -46,12 +46,13 @@ TERMS = ("pg", "v", "vo", "aux", "ent", "kl", "clip")
 
 
 def state_of(fields: dict) -> tuple[State, TurnLog]:
-    """The kept state and turn so far of the samples in `fields`; the random stream and the deck
-    order are never read again."""
+    """The kept state and turn so far of the samples in `fields`; the random stream, the deck order
+    and GD's bookkeeping are never read again."""
     n = fields["players"].shape[0]
     kept = {name: fields[name] for name in State._fields if name not in ("rng", "deck")}
     s = State(**kept, rng=jnp.zeros(n, jnp.uint32), deck=jnp.full((n, CARDS), -1, jnp.int32))
-    return s, TurnLog(fields["attacks"], fields["captured"], fields["placed_on"])
+    return s, TurnLog(fields["attacks"], fields["captured"], fields["placed_on"], jnp.zeros(n, jnp.int32),
+                      jnp.zeros((n, MAX_SEATS), bool))
 
 
 def inputs(rules: Rules, fields: dict, reads_clock: bool):
