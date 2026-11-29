@@ -272,9 +272,9 @@ def update(steps: Steps, state: dict, data: dict, train: np.ndarray, ready: np.n
         samples, entries = orders[epoch] if orders is not None else (local_order(train, chips, rng),
                                                                      local_order(ready, chips, rng))
         shares = split(entries, parts, steps.chunk)
-        # A chip's part of a minibatch is about `minibatch / chips` rows, so padded to that the step
-        # compiles once, and only a part past it adds a shape.
-        least = -(-minibatch // (chips * steps.chunk)) * steps.chunk
+        # A chip's part of a minibatch is at most about `minibatch / chips` rows, so padded to that the
+        # step compiles once, and only a part past it adds a shape.
+        least = -(-min(n, minibatch) // (chips * steps.chunk)) * steps.chunk
         for i, (idx, ok) in enumerate(split(samples, parts, steps.chunk, least)):
             sh, sh_ok = shares[i]
             state["params"], state["opt"], state["ema"], stopped, out = steps.step(
