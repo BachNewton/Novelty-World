@@ -7,6 +7,7 @@ Where stories become audio: casting AI voices, rendering a performance, and asse
 - `stories/<slug>/`, one per story performed, named as the story is in the Stories project:
   - `cast.yaml`, `voices/<role>/`: each role's voice and its locked reference clip.
   - `book/`: the chapter art and `book.json` that go to the player (its cover is the story's own).
+  - `open-questions.md`: what the producer still has to decide about its performance, with a recommendation.
   - `audio/` folders: renders, ignored by git.
 - `tools/`: the Python audio tools (run in WSL).
 - `casting/`: voice designs tried in batches.

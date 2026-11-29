@@ -40,6 +40,11 @@ The rules the chart rests on:
 - **Flat means a gate, never more hours.** Two sharp readings within their interval of the anchor end a recipe. The next run is whichever gate's test is cheapest and unmeasured, then the gate that opened.
 - **One change a run, beside its control,** on the same seed and session, so a host's precision or speed is never the difference.
 - **Seating is the owner's ruling.** A checkpoint that clears the bar its design fixes before the gauntlet (`src/projects/risk/CLAUDE.md`, "Measuring bots") is a candidate for the seat, kept ready on a branch of its own. Everything else at a fork is briefed to the owner in the skill's form.
+- **A new seat is one a person would feel** (the owner's ruling). A candidate is put forward for a seat, and gauntleted for one, only when its edge over the seated best is a step a player would notice in play, not one only thousands of games resolve. The working bar is the size of the steps so far: about 150 Elo a seat or more on the GPU's reading against the seated bot at its most likely move, in both mixtures (alone among four, 37% of games where par is 20%; learned-v2 was about 270 over learned-v1, learned-v3 about 190 over learned-v2). A smaller gain is kept in the base recipe and built on until it adds up to one.
+- **The recipe has a limit.** Every arm so far is one change to the same PPO league on the same 128x4 net. The arms still open on m1's base are its second seed, the graph inputs and the league's mix, one a run; if together they don't reach the bar a new seat must clear, the recipe is spent, and the next step is a change of method (the net inside the search, stage 3, or a larger net with the games to feed it), briefed to the owner as a fork.
+- **A reading that beats its control needs a second seed** before it is called a gain: two seeds of one recipe read about 2 points apart alone among four d4-500, and the trainer's own 256-game panel orders nothing closer than about 10.
+- **After every `risk:import`, read `git diff --stat`.** The import's merge keeps only the ladder records of the code as it is now, so one made after an edit in a seated bot's import closure drops that bot's records without saying so; `git checkout` the cache and `risk:ratings -- --carry` puts them back on the code now.
+- **A gauntlet on Actions is checked for its pace before it is waited on.** A long one's rounds grow, and GitHub has run one at two jobs at a time: its eighth round alone was twenty hours.
 - **The quota is the session's to spend** (the owner's ruling): how Kaggle's hours and Modal's credit are used, up to their limits, is decided by the session working the loop, without asking. The owner is briefed at a fork of method or goal, not on a spend.
 - **Spend what expires.** Kaggle's hours are lost at the week's refresh (`kaggle quota`): a week with no gate to test trains the current recipe's seed pair on. Modal's credit is for tests of an hour or two that decide a gate, and for a night the owner wants read by morning.
 
@@ -47,8 +52,9 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
+| none | | | |
 
-**Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. jax-play-1, Kaggle's JAX play session on its TPU (`ideas/tpu.md`), with the sharp readings of big-tpu-2c and big-tpu-3 at their most likely move against d4-500 and of big-tpu-3 against b1-100 added. Its launcher sends only a commit that is on GitHub, so it waits on main being pushed: `python -m riskgpu.tpu.launch play jax-play-1 --session-hours 4 --play "bench --batch 4096 16384 65536 --ticks 64" --play "bench --ckpt runs/selfplay/b1/snap-100.pt --batch 1024 4096 16384 --ticks 32" --play "pair --ckpt runs/selfplay/d4/snap-500.pt --anchor runs/selfplay/b1/snap-100.pt --games 4096" --play "mirror --ckpt runs/selfplay/d4/snap-500.pt --games 4096" --play "pair --ckpt runs/tpu/big-tpu-2c/best.pt --anchor runs/selfplay/d4/snap-500.pt --games 4096 --argmax" --play "pair --ckpt runs/tpu/big-tpu-3/best.pt --anchor runs/selfplay/d4/snap-500.pt --games 4096 --argmax" --play "pair --ckpt runs/tpu/big-tpu-3/best.pt --anchor runs/selfplay/b1/snap-100.pt --games 4096 --argmax"`. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
+**Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
 
 ## The brief
 
@@ -956,9 +962,9 @@ What follows. 25 and 26 hold: the search closes what the exploiters found and ad
   | g0 (to 300) | 0.64 → 0.49 | −0.50 (50 to 100) → −0.37 | 130 → 135, 170 over 150 to 200 |
   | g1 (to 300) | 0.66 → 0.45 | −0.44 → −0.39 | 109 → 163 |
 
-  The win share is read against a league whose snapshots strengthen, so alone it says little; the placement score rising beside it is the sign.
+  The win share is read against a league whose snapshots strengthen, so alone it says little; the placement score rising beside it is the sign. (Read at the time as an objective being gamed; corrected by the review below: the score rises only while a run's league fills with its own snapshots, and is flat through d4's plateau.)
 
-- **A move's credit ends inside its own turn (cause 5).** A rollout is 64 steps of the batch, under half a round at 5 players, and a seat's chain is cut at its last decision in it. So nearly every placement and attack is credited with the value head's reading of a board later in the same turn, and only the one decision held across the rollout's end is credited with what the opponents then did; the value head learns what a turn's end is worth from that one decision in about twenty. The search's edge is the size of what this misses: its rollouts run one round further, to the searcher's next turn, on the same value head, and gain 100 to 175 Elo a seat.
+- **A move's credit ends inside its own turn (cause 5).** A rollout is 64 steps of the batch, under half a round at 5 players, and a seat's chain is cut at its last decision in it. So nearly every placement and attack is credited with the value head's reading of a board later in the same turn, and only the one decision held across the rollout's end is credited with what the opponents then did; the value head learns what a turn's end is worth from that one decision in about twenty. The search's edge is the size of what this misses: its rollouts run one round further, to the searcher's next turn, on the same value head, and gain 100 to 175 Elo a seat. (Wrong in its arithmetic, corrected by the review below: a turn is about ten decisions, not thirty, so a rollout is a round at 5 players, and the held decision already carries the replies.)
 
 - **The rate never falls (cause 6).** Every run trained at 1e-4 from its first iteration to its last: `--lr-end` was never passed, though stage 2's plan names a falling rate. A run at a constant rate jitters round what it has found, which is what the sharp readings past a run's peak look like: d4's six from 400 to 900 lie between 42% and 48% alone among four b1-100, and between 37% and 53% alone among four s2-2-150.
 
@@ -973,6 +979,29 @@ Each has a test that is one change beside a control that exists, cheapest first.
 
 What follows: 29 or 30 holds, the wander is jitter round one optimum: every reading and every candidate for a seat is taken on the average of a run's nearby snapshots, the trainer keeps a running average of its weights for the league and the seat, and whether a falling rate then climbs is a run of its own. Both fail with the average no worse: the snapshots differ by more than jitter, and the wander is the league's drift.
 
+**T1 read: the average beats every snapshot against the line's own nets and against a sibling line it never met, and gains nothing against s2-2-150.** At its most likely move, 4,096 games a pair (`runs/readings4/`), beside the single snapshots on the same deals:
+
+| Alone among four of | d4-700 | d4-800 | d4-900 | The average of 700 to 900 | d4-500 itself |
+|---|---|---|---|---|---|
+| b1-100 | 42.0% | 48.4% [46.2, 50.6] | 44.0% [41.8, 46.2] | **50.6% [48.4, 52.8]** | 45.5% |
+| d4-500 | | | 26.2% [24.3, 28.3] | **35.7% [33.6, 37.9]** | 20% by construction |
+| s2-2-150 | 36.8% | 45.4% | 47.3% | 47.1% [45.0, 49.3] | 51.8% |
+| d4c-300 (the clock recipe on another seed, met by neither; read on Kaggle in full precision) | | | | **34.3% [32.2, 36.3]** | 22.0% [20.2, 23.8] |
+| xd1-75 (an exploiter of d4-500) | | | | 38.6% [36.5, 40.7] | 36.2% [34.2, 38.4] |
+
+Four of the average hold one d4-500 to 16.6% (83.4% [81.6, 84.9], par 80%) and one b1-100 to 4.1%; its mirror caps 2.4% of its games at 445 player-turns. 29 **failed** by a hair (50.6% is the top of d4-800's interval, not clear of it). 30 **failed** as written: above d4-900 by 6.6 points against b1-100 and 9.5 against d4-500, and level with it against s2-2-150. What it says is two things. The jitter is real and large: averaging nine snapshots is worth more against the seated net than the 300 iterations that made g0-300 (33.4% alone among four d4-500), at no training. Against nets outside its league it splits: twelve points over d4-500 against d4c-300, a line that left b1-100 on another seed, and four of it hold one xd1-75 to 14.1% where four d4-500 lose 45.5% to it, yet against s2-2-150 it reads where the snapshots do, and under d4-500. So a candidate for a seat is an average from here, and what the 400 iterations past d4-500 gained is real against nets of its own generation and absent against the oldest anchor, which is the ladder's question to settle (d4a's gauntlets).
+
+**d4a, the average as the candidate for learned-v4.** The average of d4's snapshots from 700 to 900 is exported as the net-v1 weight set `d4a` and sent to the gauntlets on Actions (branch `risk/d4a-gauntlet`), since it costs the laptop nothing and is the strongest net against the seated one that exists. Its bar is g0-300's, fixed here: better than learned-v3 alone and not worse in numbers at 5 players, on train and holdout seeds; better than learned-v2 in both mixtures at 5 players; not worse than rule-v7.1 at any table of 3 to 6; in numbers against one rule-v7.1 its games cap no more than learned-v3's (0%, 1.3%, 4.0%, 3.5%) beyond what the counts can tell apart; and its gauntlets' fits, shifted onto the ladder as g0-300's were, above learned-v3's own three on that footing (2104 ± 20).
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 40 | In the harness, alone among four learned-v3 it wins 30% or more, on train and on holdout | 70% |
+| 41 | Its combined Elo on the ladder's footing is above learned-v3's 2104 | 55% |
+
+What follows: the bar holds, it is a candidate for the seat on the owner's ruling, the first made by averaging, and every later candidate is an average. 40 holds with 41 failing: the average gained on its own line as g0 did, the s2-2-150 reading's warning, and the seat waits for a run that gains off its league.
+
+**Read: d4a is level with learned-v3, and no candidate.** On train seeds, alone among four learned-v3 it wins 29.0% [23.7, 35.1] (70 of 241 decisive games, the test stopping at better), and four of it against one learned-v3 win 77.3% [75.0, 79.4] where par is 80% (1,062 of 1,374, stopping at worse): a win Elo of −10 ± 11. 40 **failed** on train by a point, inside its interval, and the bar fails whatever holdout reads, since four of it are worse than par against one learned-v3. Its other clauses held: against learned-v2 better in both mixtures (+189 ± 31 on train, +235 ± 36 on holdout), and against rule-v7.1 better at every table of 3 to 6 (+401 ± 34). The harness agrees with the table seated bots make on the GPU (28.7% alone, 79.9% four against one): with every seat at its most likely move the lone seat wins above par whichever of the two nets it is. Its holdout run against learned-v3 was stopped in its eighth round, a day or more from deciding a bar already failed, so 40 has no holdout reading and 41 was not computed.
+
 **r1, the reward, on the eGPU.** g0's recipe to the letter (from d4-500, seed 2, 300 iterations, bf16) with one change: `--reward winner`, +1 for the winner and −1 for every other seat, a capped game's seats all −1. Its controls are g0 and g1, read at 100, 200 and 300. The value head has its targets to learn again (a 5-player seat at par is worth −0.6 where it was −0.2), so its first readings may dip as b1's did.
 
 | # | Prediction | Confidence |
@@ -985,14 +1014,179 @@ What follows: 29 or 30 holds, the wander is jitter round one optimum: every read
 
 What follows: 32 or 33 holds, the win alone is the recipe's reward from here, read on a second seed before anything is built on it, and the stall's readings are taken again on it. 31 holds with 32 and 33 failing: the placement credit shaped how the nets play and not how strong they are, and the credit's reading decides the next night. 35 fails: the relearning cost more than a night shows, and the value head is refitted to the new score with the policy frozen before the run is read again.
 
-**lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 75 iterations: lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel at 25, 50 and 75 and sharply at 75.
+**r1 read: the win alone stalls the recipe within a hundred iterations.** Stopped at 101. The trainer's panel (512 games; its most likely move, then sampling), beside g0's at the same iterations:
+
+| | r1 at 50 | r1 at 100 | g0 at 50 | g0 at 100 |
+|---|---|---|---|---|
+| alone among four s2-2-150 | 51.6%, 51.2% | 27.3% [21.7, 33.8], 39.8% | 44.7% | 43.8% |
+| alone among four b1-100 | 50.2%, 46.6% | 34.6% [28.8, 41.0], 41.0% | 43.0% | 41.1% |
+| alone among four d4-500 | 16.4%, 14.3% | 2.4% [1.0, 5.4], 8.9% | | 19.3% (sharp) |
+| four against one d4-500 (par 80%) | 83.3%, 82.0% | 29.4% [21.6, 38.5], 55.3% | | 77.2% (sharp) |
+| mirror capped, its player-turns | 46.9%, 545 | 73.8%, 587 | 12.1%, 466 | 8.0%, 404 |
+
+Its training games lengthened from 102 player-turns to 234 by iterations 90 to 100 (g0: 100 to 173), with 5% to 8% capped where g0's capped 1% to 3%, and the learner seats' win share fell from 0.67 to 0.58. 31 **failed**, the opposite of its direction; 35 **failed** (34.6% alone among four b1-100, on the trainer's panel); 32 to 34 are unread at 300 and failed at 100. The value on fresh deals stayed 0.15 to 0.3 above the learner seats' mean score throughout, still relearning.
+
+What it says. Two readings fit, and they differ in what follows. The critic's: a value head that reads high while it relearns prices playing on above every way a game ends, and pays for prolonging, as a head that read low once paid for ending. The reward's own: with nothing for second place the weaker of two survivors loses nothing by reaching the cap, where the `win` reward gives it 0 for losing the duel and −0.5 for the cap, so under `win` the side behind is paid to lose rather than stall. On the second reading the placement credit is what holds the two-survivor stall down in this recipe, and "the goal alone" can't be had by dropping it while a cap is a loss to the side ahead as well. Either way the placement score's rise under `win` is still unexplained as a cost, and the test of the first reading is the plan's: the value head refitted to the new score with the policy frozen, then the run again. It waits behind the credit's reading, since four runs have now tried scoring a cap as a loss for everyone (c1, d2, d3, r1) and each cost strength.
+
+**l1, the credit on the eGPU**, in r1's place: lk1's change (`--batch 4096 --horizon 256 --lam 0.99`) on g0's recipe in bf16, from d4-500, seed 2, 300 iterations, where the Kaggle pair holds 60. Its controls are g0 and g1.
 
 | # | Prediction | Confidence |
 |---|---|---|
-| 36 | lk1 at 75, at its most likely move alone among four d4-500, reads above lk0's by more than the two intervals' overlap | 30% |
+| 42 | At 300, at its most likely move alone among four s2-2-150, it reads above g0's 48.6% and g1's 45.9% clear of both intervals | 35% |
+| 43 | Its best sharp reading alone among four b1-100 is 50% or more | 35% |
+| 44 | Its value on fresh deals stays within 0.15 of its learner seats' mean score from iteration 50 on, and its mirror caps under 25% at 300 | 60% |
+
+What follows: as lk1's. 42 or 43 holds, the credit is a lever and gets its proper form beside a control on one host. Both fail with 44 holding: at this dose the longer return adds noise and no direction, and the league's reading (38) and the larger net are what is left untested.
+
+**rd read: on averages, meeting the ancestors gains on two of the three nets neither line met.** One Kaggle session, full precision, each net at its most likely move alone among four of the anchor, 4,096 games a pair (`runs/readings/h0a`, `h0ca`, `g0a`, `g1a`); the session's hours ended before d4-500's and d4's average's readings against the two new nets, pushed again as `d4s2` and `d4a2`.
+
+| Alone among four of | h0's average (ancestors pinned) | h0c's average (the control) | g0's average | g1's average |
+|---|---|---|---|---|
+| s2-2-150 (met by neither) | 47.5% [45.3, 49.6] | 42.8% [40.7, 45.0] | 48.1% | 49.9% |
+| d4c-300 (met by neither) | 32.4% [30.4, 34.4] | 27.8% [25.9, 29.8] | 25.8% | |
+| xd1-75 (met by neither) | 37.2% [35.1, 39.3] | 38.3% [36.2, 40.4] | | |
+| b1-100 (in h0's league) | 59.0% [56.8, 61.2] | 52.3% [50.0, 54.5] | 44.3% | 43.3% |
+| d4-500 (in h0's league) | 29.8% | 31.3% | 29.0% | 31.2% |
+| mirror capped | 20.7% | 4.2% | 2.3% | 23.5% |
+
+38 **held**: h0's average is clear of the control's against s2-2-150 and against d4c-300, by 4.7 and 4.6 points, and level with it against xd1-75. So the gain off the league is real once the wander is averaged out, and it reaches the league's relatives (s2-2-150 is b1-100's parent, d4c-300 a sibling of d4-500 on another seed), not an exploiter of another kind. 39 **failed** by a hair on g0 (its average 2.3 points above its snapshot at 300 alone among four b1-100, g1's 10.5 above) and says something the plateau's average didn't: against d4-500 g0's average reads 29.0% where its snapshot at 300 read 33.4%, since g0 was still climbing there and an average of a climbing run lags it. An average is the reading of a run that has stopped moving, not of one that is. By 38's "What follows", the next rung's league is a pool of every line's best nets, read on nets kept out of it.
+
+**The night's reasoning, reviewed against the logs.** An independent review re-derived every table above from the run folders (they reproduce) and found three of the readings built on them wrong, and the plateau itself less established than this doc has taken it to be.
+
+- **The placement score's rise is the league filling.** It rises only over a run's first 100 to 250 iterations, while its own snapshots go from none of the opponent seats to about a fifth of them: a learner that loses to a peer usually finishes second. Through d4's plateau, 400 to 900, it is flat at −0.40 ± 0.02 while the readings wander, and in h0 and h0c it falls. Nothing links the placement credit to the plateau.
+- **r1 was two changes.** Under `winner` a capped game's survivors score −1 as well, so r1 is also the fourth run to score a cap as a loss for everyone (after c1, d2, d3), which is the simpler reading of its collapse. Its critic's gap (0.21 to 0.27 above the learner seats' score) is no larger than g0's at times (0.22), and it was stopped while the two readings of it still predicted differently. The clean form: the value head refitted with the policy frozen, then `winner` with a cap scored below a loss, on two seeds.
+- **The credit doesn't end inside the turn.** A player-turn is 9 to 12 decisions in the logs (the "twenty to forty" this doc and the trainer's comments carry is three times too many), so a rollout of 64 steps is about a round at 5 players and two at 3, and λ = 0.95 reaches two or three of a seat's own turns. The decision held across a rollout's end is completed with the value at its seat's next turn, after the replies, which is the very target the search's rollouts end on. So the search's edge is what any search has over a policy (several candidates tried at one state, the dice averaged), not a measure of missing credit. And l1 changes more than the credit: a quarter of the distinct games an update, a learner that rarely saturates, held decisions at most 23 updates old where the other runs' reach 60 to 197.
+- **The ruler (cause 0) can't see a gain off the line.** Every anchor on the panel is this lineage's, apart from three it wins 93% to 99% against. The one treated as outside, s2-2-150, is compressed: b1-100 reads about 44% against it and every net from d0-125 on reads 44% to 54%, a point there worth about 9 Elo and a snapshot's jitter 4 to 6 points. The panel's anchors sample while a seated bot plays its most likely move, which moved xd0's reading from 51.6% to 41.2%. And the ladder's verdict that g0-300 lost ground on the field rests on two opponents, one of them the line's own ancestor, the other read at different game counts by two early-stopped tests: about two standard errors.
+- **The learner's capacity freezes the 6-player tables (cause 1).** With `--serve lowest` and half the batch's rows a step, the highest rows wait whenever more are due: the longest wait grows by exactly a rollout an iteration, to 5,000 to 8,000 steps, over d4's 526 to 725 and 851 to 900, g0's first 75, g1's 126 to 150 and 251 to 325, and all of r1. Held decisions train the policy at any age (`--carry-policy-age 0`). Both are the old behaviour every run asked for by name; the trainer's defaults for a new run are `oldest` and an age of 1. Over 34 sharp readings the unserved share before a reading is uncorrelated with it, so it isn't shown to drive the wander, but it shifts the table sizes trained on and confounds r1 and l1.
+- **Most opponent seats are bots the learner always beats (cause 3).** About 70% of them win under 6% of their seats; a 5-player training table with four strong opponents, the panel's own table, is about one game in fifty.
+
+What it changes. The plateau off the line is read before any more is built on it: learned-v3, d4a, g0-300 and the averages of h0 and h0c each against rule-v7.1 at 5 players on the same seeds and the same fixed number of games (Actions, branch `risk/field-read`). Pair readings gain the table seated bots make (`pairs.py --anchor-argmax`). And every arm of the next run serves the longest-waiting rows and trains the policy only on decisions an update old.
+
+**The field read's predictions**, written before any of its runs has reported. d4a's SPRT gauntlets, stopped early at other game counts, read +401 ± 34 over rule-v7.1 where learned-v3's read +449 ± 30 and g0-300's +377.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 45 | No candidate's win Elo over rule-v7.1 is above learned-v3's by more than 40 (two standard errors of one reading): nothing since d4-500 has gained off the line | 65% |
+| 46 | h0a reads above h0ca by 25 or more: meeting the ancestors is worth something against a bot neither met | 35% |
+| 47 | d4a reads above g0-300: the average of a settled run against a single snapshot of a climbing one | 60% |
+
+What follows: 45 holds, the plateau off the line is established on a ruler that could have shown otherwise, and the next runs are judged on this reading (a fixed count against rule-v7.1 on these seeds) as well as on the panel. 45 fails for some candidate: that candidate's recipe is the base, and the ladder's earlier verdict on the rung was its resolution. 46 holds: the league is a lever off the line, at the size rd read on the panel.
+
+**Read: nothing since d4-500 has gained against rule-v7.1.** At 5 players, about 500 decisive games a mixture on the same seed streams:
+
+| | Alone among four rule-v7.1 | Four against one | Win Elo over rule-v7.1 | Games capped, each mixture |
+|---|---|---|---|---|
+| learned-v3 | 73.9% [69.8, 77.5] | 99.0% [97.7, 99.6] | +447 ± 18 | 1.8%, 1.6% |
+| d4a | 76.1% [72.2, 79.6] | 97.2% [95.4, 98.3] | +424 ± 20 | 2.5%, 2.7% |
+| g0-300 | 74.7% [70.7, 78.3] | 98.8% [97.4, 99.4] | +448 ± 19 | 2.7%, 1.0% |
+| h0ca | 78.3% [74.5, 81.7] | 98.0% [96.4, 98.9] | +457 ± 20 | 6.2%, 5.1% |
+| h0a | 78.1% [74.3, 81.5] | 96.4% [94.4, 97.7] | +421 ± 20 | 6.2%, 23.5% |
+
+45 **holds**: the highest, h0ca, is 10 above learned-v3, half a standard error. 47 **failed**: d4a reads 24 below g0-300, inside the two errors, on eight more losses of its four seats to the one rule-v7.1. So the plateau is off the line as well as on it: 400 more iterations, the average, g0's recipe and h0c's each read where learned-v3 does against a bot none of them trained against, alone among four of which a quarter of the games were still there to win. The next runs are judged on this reading as well as on the panel. 46 **failed**: h0a reads 36 below h0ca, not above it, and with its four seats against the one rule-v7.1 a quarter of its games ran to the cap, so meeting the ancestors bought nothing against a bot neither run met.
+
+**l1 read: the longer credit gained nothing.** At 300, at its most likely move, 4,096 games a pair (`runs/readings4/`), its snapshot and its running average over 25 iterations beside the controls' snapshots:
+
+| Alone among four of | l1-300 | l1's average | g0-300 | g1-300 |
+|---|---|---|---|---|
+| b1-100 | 43.2% [41.1, 45.4] | 49.7% [47.5, 51.9] | 42.0% | 32.8% |
+| d4-500 | 19.9% [18.2, 21.8] | 22.9% [21.0, 24.9] | 33.4% | 28.8% |
+| s2-2-150 | 41.9% [39.8, 44.1] | 42.6% [40.5, 44.7] | 48.6% | 45.9% |
+| mirror capped, its player-turns | 4.4%, 226 | 4.0%, 287 | 2.9%, 343 | 15.3%, 508 |
+
+Its average over 100 iterations reads higher than its average over 25: 51.4% [49.3, 53.6] alone among four b1-100, 28.5% [26.5, 30.6] among four d4-500 and 48.2% [46.0, 50.4] among four s2-2-150. 42 **failed** (no reading clear of both controls against s2-2-150). 43 **held** on that longer average and failed on the snapshot and the shorter one; g0's and g1's averages read 44.3% and 43.3% against b1-100 (in full precision on Kaggle, a uniform average of their last five snapshots), and level with it against the other two. 44 **held** on the mirror and not quite on the value (its opening reading 0.12 above the score on average, 0.16 at worst). Against its parent its snapshot is at par and its long average where the controls' are, so on this recipe the longer return is no lever, as the review's arithmetic said it wouldn't be: the credit was never missing. What l1 does show is shorter mirror games and a learner that almost never saturated, which belong to its batch's shape. The Kaggle pair's reading (36) is expected to agree.
+
+**The table seated bots make.** With the anchor at its most likely move too (`pairs.py --anchor-argmax`), alone among four d4-500: d4a 28.7% [26.7, 30.7] (35.7% against a sampling d4-500), g0-300 30.2% [28.2, 32.2] (33.4%), l1's 25-iteration average 26.4% [24.5, 28.5] (22.9%). Four against one, each is at par (79.9%, 81.1%) but l1's (86.6%). So about half of d4a's edge on the panel was the anchor's sampling, and against the bot as it is seated d4a and g0-300 are level, which is how the gauntlets read them.
+
+**m0 and m1, the value on real outcomes, on the eGPU one after the other.** Both from d4-500, seed 2, 200 iterations in bf16 on g0's recipe with the repairs the review and the seating's audit ask of every arm (`--serve oldest --learner-cap 0.7 --carry-policy-age 1`). The learner has 0.51 to 0.59 of a step's decisions due against a capacity of half the rows, so it is saturated on average, not by chance: under `lowest` the 6-player tables got 0.6% of its decisions where 12.6% were theirs, and `oldest` alone, its ties going to the lowest row, runs the 5- and 6-player rows at half speed and gives the 5-player tables less than `lowest` did (23.7% for 28.2%). A capacity above the demand leaves nothing waiting. m0 is that alone, the repaired base. m1 adds `--outcome-share 0.05 --vz 0.5`: about 26,000 of an iteration's decisions kept until their games end and slot 0 trained on the real score. The head's opening bias is measured (0.09 to 0.12 above the real score at a first decision in every run, tracking it at a slope of 0.2 to 0.6); whether it costs strength is what this reads. Each is read on its running average at 200 against b1-100, d4-500 and s2-2-150, and against d4-500 with every seat at its most likely move.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 48 | m1's opening bias (`ended_first_value` less `learner_score`, iterations 100 to 200) is under half m0's | 70% |
+| 49 | m1's average at 200, alone among four d4-500, reads above m0's by more than the two intervals' overlap | 30% |
+| 50 | m1's training games are shorter than m0's over iterations 100 to 200 | 40% |
+
+What follows: 49 holds, the outcome targets join the base and get a second seed. 48 holds with 49 failing: the critic's opening bias was real and not what holds strength back; the league's mix is the next arm on the same base. 48 fails: the store's share or weight is too small to move the head, read from `outcome_bias` before anything else.
+
+**Read: the outcome targets remove the opening bias, and m1 reads above its control; neither run is above the line the earlier candidates hold.** All three predictions held.
+
+Over iterations 100 to 200, from each run's log:
+
+| | m0 | m1 |
+|---|---|---|
+| opening bias (`ended_first_value` less `learner_score`) | 0.083 (0.364 against 0.281) | 0.014 (0.297 against 0.284) |
+| the fresh value at a first decision | 0.362 | 0.294 |
+| player-turns a training game | 178.8 | 143.4 |
+| training games capped | 1.5% | 1.1% |
+| KL a step | 0.005 | 0.005 |
+
+m1's `outcome_bias` is 0.005, and in both runs no decision went unserved and none waited. The trainer's panel (256 games a reading) is too coarse to order them: alone among four d4-500 it read m0 at 16.0%, 12.9%, 25.9% and 21.1% at iterations 50, 100, 150 and 200, and m1 at 17.5%, 25.5%, 23.5% and 20.5%. Its mirror is not: m0's most likely moves capped 19.3%, 50.4%, 26.2% and 14.5% of mirror games, m1's 42.0%, 3.3%, 8.4% and 0.4%.
+
+Each run's averages at 200, 4,096 games a pair on the eGPU in bf16, the checkpoint at its most likely move:
+
+| | m0, over 100 | m1, over 100 | m0, over 25 |
+|---|---|---|---|
+| alone among four b1-100 | 45.3% [43.1, 47.5] | 50.8% [48.6, 53.0] | 45.1% [42.9, 47.3] |
+| four against one b1-100 | 96.3% | 98.8% | 95.4% |
+| alone among four d4-500 | 23.7% [21.8, 25.7] | 27.8% [25.8, 29.9] | 23.3% [21.4, 25.3] |
+| four against one d4-500 | 81.7% | 87.3% | 80.7% |
+| alone among four s2-2-150 | 50.2% [48.0, 52.4] | 48.9% [46.7, 51.0] | 50.6% [48.5, 52.8] |
+| four against one s2-2-150 | 97.5% | 97.5% | 98.7% |
+| alone among four d4-500 at its most likely move | 23.1% [21.2, 25.1] | 26.8% [24.9, 28.9] | |
+| four against one of it | 79.3% | 87.5% | |
+| mirror capped, its player-turns | 18.7%, 561 | 3.8%, 517 | |
+
+m0's long average read the same in full precision on Kaggle's T4 (46.3% alone among four b1-100, 23.8% among four d4-500), and its short one too (45.5%, 24.5%, and 51.3% among four s2-2-150), so the host is not the difference. m1's long average there: 53.9% [51.7, 56.1] alone among four b1-100, 26.6% [24.6, 28.6] among four d4-500 (88.0% four against one), 49.6% among four s2-2-150, 2.9% of mirror games capped, and 27.8% [25.8, 29.8] among four d4-500 at its most likely move (86.1% four against one). Its short average, read only there, is lower: 49.0% among four b1-100, 20.9% [19.1, 22.8] among four d4-500 (84.8% four against one) and 46.7% among four s2-2-150.
+
+- 48 **held**: 0.014 is a sixth of 0.083. The store trains the head to the real score, and the fresh value falls to it.
+- 49 **held**, narrowly: m1's interval against a sampling d4-500 starts 0.1 points above where m0's ends, and against a d4-500 at its most likely move the two overlap by 0.2 points under a gap of 3.7. On Kaggle the gap to m0's long average is 2.8 points over an overlap of 1.2, so it holds there too, less cleanly, and only on the long average: m1's short one reads 3.6 points under m0's short one alone among four d4-500, while still above par four against one. It is one seed a side, and two seeds of g0's recipe read 2.2 points apart on this pair (g0a 29.0%, g1a 31.2%).
+- 50 **held**: 143 player-turns a game against 179, a fifth shorter.
+
+What it does not show is a gain on the line. Alone among four d4-500 the earlier candidates read 28.5% (l1's long average), 29.0% and 31.2% (g0a and g1a) at 300 iterations, and m1 reads 27.8% at 200: the repaired base alone sits four points under them at 200, and the outcome targets bring it back level. Against the bot as it is seated m1 reads as l1's short average did (26.4% alone, 86.6% four against one) and unlike d4a and g0-300, which were at par four against one (79.9%, 81.1%): it is above par in both mixtures, by about 66 and 97 Elo a seat on the Luce reading. d4a's gauntlet failed on exactly that mixture (77.3% against a par of 80%), so m1's long average is the first since d4-500 whose GPU reading gives a gauntlet against learned-v3 something to find.
+
+What follows, by 49: the outcome targets join the base. m1's long average reads about 75 Elo a seat over learned-v3 (50 to 120 across the two hosts' intervals), half the bar a new seat must clear, so it is not gauntleted for one. The next runs are its second seed, both seeds to 300 so they read beside g0a, g1a and l1 at the same length, and the league's mix and the graph inputs, each one arm beside that base.
+
+**A training run fills the card.** On this recipe it peaks at 9.8 GB (m0) to 10.2 GB (m1) as `nvidia-smi` counts it, so it is claimed as `cores:3+egpu:10.5` and nothing else on the eGPU runs beside it. A second job that fit beside a smaller claim took the card to 11.7 of its 12 GB and held m1's panel at iteration 50 for four hours, which m1's wall time includes.
+
+**Built, smoke-tested, not yet run: the graph inputs.** Probes of d4-500's trunk found it doesn't carry each seat's territories by continent (linear R² 0.24 to 0.52) or an opponent's armies beside the acting seat (0.40), and carries the armies facing a territory only non-linearly, where its 256x6 copy rebuilt the continent counts by itself; about 22% of the small net's most likely placements go on a territory with no enemy beside it. `--obs-graph` gives a net nine such quantities as exact inputs (`--obs-graph`: four a territory, eight a seat, two global), opt-in as the clock is and starting at zero weight, so a checkpoint plays as it did; the TypeScript player mirrors them under a parity fixture, and the JAX paths refuse such a net. A short run with it trains, snapshots and reads its panel. Its first run: m1's recipe with `--obs-graph` beside m1.
+
+**jax-play-1 read: a TPU session reads pairs as the PyTorch panel does.** Each pair 4,096 games, the checkpoint at its most likely move and the anchor sampling, alone among four of the anchor:
+
+| Checkpoint | Against | Alone among four | Four against one |
+|---|---|---|---|
+| d4's average, 700 to 900 (d4a) | d4-500 | 34.1% [32.0, 36.3] | 84.2% |
+| d4's average, 800 to 900 | d4-500 | 34.9% [32.7, 37.1] | 84.1% |
+| d4's average, 500 to 900 | d4-500 | 31.4% [29.3, 33.5] | 82.0% |
+| d4's average, 400 to 600 | d4-500 | 22.8% [21.0, 24.8] | 80.7% |
+| d4-800 alone | d4-500 | 30.7% [28.7, 32.8] | 82.9% |
+| big-tpu-2c | d4-500 | 17.8% [16.1, 19.6] | 79.2% |
+| big-tpu-3 | d4-500 | 18.0% [16.3, 19.8] | 80.7% |
+| big-tpu-3 | b1-100 | 45.9% [43.7, 48.1] | 97.0% |
+| d4a | g0-300 | 34.6% [32.5, 36.7] | 85.6% |
+| d4a | h0-300 | 15.0% [13.4, 16.7] | 80.9% |
+
+The average of 700 to 900 reads 34.1% where PyTorch read 35.7%, about one standard error of the difference, and d4-500's own pair and mirror read as before (43.6% [41.4, 45.8] sampling alone among four b1-100; 7.7% of its mirror's games capped at 440 player-turns). So a TPU session's pair readings stand beside the eGPU's. The windows: the two latest average alike and best, a window reaching back to 500 gives up three points, and an average is worth about four points over a snapshot inside it. The larger copies as trained so far sit just under d4-500. And the net d4a does worst against is h0-300, whose league held the line's ancestors: alone among four of it d4a is under par, where alone among four g0-300 it reads as it does against d4-500. That is a second reading, after rd's, that the league's width is worth something the readings against d4-500 don't show. The session's rates repeat the first session's in `tpu.md`, one chip's, since its batch isn't spread over the eight yet: 69,000 decisions a second with b1-100's net at 4,096 games, 461,000 with no net.
+
+**Queued, not started: the trainer and the search on the TPU.** The denoised search costs about 3.4 times the old one's rollouts (a 512-game shard is more than a day on the eGPU) and the larger net's update about six times the small one's, so both wait on the JAX loop: the batch over a session's eight chips, the PPO trainer on it, the search's rollouts, then the league's fixed opponents. The owner's ruling: planned, and started when there are tokens to spare.
+
+**lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 36 | lk1 at 60, at its most likely move alone among four d4-500, reads above lk0's by more than the two intervals' overlap | 30% |
 | 37 | lk1's value on fresh deals stays within 0.15 of its learner seats' mean score, and its KL under 0.01: the longer return doesn't break the update | 70% |
 
-What follows: 36 holds, the credit is a lever and gets its proper form (every decision's return carried past its turn whatever the rollout's length, λ by turn rather than by decision), on the eGPU beside a control. 36 fails with 37 holding: 75 iterations at a third of the decisions crossing a turn is a weak dose, and the proper form is still the test, after the reward's.
+What follows: 36 holds, the credit is a lever and gets its proper form (every decision's return carried past its turn whatever the rollout's length, λ by turn rather than by decision), on the eGPU beside a control. 36 fails with 37 holding: 60 iterations at a third of the decisions crossing a turn is a weak dose, and the proper form is still the test, after the reward's.
+
+**Read.** At 60, on the trainer's panel (256 games a check): lk0 20.3% [15.7, 26.0] and lk1 19.5% [15.0, 25.0] alone among four d4-500, both on par. 36 failed: no gap at the panel's resolution, and l1, the same change at five times the length on the eGPU, read level with its controls on sharp readings, so the pair's snapshots are not read further. 37 held, the value narrowly: lk1's KL stayed under 0.0081, and over its last ten iterations its value on fresh deals read 0.457 against a learner score of 0.313, a gap of 0.14, where lk0's read 0.492 against 0.492. The longer rollout's games are shorter (113 turns a game against 161) and its learner scores lower, so its value runs high as l1's did.
+
+**rd, the league read again on averages, one Kaggle session of readings.** h0's question (does meeting the line's ancestors keep the field the control loses?) stopped at one snapshot a line, inside a run's wander. The averages of each line's last five snapshots (200 to 300) take the wander out, and three nets that neither line met take the league's own members out: s2-2-150, d4c-300 (the clock recipe on another seed) and xd1-75 (an exploiter of d4-500). Beside them the averages of g0 and g1, and d4-500 and d4's own average against the two new nets, as their baselines.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 38 | h0's average reads above h0c's alone among four of at least two of the three nets neither met, clear of the two intervals' overlap | 35% |
+| 39 | g0's and g1's averages each read above their own snapshot at 300 alone among four b1-100, by three points or more: the average's gain isn't d4's alone | 60% |
+
+What follows: 38 holds, the wider league generalises and the next rung's league is a pool of every line's best nets (`--league-pool`), read on nets kept out of it. 38 fails with h0's average still above h0c's against b1-100: a league teaches its own members and no more, at this net's size, which is a reading for the larger net.
 
 
 Its export and parity: b1-100 is the net-v1 weight set `b1-100`, on the branch `risk/b1-reads`. On a fixture of its own (4 games, 798 network decisions) every observation, main choice, amount and move matched the trainer's; two of the logits checked sat 1.2e-5 and 1.6e-5 from the trainer's float32 pass, past the test's 1e-5 and inside 5e-5, at which all 873 checks pass. That is float32 rounding on a net whose logits have grown, not a difference in play; the test's tolerance is to be set from a measurement on this net before a learned bot past s2-2-150 is seated.

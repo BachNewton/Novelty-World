@@ -8,9 +8,15 @@ run from `src/projects/risk/gpu/`. Output (checkpoints, `log.jsonl`) goes to
 Each iteration: a rollout of `horizon` steps of the whole batch (one CUDA graph replay a step),
 GAE over each learner seat's own decisions (γ = 1: the score comes at the game's end), then PPO
 epochs over the learner's decisions, their observations and masks rebuilt from the kept states.
-The value head is a vector over slots: slot 0 learns the GAE return, the other slots their seat's
+The value head is a vector over slots: slot 0 learns the GAE return (and real outcomes, below), the other slots their seat's
 final score where the game ended inside the rollout; the auxiliary head learns each slot's board
 share `aux_steps` steps on.
+
+**A turn's end has its own λ** (`--lam-turn`). A seat's chain runs through its turns, each a run of
+its own decisions; the link from a turn's last decision to its next turn's first is the only one
+across which the other seats reply. With `--lam` alone a turn of thirty decisions spends most of the
+λ-return's reach inside itself; a separate λ for the crossing links lets the decisions of a turn
+share that turn's outcome (`--lam 1`) while the return still discounts by the turn.
 
 **A seat's chain crosses the rollout's end** (`--bootstrap carry`, the default). A learner seat's
 last decision in a rollout, its game still running, has no successor yet: it is held back (`Carry`)
@@ -22,15 +28,27 @@ seat is acting there: an other-slot value whenever another seat is, which slot 0
 to agree with. A resumed run keeps the bootstrap it was trained with (a checkpoint from before the
 choice existed was trained with `acting`).
 
+**Slot 0 also learns real outcomes** (`--outcome-share`, `--vz`). A GAE return is cut at the
+rollout's end and closed with slot 0's own value, so a game's real outcome reaches its opening
+decisions only through a chain of bootstrapped targets as many rollouts long as the game: about
+eighteen. Whatever the head reads wrong at the opening, the chain carries back to it, and the
+policy's advantages, differences of the head, carry it too. So a random share of each rollout's
+learner decisions waits in a store (`Outcomes`) until its game ends, and each is then trained once,
+the value alone, on its seat's final score: the target AlphaZero's z is, at every stage of a game.
+The same entries, read before the update trains on them, are the log's calibration readings
+(`outcome_*`). A resumed run keeps its share; the store is not saved and starts empty, as the
+carry does.
+
 **The league** seats the learner's opponents by share (`league_mix`): copies of the learner, the
 snapshot slots, GD's personas, and greedy in what they leave. The snapshot slots hold the anchors
 (`--league-fixed`) for good and the run's own snapshots in the rest. A best response to one frozen
 net (an exploiter) gives it every slot and every seat: `--league-fixed <it> --snapshots 1
 --snapshot-share 1 --self-share 0 --gd-share 0`, with `--snapshot-cap` raised to most of the batch,
 since that one net then makes most of the decisions. A frozen net observes as its own checkpoint
-does, the clock included. A pool of other runs' strong networks (`--league-pool`) starts a run's
-league ahead of its own snapshots and is drawn, recorded and kept exactly as they are; a pool net is
-of the learner's shape, and one without the clock joins a run with it at zero clock weight.
+does, the clock and the graph inputs included. A pool of other runs' strong networks
+(`--league-pool`) starts a run's league ahead of its own snapshots and is drawn, recorded and kept
+exactly as they are; a pool net is of the learner's shape, and one without the clock or the graph
+inputs joins a run with them at zero weight on them.
 
 **Moving averages of the weights** (`--ema`): at a constant learning rate a run jitters round an
 optimum, and an exponential moving average of its weights over some iterations sits nearer the
@@ -46,7 +64,9 @@ Two levers on the stall, each off by default: `--time-discount` discounts a win'
 game's length (`env.py`, "A sooner win"), so `learner_score` and the value targets are then on the
 discounted scale and `learner_score_undiscounted` is logged beside them; `--obs-turn` gives a new
 network the clock, the turns left before its game's cap (`obs.py`), which `--init` from a net
-without it starts at zero weight. A resumed run keeps both, as it keeps every `RECIPE` choice.
+without it starts at zero weight. `--obs-graph` gives it the graph inputs, what the map says along
+its borders (`obs.py`), started at zero weight the same way. A resumed run keeps each, as it keeps
+every `RECIPE` choice.
 """
 
 import argparse
@@ -134,6 +154,120 @@ class Carry:
         return out
 
 
+# What the outcome store keeps of a decision to rebuild its observation.
+STORED = KEPT + list(LOG_FIELDS) + ["cap"]
+
+
+class Outcomes:
+    """A fixed-capacity store of learner decisions waiting on their game's real outcome (the module's
+    docstring). Each entry is a decision's kept state, its row, acting seat and `game_id`; it waits
+    until that row ends that game, then is ready, its target the seat's final score, and leaves the
+    store once an update has trained it. A full store overwrites its oldest entries, counting them.
+    Its random draws come from a generator of its own, so it changes no game the env plays."""
+
+    def __init__(self, buf: dict, capacity: int, device, seed: int):
+        self.fields = {name: torch.zeros(capacity, *buf[name].shape[2:], dtype=buf[name].dtype, device=device)
+                       for name in STORED}
+        self.row = torch.zeros(capacity, dtype=torch.int64, device=device)
+        self.seat = torch.zeros(capacity, dtype=torch.int64, device=device)
+        self.game = torch.zeros(capacity, dtype=torch.int64, device=device)
+        self.target = torch.zeros(capacity, dtype=torch.float32, device=device)
+        self.born = torch.zeros(capacity, dtype=torch.int64, device=device)  # the rollout it was taken in
+        self.order = torch.zeros(capacity, dtype=torch.int64, device=device)  # insertion order, for the oldest
+        self.used = torch.zeros(capacity, dtype=torch.bool, device=device)
+        self.ready = torch.zeros(capacity, dtype=torch.bool, device=device)
+        self.capacity, self.rollouts, self.inserted = capacity, 0, 0
+        self.generator = torch.Generator(device=device).manual_seed(seed)
+
+    def store(self, buf: dict, share: float) -> int:
+        """Copies a random `share` of the rollout's learner decisions in; returns how many entries
+        were dropped to make room."""
+        self.rollouts += 1
+        t, b = buf["learner"].nonzero(as_tuple=True)
+        take = torch.rand(t.shape[0], generator=self.generator, device=t.device) < share
+        t, b = t[take], b[take]
+        dropped = max(0, t.shape[0] - self.capacity)
+        t, b = t[dropped:], b[dropped:]
+        n = t.shape[0]
+        free = (~self.used).nonzero()[:, 0]
+        if free.shape[0] >= n:
+            slots = free[:n]
+        else:
+            over = n - free.shape[0]
+            age = torch.where(self.used, self.order, torch.iinfo(torch.int64).max)
+            slots = torch.cat([free, age.topk(over, largest=False).indices])
+            dropped += over
+        for name in STORED:
+            self.fields[name][slots] = buf[name][t, b]
+        self.row[slots] = b
+        self.seat[slots] = buf["active"][t, b].to(torch.int64)
+        self.game[slots] = buf["game_id"][t, b]
+        self.born[slots] = self.rollouts
+        self.order[slots] = self.inserted + torch.arange(n, device=slots.device)
+        self.used[slots] = True
+        self.ready[slots] = False
+        self.inserted += n
+        return dropped
+
+    def resolve(self, buf: dict) -> None:
+        """Makes ready every waiting entry whose game ended in the rollout, its target its seat's
+        score there. A row's k-th game end in the rollout ends the game it began the rollout in plus
+        k, so an entry finds its own game's end by its `game_id`."""
+        ended = buf["ended"]
+        ends = ended.sum(0)
+        most = int(ends.max())
+        if most == 0:
+            return
+        t, b = ended.nonzero(as_tuple=True)
+        rank = ended.cumsum(0) - 1
+        final = torch.zeros(ended.shape[1], most, MAX_SEATS, device=ended.device)
+        final[b, rank[t, b]] = buf["reward"][t, b]
+        waiting = self.used & ~self.ready
+        k = self.game - buf["game_id"][0][self.row]
+        assert not bool((waiting & (k < 0)).any()), "an entry waits on a game its row ended in an earlier rollout"
+        now = waiting & (k < ends[self.row])
+        self.target = torch.where(now, final[self.row, k.clamp(0, most - 1), self.seat], self.target)
+        self.ready |= now
+
+    def value(self, net: Net, env: Env, idx: torch.Tensor) -> torch.Tensor:
+        """Slot 0's value at the entries `idx`, their observations rebuilt as `update` rebuilds a sample's."""
+        def at(name: str) -> torch.Tensor:
+            return self.fields[name][idx]
+
+        s = state_of(at, idx)
+        with torch.no_grad():
+            o = options(s, env.board)
+            node, slot, glob = observe(s, o, at("placed_on"), at("attacks"), at("captured"), env.board,
+                                       at("cap") if net.clock else None, net.graph)
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=env.cfg.bf16):
+            _, value, _ = net.heads_main(net.trunk(node, slot, glob))
+        return value[:, 0].float()
+
+    @torch.no_grad()
+    def readings(self, net: Net, env: Env, chunk: int) -> dict:
+        """The head against real outcomes on the ready entries, read before the update trains on
+        them: its squared error and bias, and the bias split at the median of how many rollouts an
+        entry waited (`early`, the longer waits: decisions taken earlier in their games)."""
+        ready = self.ready.nonzero()[:, 0]
+        out = {"outcome_ready": ready.shape[0], "outcome_waiting": int((self.used & ~self.ready).sum())}
+        if not ready.shape[0]:
+            return out
+        v = torch.cat([self.value(net, env, part) for part in ready.split(chunk)])
+        y = self.target[ready]
+        out["outcome_mse"] = float(((v - y) ** 2).mean())
+        out["outcome_bias"] = float(v.mean() - y.mean())
+        waited = torch.argsort(self.rollouts - self.born[ready], stable=True)
+        half = ready.shape[0] // 2
+        for name, part in (("late", waited[:half]), ("early", waited[half:])):
+            if part.shape[0]:
+                out[f"outcome_bias_{name}"] = float(v[part].mean() - y[part].mean())
+        return out
+
+    def release(self, idx: torch.Tensor) -> None:
+        self.used[idx] = False
+        self.ready[idx] = False
+
+
 def by_slot(values: torch.Tensor, seat_of_slot: torch.Tensor) -> torch.Tensor:
     """`[N, 6]` by seat → by slot (0 where the slot is absent)."""
     out = values.gather(1, seat_of_slot.clamp(min=0))
@@ -150,9 +284,17 @@ def potential(owner: torch.Tensor, armies: torch.Tensor) -> torch.Tensor:
     return 0.5 * land + 0.5 * troops / troops.sum(1, keepdim=True).clamp(min=1)
 
 
+def link_lam(turn: torch.Tensor, next_turn: torch.Tensor, lam: float, lam_turn: float) -> torch.Tensor:
+    """Each link's λ: `lam` between two decisions of one turn, `lam_turn` across a turn's end."""
+    return torch.where(turn == next_turn, torch.tensor(lam, device=turn.device),
+                       torch.tensor(lam_turn, device=turn.device))
+
+
 def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float = 0.0,
-               carry: Carry | None = None) -> dict:
-    """GAE over each seat's chain of learner decisions. With `shaping`, each link also earns
+               carry: Carry | None = None, lam_turn: float | None = None) -> dict:
+    """GAE over each seat's chain of learner decisions. A link decays by `lam`, or by `lam_turn`,
+    when given, where it crosses from one of the seat's turns to its next: where the two decisions'
+    `turn`, the game's player-turn counter, differs. With `shaping`, each link also earns
     shaping × (Φ at the seat's next decision − Φ at this one), Φ 0 once the game has ended: over a
     game the extra rewards sum to −shaping × Φ at its first decision, so they move credit earlier
     without changing which policy is best (Ng et al., potential-based shaping).
@@ -171,6 +313,7 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
     rows = torch.arange(B, device=device)
     next_v = boot.clone() if boot is not None else torch.zeros(B, MAX_SEATS, device=device)
     next_a = torch.zeros_like(next_v)
+    next_turn = torch.zeros(B, MAX_SEATS, dtype=buf["turn"].dtype, device=device) if lam_turn is not None else None
     next_phi = None
     if shaping:
         next_phi = (shaping * potential(env.state.owner, env.state.armies) if boot is not None
@@ -201,7 +344,11 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
         if next_phi is not None:
             phi = shaping * potential(buf["owner"][t], buf["armies"][t])[rows, a]
             delta = delta + torch.where(buf["learner"][t], next_phi[rows, a] - phi, 0.0)
-        advantage = delta + lam * next_a[rows, a]
+        if next_turn is None:
+            advantage = delta + lam * next_a[rows, a]
+        else:
+            turn = buf["turn"][t]
+            advantage = delta + link_lam(turn, next_turn[rows, a], lam, lam_turn) * next_a[rows, a]
         # Only the learner's own decisions are links in a seat's chain; other rows pass through.
         mine = buf["learner"][t]
         if open_ is not None:
@@ -214,6 +361,8 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
         adv[t] = advantage
         next_v[rows, a] = torch.where(mine, v, next_v[rows, a])
         next_a[rows, a] = torch.where(mine, advantage, next_a[rows, a])
+        if next_turn is not None:
+            next_turn[rows, a] = torch.where(mine, turn, next_turn[rows, a])
         if next_phi is not None:
             next_phi[rows, a] = torch.where(mine, phi, next_phi[rows, a])
         pending[rows, a] = torch.where(mine, 0.0, pending[rows, a])
@@ -226,7 +375,10 @@ def advantages(env: Env, boot: torch.Tensor | None, lam: float, shaping: float =
     # (by seat, `[B, 6]`, turned to `[6, B]`) is what follows it.
     complete = carry.held & ~open_.T
     v_c = carry.fields["value"]
-    adv_c = pending.T + next_v.T - v_c + lam * next_a.T
+    if next_turn is None:
+        adv_c = pending.T + next_v.T - v_c + lam * next_a.T
+    else:
+        adv_c = pending.T + next_v.T - v_c + link_lam(carry.fields["turn"], next_turn.T, lam, lam_turn) * next_a.T
     if next_phi is not None:
         seats = torch.arange(MAX_SEATS, device=device)
         held_phi = potential(carry.fields["owner"].flatten(0, 1), carry.fields["armies"].flatten(0, 1))
@@ -336,13 +488,17 @@ class Averages:
 
 
 def update(net: Net, opt: torch.optim.Optimizer, env: Env, targets: dict, args, carry: Carry | None = None,
-           averages: Averages | None = None) -> dict:
+           averages: Averages | None = None, outcomes: Outcomes | None = None) -> dict:
     """PPO epochs over `targets["train"]`'s samples. A held decision (with the carry) is trained on
     its own target and its value targets; it has no auxiliary target, its look-ahead lying in a
     rollout no longer kept. One taken more than `args.carry_policy_age` updates ago (0: no limit)
     trains the value only: PPO's ratio is a correction for a policy an update or so old, and a
     stale decision's ratio, unclipped wherever it falls on the pessimistic side, is a gradient from
     a policy that no longer exists.
+
+    With `outcomes`, each epoch also takes every ready entry once, a share with each minibatch:
+    `args.vz` times slot 0's squared error against the entry's real outcome joins the minibatch's
+    loss, the value alone trained on it. The entries trained leave the store.
 
     A loss or gradient that isn't finite raises `NonFinite` before the optimizer steps, so the
     weights stay the last finite ones."""
@@ -353,11 +509,18 @@ def update(net: Net, opt: torch.optim.Optimizer, env: Env, targets: dict, args, 
     sums = {"pg": 0.0, "v": 0.0, "vo": 0.0, "aux": 0.0, "ent": 0.0, "kl": 0.0, "clip": 0.0}
     count = 0
     limit = args.carry_policy_age
+    ready = outcomes.ready.nonzero()[:, 0] if outcomes is not None else None
+    vz_sum, vz_steps = 0.0, 0
     if averages is not None and n:
         steps = args.epochs * len(minibatches(idx, args.minibatch))
     for epoch in range(args.epochs):
         perm = idx[torch.randperm(n, device=idx.device)]
-        for k, mb in enumerate(minibatches(perm, args.minibatch) if n else ()):
+        parts = minibatches(perm, args.minibatch) if n else ()
+        shares = ()
+        if ready is not None and ready.shape[0] and parts:
+            order = torch.randperm(ready.shape[0], generator=outcomes.generator, device=ready.device)
+            shares = torch.tensor_split(ready[order], len(parts))
+        for k, mb in enumerate(parts):
             mb_adv = targets["adv"][mb[:, 0], mb[:, 1]]
             adv_mean, adv_std = mb_adv.mean(), mb_adv.std() + 1e-8
             opt.zero_grad(set_to_none=False)
@@ -375,7 +538,7 @@ def update(net: Net, opt: torch.optim.Optimizer, env: Env, targets: dict, args, 
                     o = options(s, board)
                     legal = legal_main(o, net.exact)
                     node, slot, glob = observe(s, o, at("placed_on"), at("attacks"), at("captured"), board,
-                                               at("cap") if net.clock else None)
+                                               at("cap") if net.clock else None, net.graph)
                     seat_of_slot, _ = slots(s)
                     adv = (targets["adv"][t, b] - adv_mean) / adv_std
                     ret = targets["ret"][t, b]
@@ -419,6 +582,17 @@ def update(net: Net, opt: torch.optim.Optimizer, env: Env, targets: dict, args, 
                         sums[name] += x * weight
                     sums["kl"] += float((logp_then - logp).mean()) * weight
                     sums["clip"] += float(((ratio - 1).abs() > args.clip).float().mean()) * weight
+            share = shares[k] if shares else ()
+            for c0 in range(0, len(share), args.chunk):
+                part = share[c0:c0 + args.chunk]
+                vz = ((outcomes.value(net, env, part) - outcomes.target[part]) ** 2).mean()
+                if not math.isfinite(float(vz)):
+                    raise NonFinite({"term": ["vz"], "epoch": epoch, "minibatch": k, "outcomes": share.shape[0],
+                                     "chunk_start": c0}, {"entries": part.cpu(), "target": outcomes.target[part].cpu()})
+                weight = part.shape[0] / share.shape[0]
+                (args.vz * vz * weight).backward()
+                vz_sum += float(vz) * weight
+            vz_steps += len(share) > 0
             norm = float(torch.nn.utils.clip_grad_norm_(net.parameters(), args.grad_clip))
             if not math.isfinite(norm):
                 bad = [name for name, p in net.named_parameters() if p.grad is not None and not bool(torch.isfinite(p.grad).all())]
@@ -433,6 +607,9 @@ def update(net: Net, opt: torch.optim.Optimizer, env: Env, targets: dict, args, 
     out["samples"] = n
     if limit:
         out["carried_value_only"] = int((policy_ages(carry, idx[:, 0], idx[:, 1], T) > limit).sum())
+    if vz_steps:
+        out["vz"] = vz_sum / vz_steps
+        outcomes.release(ready)
     return out
 
 
@@ -470,6 +647,15 @@ def summarize(stats: dict, kinds: list[str]) -> dict:
                 out[f"{name}_score_undiscounted"] = stats["score_undiscounted"][k] / seats
             out[f"{name}_win"] = stats["wins"][k] / max(stats["decisive_seats"][k], 1)
             out[f"{name}_seats"] = seats
+    # The learner's seats again, by table size and by the slot-0 value each read at its first
+    # decision of the game: beside `learner_score`, the head's opening bias on the same seats.
+    for players, score, seats in zip(stats["sizes"], stats["size_score"], stats["size_seats"]):
+        if seats > 0:
+            out[f"learner_score_{players}"] = score / seats
+            out[f"learner_seats_{players}"] = seats
+    if stats["first_n"] > 0:
+        out["ended_first_value"] = stats["first_value"] / stats["first_n"]
+        out["ended_first_n"] = stats["first_n"]
     return out
 
 
@@ -554,15 +740,15 @@ class PairEval:
     """The head-to-head test against one fixed network (the progress metric, `ideas/gpu-engine.md`):
     the learner alone among copies of it (one-in) on half the fixed 5-player deals, the reverse
     (one-out) on the rest, the lone seat rotated, every seat sampling (`greedy`: the learner plays its
-    most likely move). Strength among networks is not the strength the GD evals measure (m2a-50
+    most likely move; `anchor_greedy`: the fixed network too, as two seated bots meet). Strength among networks is not the strength the GD evals measure (m2a-50
     crushed a net that beat GD harder), so both are watched."""
 
     def __init__(self, board, tables, net, anchor_label: str, anchor_path: str, games: int, device: str,
-                 players: int = 5, greedy: bool = False, bf16: bool = True):
+                 players: int = 5, greedy: bool = False, bf16: bool = True, anchor_greedy: bool = False):
         from .ladder import load_net
         cfg = EnvConfig(batch=games, sizes=(players,), size_weights=(1.0,), cap_low=600, cap_high=600, pool=8,
                         snapshots=0, record=False, reset=False, cap_learner=0.85, cap_snapshot=0.85, cap_greedy=0.01,
-                        learner_greedy=greedy, bf16=bf16)
+                        learner_greedy=greedy, snapshot_greedy=anchor_greedy, bf16=bf16)
         env = self.env = Env(cfg, board, tables, net, device, seed_prefix="pair")
         env.snapshots = [load_net(anchor_path, board, device)]
         env.active_snapshots = 1
@@ -729,14 +915,16 @@ def league_pool(asked: str, trained: dict | None) -> list[str]:
 
 
 def check_pool(pool: list[str], learner: dict, root: str = GPU) -> None:
-    """Each pool net exists and is of the learner's shape (`Net.config()`), apart from a clock the
-    learner reads and the net doesn't, which it joins with at zero weight (`init_from`)."""
+    """Each pool net exists and is of the learner's shape (`Net.config()`), apart from a clock or
+    graph inputs the learner reads and the net doesn't, which it joins with at zero weight
+    (`init_from`)."""
     for path in pool:
         full = os.path.join(root, path)
         assert os.path.exists(full), f"--league-pool: {path} doesn't exist"
         state = torch.load(full, map_location="cpu", weights_only=False)
         theirs = shape_of(state.get("net", state))
-        assert {**theirs, "clock": learner["clock"]} == learner and theirs["clock"] <= learner["clock"], \
+        opt_in = ("clock", "graph")
+        assert {**theirs, **{k: learner[k] for k in opt_in}} == learner and all(theirs[k] <= learner[k] for k in opt_in), \
             f"--league-pool: {path} is {theirs}, the learner {learner}: a pool net is of the learner's shape"
 
 
@@ -786,6 +974,9 @@ RECIPE = {
     "deal_spread": (0, 0),
     "time_discount": (1.0, 1.0),
     "obs_turn": (False, False),
+    "obs_graph": (False, False),
+    "lam_turn": (None, None),  # None: --lam's
+    "outcome_share": (0.0, 0.0),
 }
 
 
@@ -843,6 +1034,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--chunk", type=int, default=8192, help="rows a forward and backward pass takes at once; a larger minibatch sums its chunks")
     p.add_argument("--clip", type=float, default=0.2)
     p.add_argument("--lam", type=float, default=0.95)
+    p.add_argument("--lam-turn", type=float, default=None,
+                   help="the GAE lambda of a link that crosses from one of a seat's turns to its next, where --lam "
+                        "decays the links inside a turn (unset: --lam for every link, a new run's default); a resumed "
+                        "run keeps the one it was trained with")
     p.add_argument("--shaping", type=float, default=0.0, help="weight of the territory-and-army potential's shaping reward (0: the win alone)")
     p.add_argument("--bootstrap", default=None, choices=["carry", "acting"],
                    help="where a learner seat's chain meets the rollout's end: carry its last decision into the next "
@@ -869,6 +1064,17 @@ def parser() -> argparse.ArgumentParser:
                    help="the network reads the player-turns left before its game's cap (the turn so far is always an "
                         "input); --init from a net without it starts the new input's weights at zero (off: a new "
                         "run's default); a resumed run keeps the one it was trained with")
+    p.add_argument("--outcome-share", type=float, default=None,
+                   help="the share of each rollout's learner decisions kept until their game ends and trained, the "
+                        "value alone, on the seat's real final score (0: none, a new run's default); a resumed run "
+                        "keeps the one it was trained with")
+    p.add_argument("--outcome-store", type=int, default=1_000_000,
+                   help="the most decisions waiting on their game's end at once; past it the oldest are dropped")
+    p.add_argument("--vz", type=float, default=0.5, help="weight of slot 0's squared error against real outcomes")
+    p.add_argument("--obs-graph", action=argparse.BooleanOptionalAction, default=None,
+                   help="the network reads the graph inputs, what the map says along its borders (`obs.py`); --init "
+                        "from a net without them starts their weights at zero (off: a new run's default); a resumed "
+                        "run keeps the one it was trained with")
     p.add_argument("--vf", type=float, default=0.5)
     p.add_argument("--vo", type=float, default=0.25)
     p.add_argument("--aux", type=float, default=0.25)
@@ -883,6 +1089,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--gd-share", type=float, default=0.0, help="share of non-learner seats taken by GD's personas")
     p.add_argument("--snapshot-every", type=int, default=50)
     p.add_argument("--snapshots", type=int, default=4, help="snapshot slots in the league")
+    p.add_argument("--learner-cap", type=float, default=EnvConfig.cap_learner,
+                   help="the most rows the learner is run on per step, as a share of the batch (a decision past it "
+                        "waits a step, by --serve); below the learner's share of the decisions due, the rows that "
+                        "wait are the largest tables'")
     p.add_argument("--snapshot-cap", type=float, default=EnvConfig.cap_snapshot,
                    help="the most rows each snapshot slot's net is run on per step, as a share of the batch (a "
                         "decision past it waits a step); a league of one net in every opponent seat needs most of it")
@@ -940,14 +1150,14 @@ def main(argv: list[str] | None = None) -> int:
     tables.scaled_oversize = True
     latest = os.path.join(out_dir, "latest.pt")
     ck = torch.load(latest, map_location=device, weights_only=False) if args.resume and os.path.exists(latest) else None
-    # Before the net is built: the recipe says whether it reads the clock.
+    # Before the net is built: the recipe says whether it reads the clock and the graph inputs.
     resolve_recipe(args, None if ck is None else ck.get("args", {}))
     pool = league_pool(args.league_pool, None if ck is None else ck.get("args", {}))
     args.league_pool = ",".join(pool)
     horizons = [int(x) for x in args.ema.split(",") if x]
     assert all(h > 0 for h in horizons) and len(set(horizons)) == len(horizons), "--ema is distinct horizons in iterations"
     net = Net(args.width, args.layers, args.heads, edges=board.edges, adjacency=board.adjacency, actions=args.actions,
-              clock=args.obs_turn).to(device)
+              clock=args.obs_turn, graph=args.obs_graph).to(device)
     if ck is None:
         check_pool(pool, net.config())
     opt = torch.optim.Adam(net.parameters(), lr=args.lr, eps=1e-5)
@@ -966,6 +1176,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"resumed {args.name} at iteration {iteration}, {trained_s / 3600:.2f} h trained", flush=True)
     assert args.deal_spread >= 0, "--deal-spread is a count of rollouts"
     assert 0 < args.time_discount <= 1, "--time-discount is a factor in (0, 1]"
+    assert 0 <= args.outcome_share <= 1 and args.outcome_store > 0, "--outcome-share is a share; --outcome-store a count"
     with open(os.path.join(out_dir, "args.json"), "w") as f:
         json.dump(vars(args), f, indent=1)
 
@@ -983,7 +1194,7 @@ def main(argv: list[str] | None = None) -> int:
         gd_bots = [gd_bot_graphable(p, tables) for p in GD_PERSONAS]
     cfg = EnvConfig(batch=args.batch, sizes=sizes, size_weights=weights, horizon=args.horizon, gd=args.gd_share > 0,
                     reward=args.reward, cap_score=args.cap_score, serve=args.serve, time_discount=args.time_discount,
-                    snapshots=args.snapshots, cap_snapshot=args.snapshot_cap, bf16=args.bf16)
+                    snapshots=args.snapshots, cap_learner=args.learner_cap, cap_snapshot=args.snapshot_cap, bf16=args.bf16)
     fixed = [x for x in args.league_fixed.split(",") if x]
     assert len(fixed) <= cfg.snapshots, "the league's anchors need a slot each: give --snapshots at least as many"
     env = Env(cfg, board, tables, net, device, seed_prefix=f"{args.name}-{iteration}",
@@ -991,6 +1202,8 @@ def main(argv: list[str] | None = None) -> int:
     kinds = KIND_NAMES + [f"snap{k}" for k in range(cfg.snapshots)]
     # Empty at every start: a resumed run deals fresh games, so no chain runs on from before.
     carry = Carry(env.buf, cfg.batch, device) if args.bootstrap == "carry" else None
+    # Empty at every start too: its entries' games are gone with the env that played them.
+    outcomes = Outcomes(env.buf, args.outcome_store, device, args.seed) if args.outcome_share > 0 else None
     if fixed:
         from .ladder import load_net
         for k, path in enumerate(fixed):
@@ -1059,18 +1272,22 @@ def main(argv: list[str] | None = None) -> int:
                 group["lr"] = args.lr + (args.lr_end - args.lr) * iteration / args.iters
         env.run(args.horizon)
         if carry is None:
-            targets = advantages(env, env.bootstrap(), args.lam, args.shaping)
+            targets = advantages(env, env.bootstrap(), args.lam, args.shaping, lam_turn=args.lam_turn)
         else:
-            targets = advantages(env, None, args.lam, args.shaping, carry=carry)
+            targets = advantages(env, None, args.lam, args.shaping, carry=carry, lam_turn=args.lam_turn)
         mine = targets["train"]
         # The value head's explained variance on the learner's decisions: 1 − Var(ret − v) / Var(ret),
         # against the GAE returns, so mostly against its own predictions (`value_health` reads real outcomes).
         explained = float(1 - targets["adv"][mine].var() / targets["ret"][mine].var().clamp(min=1e-8))
         health = value_health(env, targets)
+        if outcomes is not None:
+            dropped = outcomes.store(env.buf, args.outcome_share)
+            outcomes.resolve(env.buf)
+            health.update(outcomes.readings(net, env, args.chunk), outcome_dropped=dropped)
         torch.cuda.synchronize()
         t1 = time.time()
         try:
-            losses = update(net, opt, env, targets, args, carry, averages)
+            losses = update(net, opt, env, targets, args, carry, averages, outcomes)
         except NonFinite as stop:
             # `latest.pt` stays the last checkpoint written, from finite weights.
             stop.report["iteration"] = iteration + 1
@@ -1126,7 +1343,8 @@ def main(argv: list[str] | None = None) -> int:
             f.write(json.dumps(record) + "\n")
         brief = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in record.items()
                  if k in ("iter", "steps_per_s", "update_s", "learner_score", "learner_score_undiscounted", "learner_win", "greedy_score", "gd-stacker_score", "capped",
-                          "turns", "ent", "kl", "clip", "explained", "fresh_value", "ended_explained", "v", "unserved", "longest_wait", "samples")}
+                          "turns", "ent", "kl", "clip", "explained", "fresh_value", "ended_first_value", "ended_explained",
+                          "outcome_bias", "v", "vz", "unserved", "longest_wait", "samples")}
         print(json.dumps(brief), flush=True)
         if "eval" in record:
             print("  eval", json.dumps(record["eval"]), flush=True)
