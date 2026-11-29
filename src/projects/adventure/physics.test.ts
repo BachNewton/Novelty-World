@@ -164,6 +164,42 @@ describe("stairs", () => {
   });
 });
 
+describe("sloped paving", () => {
+  /**
+   * The town kit's ramp of paving in cell (0, 0), rising toward +z: a slab as
+   * thin as paving at its foot, so its foot is under a lip and left to the
+   * ground, rising a fifth of a storey to its head.
+   */
+  const ramp = (() => {
+    const profile = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(1, 0.225), new THREE.Vector2(0, 0.025)]);
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(profile, { depth: 1, bevelEnabled: false }));
+    // The profile runs along x and up, extruded along z: turned so it runs along z and spans x.
+    mesh.rotation.y = -Math.PI / 2;
+    mesh.position.x = 1;
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  })();
+
+  it("is walked up from paving onto a raised terrace without a stall, never faster than asked", () => {
+    const slope = fitStandIns([ramp], WALKER, fittingOf("road-slope"), COLUMN);
+    // The terrace's bed, its top level with the ramp's head under its paving.
+    const terrace = box([0, -1, 1], [1, 0.2, 3]);
+    const ground = [...groundShapes(flatGround()).values()].flat();
+    for (const sprint of [false, true]) {
+      const move = { ...STILL, z: 1, sprint };
+      const start = at(0.5, -0.8);
+      const states = walk(world([...slope, terrace], [start], ground), start, () => move, (p) => p.z > 2);
+      expect(last(states).z).toBeGreaterThan(2);
+      expect(last(states).y).toBeCloseTo(0.2, 2);
+      expect(states.every((p) => !p.airborne)).toBe(true);
+      // Every frame at the speed asked: the foot of the ramp is no wall to push against.
+      const speed = sprint ? SPEED.sprint : SPEED.walk;
+      for (let i = 1; i < states.length; i++) expect(Math.hypot(states[i].x - states[i - 1].x, states[i].z - states[i - 1].z) / DT).toBeGreaterThan(speed * 0.95);
+      expectNatural(states, move);
+    }
+  });
+});
+
 describe("the ground", () => {
   it("is level across a path and a pond, with no lip at their edges", () => {
     const cells: [number, number][] = [

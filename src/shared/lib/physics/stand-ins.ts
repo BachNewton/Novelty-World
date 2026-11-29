@@ -709,7 +709,7 @@ function hullOfPatch(r: Reading, walker: Walker, fitting: Fitting, a0: number, b
     }
   }
   for (const x of [x0, x1]) for (const z of [z0, z1]) points.push(x, grid.base, z);
-  if (fitting.climbed) points.push(...footOf(r, walker, a0, b0, a1, b1));
+  if (fitting.climbed) points.push(...footOf(r, walker, a0, b0, a1, b1, belongs));
   if (points.length < 15) return null;
   const hull: Hull = { kind: "hull", points };
   let columns: { top: Float32Array; bottom: Float32Array };
@@ -739,10 +739,13 @@ function hullOfPatch(r: Reading, walker: Walker, fitting: Fitting, a0: number, b
 /**
  * The ground beyond a climbed piece's low edges, where a patch meets them: a
  * hull taking these in runs its slope down to the ground, so the first step is
- * no lip. Each edge column low enough to step up onto from the ground puts a
- * point on the ground beyond it, as far out as the steepest slope needs.
+ * no lip. A low edge is the piece's own edge where its tops rise going in, or
+ * the patch's edge where the piece's surface goes on down beyond it under a
+ * lip, left to the ground (a gentle ramp's foot). Each edge column low enough
+ * to step up onto from the ground puts a point on the ground beyond it, as far
+ * out as the steepest slope needs.
  */
-function footOf(r: Reading, walker: Walker, a0: number, b0: number, a1: number, b1: number): number[] {
+function footOf(r: Reading, walker: Walker, a0: number, b0: number, a1: number, b1: number, belongs: (at: number) => boolean): number[] {
   const { grid } = r;
   const { nx, nz, step } = grid;
   const points: number[] = [];
@@ -750,22 +753,30 @@ function footOf(r: Reading, walker: Walker, a0: number, b0: number, a1: number, 
   const inward = Math.ceil(STEP_REACH / step);
   const lip = lipOf(walker);
   const edge = (i: number, k: number, dx: number, dz: number): void => {
-    const t = r.top[k * nx + i];
-    if (r.open[k * nx + i] === 1 || t - grid.base > FOOT) return;
-    // Only an edge the piece climbs away from: its tops rise going in.
-    const [ii, kk] = [Math.min(nx - 1, Math.max(0, i - dx * inward)), Math.min(nz - 1, Math.max(0, k - dz * inward))];
-    if (!(r.top[kk * nx + ii] - t > lip)) return;
+    const at = k * nx + i;
+    const t = r.top[at];
+    if (r.open[at] === 1 || t - grid.base > FOOT) return;
+    const [oi, ok] = [i + dx, k + dz];
+    if (oi >= 0 && ok >= 0 && oi < nx && ok < nz) {
+      // Inside the piece: only where its own surface runs on down beyond the patch, low enough for the ground to hold.
+      const beyond = ok * nx + oi;
+      if (!belongs(at) || belongs(beyond) || r.open[beyond] === 1 || r.top[beyond] - grid.base > lip || !(r.top[beyond] < t)) return;
+    } else {
+      // At the piece's edge: only an edge the piece climbs away from, its tops rising going in.
+      const [ii, kk] = [Math.min(nx - 1, Math.max(0, i - dx * inward)), Math.min(nz - 1, Math.max(0, k - dz * inward))];
+      if (!(r.top[kk * nx + ii] - t > lip)) return;
+    }
     const x = grid.x0 + (i + 0.5 + dx / 2) * step + dx * out(t);
     const z = grid.z0 + (k + 0.5 + dz / 2) * step + dz * out(t);
     points.push(x, grid.base, z);
   };
   for (let k = b0; k <= b1; k++) {
-    if (a0 === 0) edge(0, k, -1, 0);
-    if (a1 === nx - 1) edge(nx - 1, k, 1, 0);
-  }
-  for (let i = a0; i <= a1; i++) {
-    if (b0 === 0) edge(i, 0, 0, -1);
-    if (b1 === nz - 1) edge(i, nz - 1, 0, 1);
+    for (let i = a0; i <= a1; i++) {
+      edge(i, k, -1, 0);
+      edge(i, k, 1, 0);
+      edge(i, k, 0, -1);
+      edge(i, k, 0, 1);
+    }
   }
   return points;
 }
