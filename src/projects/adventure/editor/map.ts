@@ -17,6 +17,7 @@ import {
 import { isTownTexture, TOWN_TEXTURES } from "../fantasy-town";
 import { isKitPiece, KIT_TITLES, kitOf } from "../kit";
 import { PATHS, PLACES, PLANTS, TREES, type Place, type Placement } from "../town";
+import { drawnWays, hasChoice, SLOPES, TYPE_NAMES, type WayCell } from "../way-layer";
 
 /**
  * The map as data: every kit piece placed in the world, in named places, as a
@@ -25,13 +26,14 @@ import { PATHS, PLACES, PLANTS, TREES, type Place, type Placement } from "../tow
  * `town.ts`, `PLANTS`), so a map maps back onto the code's model, and pieces
  * placed in the editor go into a place of their own, `PLACED`. Its ground is
  * each cell's kind, height and cliff, the tiles chosen for some and the faces
- * of some, from which every tile and cliff follows. The villagers stay in the
- * code.
+ * of some, from which every tile and cliff follows. Its ways are a layer of
+ * their own over the ground (`way-layer.ts`). The villagers stay in the code.
  */
 export interface MapDocument {
   version: typeof MAP_VERSION;
   places: readonly Place[];
   ground: GroundLayer;
+  ways: readonly WayCell[];
 }
 
 /**
@@ -39,9 +41,9 @@ export interface MapDocument {
  * by name. Version 1 had no ground, and is read with the code's; versions 1
  * and 2 had no textures, so their pieces all wear the kit's own; versions 1 to
  * 3 had no heights, their rises standing as pieces, so they are read with the
- * code's rises (`fromFlatGround`).
+ * code's rises (`fromFlatGround`); versions 1 to 4 had no ways.
  */
-export const MAP_VERSION = 4;
+export const MAP_VERSION = 5;
 
 /** Where pieces placed in the editor go. */
 export const PLACED = "PLACED";
@@ -55,12 +57,24 @@ export function codeMap(): MapDocument {
     version: MAP_VERSION,
     places: [{ name: "TREES", placements: TREES }, ...PLACES, { name: "PLANTS", placements: PLANTS }],
     ground: codeGround(PATHS),
+    ways: [],
   };
 }
 
 /** A map with another ground in its ground's place. */
 export function withGround(map: MapDocument, ground: GroundLayer): MapDocument {
   return { ...map, ground };
+}
+
+/** A map with other ways in its ways' place. */
+export function withWays(map: MapDocument, ways: readonly WayCell[]): MapDocument {
+  return { ...map, ways };
+}
+
+/** What a map draws: its places' pieces and its ways' pieces, and its ground as its ways change how it is drawn. */
+export function drawnOf(map: MapDocument): { pieces: Placement[]; ground: GroundLayer; ways: Map<Placement, WayCell> } {
+  const ways = drawnWays(map.ways, map.ground);
+  return { pieces: [...piecesOf(map), ...ways.pieces], ground: ways.ground, ways: ways.cells };
 }
 
 /** Every piece of a map, in its places' order. */
@@ -121,7 +135,9 @@ export function serializeMap(map: MapDocument): string {
     `    "variants": ${byCell(Object.entries(variants).map(([cell, tile]) => ({ ...cellOf(cell), tile })))}`,
     `    "faces": ${byCell(Object.entries(faces).map(([cell, face]) => ({ ...cellOf(cell), face })))}`,
   ].join(",\n");
-  return `{\n  "version": ${map.version},\n  "places": [\n${places.join(",\n")}\n  ],\n  "ground": {\n${ground}\n  }\n}\n`;
+  const wayCells = map.ways.map((w) => `    ${JSON.stringify({ x: w.x, z: w.z, y: w.y, type: w.type, ...(w.slope === undefined ? {} : { slope: w.slope, up: w.up ?? 0 }) })}`);
+  const ways = wayCells.length === 0 ? "[]" : `[\n${wayCells.join(",\n")}\n  ]`;
+  return `{\n  "version": ${map.version},\n  "places": [\n${places.join(",\n")}\n  ],\n  "ground": {\n${ground}\n  },\n  "ways": ${ways}\n}\n`;
 }
 
 const PLACEMENT_FIELDS: ReadonlySet<string> = new Set(["piece", "x", "z", "y", "turn", "mirror", "texture"]);
@@ -133,7 +149,7 @@ const isNumber = (value: unknown): value is number => typeof value === "number" 
  * A map read from a file's parsed JSON, or an error naming every problem in it:
  * a piece no kit has, a field missing, of the wrong kind or unknown, a place
  * named twice, a row of the ground of the wrong length or with a mark that is
- * no kind, a height that is no digit or raises an empty cell, a cliff that is
+ * no kind, a height that is no mark of half storeys or raises an empty cell, a cliff that is
  * no way of making one, a tile chosen off the ground, on grass or nothing,
  * twice or that the kit hasn't, a face that is none, off the ground, on an
  * empty cell or given twice, a texture the town kit hasn't or on a Nature Kit
@@ -147,8 +163,8 @@ export function parseMap(json: unknown): MapDocument {
   const problems: string[] = [];
   const version = json.version;
   const flat = version === 1 || version === 2 || version === 3;
-  if (!flat && version !== MAP_VERSION) problems.push(`version is ${JSON.stringify(version)}, and this game reads maps of versions 1 to ${MAP_VERSION}`);
-  const fields = version === 1 ? ["version", "places"] : ["version", "places", "ground"];
+  if (!flat && version !== 4 && version !== MAP_VERSION) problems.push(`version is ${JSON.stringify(version)}, and this game reads maps of versions 1 to ${MAP_VERSION}`);
+  const fields = version === 1 ? ["version", "places"] : version === MAP_VERSION ? ["version", "places", "ground", "ways"] : ["version", "places", "ground"];
   for (const key of Object.keys(json)) if (!fields.includes(key)) problems.push(`unknown field "${key}"`);
   const ground = version === 1 ? codeGround(PATHS) : parseGround(json.ground, flat, problems);
   if (!Array.isArray(json.places)) {
@@ -181,14 +197,59 @@ export function parseMap(json: unknown): MapDocument {
     });
     return { name: name ?? "", placements };
   });
+  const ways = version === MAP_VERSION ? parseWays(json.ways, problems) : [];
   if (problems.length > 0) throw new Error(`adventure: the map can't be read: ${problems.join("; ")}`);
-  if (!flat) return { version: MAP_VERSION, places, ground };
+  if (!flat) return { version: MAP_VERSION, places, ground, ways };
   const raised = raisedPieces();
   return {
     version: MAP_VERSION,
     places: places.map((place) => ({ ...place, placements: place.placements.filter((p) => !raised.has(placementKey(p))) })),
     ground: version === 1 ? ground : fromFlatGround(ground),
+    ways,
   };
+}
+
+/** The highest a way's cell may stand, in half storeys. */
+const WAY_TOP = 99;
+
+/** A map's ways, each `{ x, z, y, type }` and for a slope its `slope` and `up`, with any problems added to `problems`: a cell off the ground, a height that is no whole number of half storeys from the ground's level to `WAY_TOP`, a type there is none of, a slope that is none or its type has no piece for, an up that is no way, or two cells at one place. */
+function parseWays(json: unknown, problems: string[]): WayCell[] {
+  if (!Array.isArray(json)) {
+    problems.push("ways is not a list");
+    return [];
+  }
+  const ways: WayCell[] = [];
+  const seen = new Set<string>();
+  json.forEach((w: unknown, i) => {
+    const at = `ways[${i}]`;
+    if (!isRecord(w)) {
+      problems.push(`${at} is not an object`);
+      return;
+    }
+    for (const key of Object.keys(w)) if (!["x", "z", "y", "type", "slope", "up"].includes(key)) problems.push(`${at} has an unknown field "${key}"`);
+    const { x, z, y, type, slope, up } = w;
+    if (typeof x !== "number" || typeof z !== "number" || !Number.isInteger(x) || !Number.isInteger(z) || !onGround(x, z)) {
+      problems.push(`${at} is not a cell of the ground, from ${GROUND.min} to ${GROUND.max} on x and z`);
+      return;
+    }
+    if (typeof y !== "number" || !Number.isInteger(y) || y < 0 || y > WAY_TOP) {
+      problems.push(`${at} has no height of half storeys from 0 to ${WAY_TOP}`);
+      return;
+    }
+    const known = SLOPES.find((s) => s === slope);
+    const kind = TYPE_NAMES.find((t) => t === type);
+    if (kind === undefined) problems.push(`${at} has no type ${JSON.stringify(type)}: the types are ${TYPE_NAMES.join(", ")}`);
+    else if (slope !== undefined && known === undefined) problems.push(`${at} has no slope ${JSON.stringify(slope)}: the slopes are ${SLOPES.join(", ")}`);
+    else if (known !== undefined && (typeof up !== "number" || !Number.isInteger(up) || up < 0 || up > 3)) problems.push(`${at} is a slope with no way up, from 0 to 3`);
+    else if (known === undefined && up !== undefined) problems.push(`${at} has a way up and is no slope`);
+    else if (!hasChoice(kind, { slope: known ?? null, up: true })) problems.push(`${at} is ${known ?? "level"}, and ${kind} has no piece for that`);
+    else if (seen.has(`${x},${z},${y}`)) problems.push(`${at} is a second cell at ${x},${z}, ${y}`);
+    else {
+      seen.add(`${x},${z},${y}`);
+      ways.push(known === undefined ? { x, z, y, type: kind } : { x, z, y, type: kind, slope: known, up: up as number });
+    }
+  });
+  return ways;
 }
 
 /**
@@ -234,7 +295,7 @@ function parseGround(json: unknown, flat: boolean, problems: string[]): GroundLa
   for (const key of Object.keys(json)) if (!fields.includes(key)) problems.push(`ground has an unknown field "${key}"`);
   const before = problems.length;
   const cells = parseRows(json.rows, "rows", isGroundMark, "a mark that is no kind of ground", problems);
-  const heights = flat ? "0".repeat(cells.length) : parseRows(json.heights, "heights", isHeightMark, "a height that is no digit of half storeys", problems);
+  const heights = flat ? "0".repeat(cells.length) : parseRows(json.heights, "heights", isHeightMark, "a height that is no mark of half storeys (0 to 9, then a to z)", problems);
   const cliffs = flat ? "p".repeat(cells.length) : parseRows(json.cliffs, "cliffs", isCliffMark, "a mark that is no way of making a cliff", problems);
   if (problems.length > before) return none;
   for (let i = 0; i < cells.length; i++) {

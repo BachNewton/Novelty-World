@@ -19,22 +19,11 @@ So the editor can't rebuild a building's walls, and can't rebuild the countrysid
 Make the demo simpler rather than the editor finer:
 
 - **Each kind of piece carries its kit's offset.** A wall placed by the editor snaps flush to its cell's edge by itself; a pillar to its corner; a banner to its wall; a two-cell piece to its shared corner; a wheel to its axle. The owner still places by whole cells, and the offsets come from the piece. `buildings.ts` already knows these rules; they would move to where the editor can use them too.
-- **Decoration on quarter cells.** The demo's scattered pieces snap to the nearest quarter cell (moving at most an eighth of a cell, which won't show), and the editor offers whole cells, and quarter cells with a modifier, and nothing finer.
-- Then two step sizes, no free movement, and everything in the demo can be made by hand.
-
-## A scatter brush
-
-Scattered decoration is better painted than placed. Placing tufts of grass one by one is slow, and a tuft at the middle of every cell looks planted in rows. So the editor could have a scatter brush beside the ground painter:
-
-- The owner picks a few pieces (grass, flowers, pebbles, mushrooms) and paints over an area, as they paint ground.
-- Each painted cell gets one to three of them, each on a random quarter cell, at a random turn and a slight random size.
-- Painting the same area again with erase takes them away.
-
-It answers this problem for scatter with one simple control, rather than a finer gizmo. The country's woods, meadows and hedgerows could be rebuilt with it, so the demo's scatter becomes something the owner can make too. It also gives the flat grass, paths and water something to break them up: the kits' look stays as it is, and the owner decides where the land feels lush. Scatter sits on the ground's heights, so it comes after per-cell terrain heights.
+- **Decoration anywhere on the ground.** The owner's direction: a piece made to a cell's size (a wall, a floor, a roof, anything a building is put together from) is locked to the grid, as above; a piece that is decoration, not meant to meet anything (a flower, a rock, a lamp, a prop), is placed wherever the pointer is on the surface under it, the grid not mattering. Which kind each piece is wants deciding, by kind as the colliders decide theirs.
+- Then grid pieces by whole cells with their kit's offsets, decoration free, and everything in the demo can be made by hand.
 
 ## To settle
 
-- Whether quarter cells are fine enough for the scatter to still look natural, and for the ring of stones (which would become roughly round).
 - How a piece's own offset is described: per piece in the kit's list, or derived from its shape as `buildings.ts` does.
 - Whether moss on cliff faces and similar pieces placed against another piece need an offset of their own.
 - Whether the rule "the demo holds only what the editor can make" is enforced by a test once it holds, and how the builder (`building()`, `winged()`) and the editor stay in agreement.

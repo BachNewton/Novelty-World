@@ -3,13 +3,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownToLine,
-  ArrowBigDown,
-  ArrowBigUp,
   ArrowLeftRight,
   ArrowUpToLine,
   BrickWall,
   Castle,
   Cross,
+  ChevronDown,
+  ChevronsDown,
+  ChevronsUp,
+  ChevronUp,
   Cog,
   Download,
   Eraser,
@@ -17,6 +19,7 @@ import {
   Fence,
   Footprints,
   Ghost,
+  Hammer,
   Move,
   Grid2x2,
   Lamp,
@@ -25,9 +28,11 @@ import {
   Leaf,
   Link2,
   Map as MapIcon,
+  Minus,
   Mountain,
   Paintbrush,
   Pipette,
+  Plus,
   Redo2,
   Rotate3d,
   RotateCcw,
@@ -60,7 +65,8 @@ import type { TownTexture } from "../fantasy-town";
 import { KIT_NAMES, KIT_TITLES, kitOf, type Kit, type KitPiece } from "../kit";
 import { tilePiece } from "../ways";
 import type { CharacterViewer } from "../scene/character-viewer";
-import { BRUSH_FACES, type Brush, type EditMode, type EditorView, type MapEditor } from "../scene/map-editor";
+import { BRUSH_FACES, MAX_LAND_SIZE, type Brush, type EditMode, type EditorView, type MapEditor } from "../scene/map-editor";
+import { TYPE_NAMES, typePiece } from "../way-layer";
 import type { Thumbnails } from "../scene/thumbnails";
 import { BUTTON, letGo, PRESSED, SidePanel, Tile, TilePicture } from "./side-panel";
 
@@ -298,10 +304,13 @@ export function MapEditorPanel({ viewer, onEditing, onFailure }: { viewer: Chara
                 >
                   <Icon aria-hidden className="size-4" />
                   {shown === "ground" && <ControlGlyph control={key("ground")} />}
+                  {shown === "ways" && <ControlGlyph control={key("ways")} />}
                 </button>
               ))}
             </div>
-            {mode === "ground" ? (
+            {mode === "ways" ? (
+              <WayTools editor={editor} view={view} thumbnails={thumbnails} onFailure={onFailure} />
+            ) : mode === "ground" ? (
               <GroundTools editor={editor} view={view} thumbnails={thumbnails} onFailure={onFailure} />
             ) : (
               <>
@@ -372,7 +381,67 @@ export function MapEditorPanel({ viewer, onEditing, onFailure }: { viewer: Chara
 const MODES: readonly { mode: EditMode; label: string; icon: LucideIcon }[] = [
   { mode: "pieces", label: "Place and select pieces", icon: Shapes },
   { mode: "ground", label: "Paint the ground", icon: Paintbrush },
+  { mode: "ways", label: "Build ways: click the land to start one, or a way's cell to go on from it, then click the next cell to build it", icon: Route },
 ];
+
+/** Each choice of the next cell, abstractly: its name and its mark, from steep down to steep up. */
+const CHOICE_MARKS: readonly { name: string; icon: LucideIcon }[] = [
+  { name: "Steep down", icon: ChevronsDown },
+  { name: "Gentle down", icon: ChevronDown },
+  { name: "Level", icon: Minus },
+  { name: "Gentle up", icon: ChevronUp },
+  { name: "Steep up", icon: ChevronsUp },
+];
+
+/**
+ * The way builder's tools, as RollerCoaster Tycoon 2's path window: the type
+ * the next cell is built of, by its picture; its slope, abstractly, those the
+ * type has no piece for greyed out; which way the way goes on; and undo and
+ * redo.
+ */
+function WayTools({ editor, view, thumbnails, onFailure }: { editor: MapEditor; view: EditorView | null; thumbnails: Thumbnails; onFailure: (message: string) => void }) {
+  const way = view?.way ?? null;
+  return (
+    <>
+      <ul aria-label="The type the way is built of" className="grid w-full grid-cols-5 gap-1">
+        {TYPE_NAMES.map((type) => (
+          <BrushChoice key={type} name={type} pressed={way?.type === type} onPick={() => editor.setWayType(type)}>
+            <PieceImage thumbnails={thumbnails} piece={typePiece(type)} onFailure={onFailure} className="size-full" />
+          </BrushChoice>
+        ))}
+      </ul>
+      <div role="group" aria-label="The slope of the next cell" className="flex gap-1">
+        {CHOICE_MARKS.map(({ name, icon: Icon }, i) => (
+          <button
+            key={name}
+            type="button"
+            title={way?.has[i] === false ? `${name}: ${way.type} has no piece for it` : name}
+            aria-label={name}
+            aria-pressed={way?.choice === i}
+            disabled={way?.has[i] === false}
+            className={`${BUTTON} flex-1 justify-center ${PRESSED} disabled:opacity-30`}
+            onClick={(event) => {
+              letGo(event);
+              editor.setChoice(i);
+            }}
+          >
+            <Icon aria-hidden className="size-4" />
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <Action label="Next type" icon={Shuffle} keys={[key("variant")]} onClick={() => editor.cycleWayType()} />
+        <Action label="Slope: further up" icon={ArrowUpToLine} keys={[key("raise")]} onClick={() => editor.stepChoice(1)} />
+        <Action label="Slope: further down" icon={ArrowDownToLine} keys={[key("lower")]} onClick={() => editor.stepChoice(-1)} />
+        <Action label="Turn the way a quarter anticlockwise" icon={RotateCcw} keys={[key("turn")]} disabled={way?.open !== true || way.onSlope} onClick={() => editor.turnWay(false)} />
+        <Action label="Turn the way a quarter clockwise" icon={RotateCw} keys={[key("turnBack")]} disabled={way?.open !== true || way.onSlope} onClick={() => editor.turnWay(true)} />
+        <Action label="Build the next cell" icon={Hammer} keys={[{ mouse: "left" }]} disabled={way?.open !== true} onClick={() => editor.buildWay()} />
+        <Action label="Undo" icon={Undo2} keys={[{ key: "Ctrl" }, key("undo")]} disabled={view?.canUndo !== true} onClick={() => editor.undo()} />
+        <Action label="Redo" icon={Redo2} keys={[{ key: "Ctrl" }, key("redo")]} disabled={view?.canRedo !== true} onClick={() => editor.redo()} />
+      </div>
+    </>
+  );
+}
 
 interface BrushButton {
   brush: Brush;
@@ -388,10 +457,9 @@ const KIND_BRUSHES: readonly BrushButton[] = [
   { brush: "empty", label: "Empty: no ground at all, where nothing is drawn and no one stands", icon: Eraser },
 ];
 
-/** The brushes that raise and lower the ground, the cliffs following, and the one that gives a cell a face. */
+/** The land tool, which shapes the land a square at a time, the cliffs following, and the brush that gives a cell a face. */
 const HEIGHT_BRUSHES: readonly BrushButton[] = [
-  { brush: "up", label: "Raise each cell crossed a storey (Shift as the stroke starts: half a storey), the cliffs round it following", icon: ArrowBigUp },
-  { brush: "down", label: "Lower each cell crossed a storey (Shift as the stroke starts: half a storey)", icon: ArrowBigDown },
+  { brush: "land", label: "Shape the land: press on the highlighted square and drag up to raise it, down to lower it, the cliffs round it following", icon: Mountain },
   { brush: "face", label: "Give each cell crossed a face at its foot, against the rise beside it (again: the next face)", icon: TriangleRight },
 ];
 
@@ -475,13 +543,22 @@ function BrushChoice({ name, pressed, onPick, children }: { name: string; presse
   );
 }
 
-/** What the brush in hand makes: the cliff the raise brush gives, the face the face brush gives, or the tile a kind's brush chooses. */
+/** What the brush in hand makes: the cliff the land tool gives and the size of its square, the face the face brush gives, or the tile a kind's brush chooses. */
 function BrushMakes({ editor, view, thumbnails, onFailure }: { editor: MapEditor; view: EditorView | null; thumbnails: Thumbnails; onFailure: (message: string) => void }) {
   const brush = view?.brush;
   const picture = (piece: KitPiece) => <PieceImage thumbnails={thumbnails} piece={piece} onFailure={onFailure} className="size-full" />;
   const tile = view?.tile ?? null;
-  if (brush === "up") {
+  if (brush === "land") {
     return (
+      <>
+        <div className="flex w-full items-center gap-1" title="The size of the land tool's square, in cells a side">
+          <Action label="A smaller square" icon={Minus} keys={[key("smaller")]} disabled={view?.landSize === 1} onClick={() => editor.sizeLand(-1)} />
+          <span className="flex flex-1 items-center justify-center gap-1 text-sm text-text-primary">
+            <Grid2x2 aria-hidden className="size-4" />
+            {view?.landSize ?? 1}×{view?.landSize ?? 1}
+          </span>
+          <Action label="A bigger square" icon={Plus} keys={[key("larger")]} disabled={view?.landSize === MAX_LAND_SIZE} onClick={() => editor.sizeLand(1)} />
+        </div>
       <ul aria-label="The faces it raises" className="grid w-full grid-cols-7 gap-1">
         <BrushChoice name="In the stone of the rise beside" pressed={view?.cliff === null} onPick={() => editor.setCliff(null)}>
           <Link2 aria-hidden className="m-auto size-5" />
@@ -492,6 +569,7 @@ function BrushMakes({ editor, view, thumbnails, onFailure }: { editor: MapEditor
           </BrushChoice>
         ))}
       </ul>
+      </>
     );
   }
   if (brush === "face") {
@@ -761,7 +839,13 @@ function EditHints({ mode }: { mode: EditMode }) {
         <ControlGlyph control={{ mouse: "right" }} />
         <Rotate3d aria-hidden className="ml-0.5 size-4" />
       </span>
-      {mode === "ground" ? (
+      {mode === "ways" ? (
+        <span className="flex items-center gap-0.5" title="Build a way: click the land to start, a way's cell to go on from it, or the next cell to build it; Del takes away the way's cell under the pointer">
+          <span className="sr-only">Build:</span>
+          <ControlGlyph control={{ mouse: "left" }} />
+          <Route aria-hidden className="ml-0.5 size-4" />
+        </span>
+      ) : mode === "ground" ? (
         <span className="flex items-center gap-0.5" title="Paint the ground: click a cell, or drag across cells">
           <span className="sr-only">Paint:</span>
           <ControlGlyph control={{ mouse: "left" }} />

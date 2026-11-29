@@ -6,7 +6,7 @@ import { themeColor } from "@/shared/lib/three/theme-color";
 import { characterOrThrow, type Character, type CharacterId, type Family } from "../characters";
 import { Controls } from "../input/controls";
 import { playerOf, type Lineup } from "../input/lineup";
-import { piecesOf, SCATTERED, type MapDocument } from "../editor/map";
+import { drawnOf, SCATTERED, type MapDocument } from "../editor/map";
 import type { LineSocket, WaySocket } from "@/shared/lib/physics/sockets";
 import { ColliderGroups } from "@/shared/lib/physics/collider-groups";
 import { loadRapier } from "@/shared/lib/physics/rapier";
@@ -447,8 +447,8 @@ export class CharacterViewer {
   async placeTown(map: MapDocument, listeners: Omit<EditorListeners, "shown">): Promise<MapEditor | null> {
     const layer = new TownLayer((url) => this.fileOf(url), this.colliders);
     const ground = new GroundTiles((url) => this.fileOf(url), this.colliders);
-    const pieces = piecesOf(map);
-    await Promise.all([layer.show(pieces), ground.show(map.ground, pieces)]);
+    const { pieces, ground: drawnGround } = drawnOf(map);
+    await Promise.all([layer.show(pieces), ground.show(drawnGround, pieces)]);
     if (this.disposed) return null;
     this.layer = layer;
     this.groundTiles = ground;
@@ -488,8 +488,9 @@ export class CharacterViewer {
       const at = over(bounds, PIECE_LABEL_GAP);
       this.overlay.add("cliff", cliff.piece, () => at);
     }
-    this.groundLayer = map.ground;
-    this.mapPieces = piecesOf(map);
+    const drawn = drawnOf(map);
+    this.groundLayer = drawn.ground;
+    this.mapPieces = drawn.pieces;
     for (const place of map.places) {
       const box = new THREE.Box3();
       for (const placement of place.placements) {

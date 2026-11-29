@@ -5,14 +5,15 @@ import { themeColor } from "@/shared/lib/three/theme-color";
 import { isTextEntryTarget } from "@/shared/lib/utils";
 import type { Cliff, Face } from "../cliffs";
 import { groundDropped, pieceDropped, type Eyedropped } from "../editor/eyedropper";
-import { added, piecesOf, placeOf, replaced, withGround, type MapDocument } from "../editor/map";
+import { added, drawnOf, piecesOf, placeOf, replaced, withGround, withWays, type MapDocument } from "../editor/map";
 import { editActionOf, FINE_RAISE_STEP, RAISE_STEP, type EditAction } from "../editor/keys";
 import type { PaletteEntry } from "../editor/palette";
 import type { TownTexture } from "../fantasy-town";
-import { cycled, faced, heightAt, painted, raised, unfitted, withTile, type Cell, type GroundKind, type GroundLayer } from "../ground";
+import { cycled, faced, heightAt, levelled, onGround, painted, unfitted, withTile, type Cell, type GroundKind, type GroundLayer } from "../ground";
 import type { ControlState } from "../input/controls";
 import type { KitPiece } from "../kit";
 import type { Placement } from "../town";
+import { CHOICES, DIRS, drawnWays, hasChoice, laid, LEVEL, onLand, pieceOf, riseOf, stepFrom, TYPE_NAMES, type WayCell, type WayEnd, type WayTypeName } from "../way-layer";
 import type { GroundTiles } from "./ground-tiles";
 import { placementMatrix } from "../colliders";
 import type { TownLayer } from "./town-layer";
@@ -37,17 +38,28 @@ const HEIGHT_SNAP = { coarse: RAISE_STEP, fine: FINE_RAISE_STEP } as const;
 /** How strongly what a click would select is lightened under the pointer: well short of the selection's outline. */
 const HOVER_LIGHT = 0.08;
 
-/** What the left button does: place and select pieces, or paint the ground. */
-export type EditMode = "pieces" | "ground";
+/** What the left button does: place and select pieces, paint the ground, or build ways. */
+export type EditMode = "pieces" | "ground" | "ways";
 
-/** What a stroke of the ground does: paint a kind (empty takes the ground away), raise (up) or lower (down) each cell it crosses, or give each a face. */
-export type Brush = GroundKind | "up" | "down" | "face";
+/** What the way builder shows: the type it builds, the choice of the next cell (an index into `CHOICES`) and which choices the type has a piece for, whether a way is open to go on from, and whether it goes on from a slope, which can't turn. */
+export interface WayView {
+  type: WayTypeName;
+  choice: number;
+  has: boolean[];
+  open: boolean;
+  onSlope: boolean;
+}
+
+/** What the ground's brush does: paint a kind (empty takes the ground away) or give a face to each cell a stroke crosses, or shape the land a square at a time. */
+export type Brush = GroundKind | "land" | "face";
 
 /** The faces the face brush gives, in the order its key goes round them; null takes a cell's face away. */
 export const BRUSH_FACES: readonly (Face | null)[] = ["steps", "ramp", "cave", "cut", null];
 
-/** How far a stroke raises or lowers a cell, in half storeys: a storey, or with Shift half of one. */
-const HEIGHT_STEP = { coarse: 2, fine: 1 } as const;
+/** How far the pointer is dragged, up or down the screen in pixels, to raise or lower the land a half storey. */
+const LAND_STEP_PIXELS = 12;
+/** The land tool's largest square, in cells a side. */
+export const MAX_LAND_SIZE = 9;
 
 /**
  * What the editor's panel shows: the piece selected and where it stands, the
@@ -71,6 +83,8 @@ export interface EditorView {
   face: Face | null;
   revealed: number;
   eyedropping: boolean;
+  way: WayView | null;
+  landSize: number;
 }
 
 export interface EditorListeners {
@@ -164,7 +178,11 @@ export class MapEditor {
    * the ground it raises never stands in its way: drawn as it goes, and one
    * change when the button comes up.
    */
-  private stroke: { ground: GroundLayer; last: Cell; crossed: Set<string>; step: number; level: number } | null = null;
+  private stroke: { ground: GroundLayer; last: Cell; crossed: Set<string>; level: number } | null = null;
+  /** The land tool's square, in cells a side. */
+  private landSize = 1;
+  /** A drag of the land tool: the square it shapes, the ground before it, where the pointer went down, and the ground as dragged so far; one change when the button comes up. */
+  private landDrag: { cells: Cell[]; from: GroundLayer; startY: number; ground: GroundLayer } | null = null;
   /** The map's pieces, found once for each map. */
   private pieces: readonly Placement[];
   /** Where the pointer is over the canvas, in the camera's terms, and the buttons it holds: what it hovers over is picked from these once a frame. */
@@ -178,6 +196,19 @@ export class MapEditor {
   private hovered: Placement | null = null;
   private hoverMark: THREE.Object3D | null = null;
   private readonly hoverMaterial: THREE.MeshBasicMaterial;
+  /** The way's open end, which the next cell goes on from. */
+  private wayEnd: WayEnd | null = null;
+  /** The type the next cell is built of, and its choice, an index into `CHOICES`. */
+  private wayType: WayTypeName = "track";
+  private wayChoice = LEVEL;
+  /** A drag laying flat cells: the cell it reached last, the ways it has laid so far, and where it ends; one change when the button comes up. */
+  private wayDrag: { last: Cell; ways: WayCell[]; end: WayEnd } | null = null;
+  /** The way's cells drawn as pieces of their own, by the piece. */
+  private wayCells: ReadonlyMap<Placement, WayCell>;
+  /** The ground as drawn: the map's, the land's grass become track under the ways that lie on it. */
+  private drawnGround: GroundLayer;
+  /** The cell a way leads into where no piece fits, crossed out. */
+  private readonly noFit = new THREE.LineSegments(new THREE.BufferGeometry(), overlayLine("--color-brand-orange"));
   active = false;
 
   constructor(
@@ -199,7 +230,8 @@ export class MapEditor {
     this.cellMark.renderOrder = this.selectionBox.renderOrder = 2;
     this.cellMark.visible = this.selectionBox.visible = false;
     this.unfittedMarks.renderOrder = 2;
-    this.group.add(this.cellMark, this.selectionBox, this.handle, this.unfittedMarks);
+    this.noFit.renderOrder = 2;
+    this.group.add(this.cellMark, this.selectionBox, this.handle, this.unfittedMarks, this.noFit);
     this.markUnfitted(map.ground);
     this.handles = new TransformControls(camera, canvas);
     this.handles.setSpace("world");
@@ -226,7 +258,10 @@ export class MapEditor {
       this.commit(replaced(this.map, selected, moving));
     });
     this.group.add(this.handles.getHelper());
-    this.pieces = piecesOf(map);
+    const drawn = drawnOf(map);
+    this.pieces = drawn.pieces;
+    this.wayCells = drawn.ways;
+    this.drawnGround = drawn.ground;
     // Added over the piece's own faces, at their very depth, so it only lightens what is seen of it.
     this.hoverMaterial = new THREE.MeshBasicMaterial({
       color: themeColor("--color-text-primary"),
@@ -329,10 +364,12 @@ export class MapEditor {
     if (mode === this.mode) return;
     this.setHovered(null);
     this.mode = mode;
-    if (mode === "ground") {
+    if (mode !== "pieces") {
       this.armed = null;
       this.selected = null;
     }
+    if (mode !== "ways") this.wayEnd = null;
+    this.wayDrag = null;
     this.stroke = null;
     this.hoverStale = true;
     this.refresh();
@@ -346,10 +383,54 @@ export class MapEditor {
     this.refresh();
   }
 
-  /** Raise the ground with its faces made as `cliff`, or in the stone of the rise beside where it is null. */
+  /** Shape the land with its faces made as `cliff`, or in the stone of the rise beside where it is null. */
   setCliff(cliff: Cliff | null): void {
     this.cliff = cliff;
-    this.setBrush("up");
+    this.setBrush("land");
+  }
+
+  /** Make the land tool's square bigger or smaller, by `by` cells a side. */
+  sizeLand(by: number): void {
+    this.landSize = Math.min(MAX_LAND_SIZE, Math.max(1, this.landSize + by));
+    this.setBrush("land");
+  }
+
+  /** The land tool's square round a cell, on the grid. */
+  private landArea([x, z]: Cell): Cell[] {
+    const from = -Math.floor((this.landSize - 1) / 2);
+    const cells: Cell[] = [];
+    for (let dx = from; dx < from + this.landSize; dx++) {
+      for (let dz = from; dz < from + this.landSize; dz++) if (onGround(x + dx, z + dz)) cells.push([x + dx, z + dz]);
+    }
+    return cells;
+  }
+
+  /**
+   * The land a drag of the land tool makes, as RollerCoaster Tycoon 2's land
+   * tool does: each half storey up first brings the square level with its
+   * highest cell, then raises it, and each down first with its lowest, then
+   * lowers it.
+   */
+  private dragLand(clientY: number): void {
+    const drag = this.landDrag;
+    if (drag === null) return;
+    const steps = Math.round((drag.startY - clientY) / LAND_STEP_PIXELS);
+    const heights = drag.cells.map(([x, z]) => heightAt(drag.from, x, z));
+    const [low, high] = [Math.min(...heights), Math.max(...heights)];
+    const uneven = high > low ? 1 : 0;
+    const ground =
+      steps === 0 ? drag.from : levelled(drag.from, drag.cells, steps > 0 ? high + steps - uneven : low + steps + uneven, this.cliff ?? undefined);
+    if (ground === drag.ground) return;
+    drag.ground = ground;
+    this.markUnfitted(ground);
+    this.hoverStale = true;
+    this.ground.show(drawnWays(this.map.ways, ground).ground, this.pieces).then(
+      () => {
+        this.hoverStale = true;
+      },
+      (error: unknown) => this.listeners.failed(String(error)),
+    );
+    this.refresh();
   }
 
   /** Give cells a face, or take theirs away where it is null. */
@@ -464,6 +545,7 @@ export class MapEditor {
       return;
     }
     if (this.armed !== null) this.armed = null;
+    else if (this.mode === "ways") this.wayEnd = null;
     else if (this.mode === "ground") this.tile = null;
     else this.selected = null;
     this.refresh();
@@ -475,6 +557,7 @@ export class MapEditor {
     this.handles.dispose();
     this.hoverMaterial.dispose();
     this.unfittedMarks.geometry.dispose();
+    this.noFit.geometry.dispose();
   }
 
   private alter(placed: (p: Placement) => Placement, armed: (a: Armed) => Armed): void {
@@ -505,14 +588,19 @@ export class MapEditor {
 
   /** Make a map the editor's, tell the page, and draw it. */
   private show(map: MapDocument): void {
-    if (map.places !== this.map.places) this.pieces = piecesOf(map);
+    const drawn = drawnOf(map);
+    this.pieces = drawn.pieces;
+    this.wayCells = drawn.ways;
+    this.drawnGround = drawn.ground;
     this.map = map;
     if (this.selected !== null && placeOf(map, this.selected) === null) this.selected = null;
+    const end = this.wayEnd;
+    if (end !== null && !map.ways.some((c) => c.x === end.x && c.z === end.z)) this.wayEnd = null;
     this.hoverStale = true;
     this.listeners.changed(map);
-    this.markUnfitted(map.ground);
+    this.markUnfitted(drawn.ground);
     this.refresh();
-    Promise.all([this.layer.show(this.pieces), this.ground.show(map.ground, this.pieces)]).then(
+    Promise.all([this.layer.show(this.pieces), this.ground.show(drawn.ground, this.pieces)]).then(
       () => {
         // A later change may have been asked for while this one was drawn: only the editor's map now is told of.
         if (this.map !== map) return;
@@ -541,10 +629,12 @@ export class MapEditor {
         this.listeners.toggle();
         return;
       case "turn":
-        this.turn();
+        if (this.mode === "ways") this.turnWay(false);
+        else this.turn();
         return;
       case "turnBack":
-        this.turn(true);
+        if (this.mode === "ways") this.turnWay(true);
+        else this.turn(true);
         return;
       case "handles":
         this.switchHandles();
@@ -553,13 +643,16 @@ export class MapEditor {
         this.mirror();
         return;
       case "raise":
-        this.raise(shift ? FINE_RAISE_STEP : RAISE_STEP);
+        if (this.mode === "ways") this.stepChoice(1);
+        else this.raise(shift ? FINE_RAISE_STEP : RAISE_STEP);
         return;
       case "lower":
-        this.raise(-(shift ? FINE_RAISE_STEP : RAISE_STEP));
+        if (this.mode === "ways") this.stepChoice(-1);
+        else this.raise(-(shift ? FINE_RAISE_STEP : RAISE_STEP));
         return;
       case "remove":
-        this.remove();
+        if (this.mode === "ways") this.removeWay();
+        else this.remove();
         return;
       case "undo":
         this.undo();
@@ -573,19 +666,28 @@ export class MapEditor {
       case "ground":
         this.setMode(this.mode === "ground" ? "pieces" : "ground");
         return;
+      case "ways":
+        this.setMode(this.mode === "ways" ? "pieces" : "ways");
+        return;
       case "grass":
       case "dirt":
       case "water":
       case "empty":
-      case "up":
-      case "down":
+      case "land":
         this.setBrush(action);
+        return;
+      case "smaller":
+        this.sizeLand(-1);
+        return;
+      case "larger":
+        this.sizeLand(1);
         return;
       case "face":
         this.setFace(this.brush === "face" ? BRUSH_FACES[(BRUSH_FACES.indexOf(this.face) + 1) % BRUSH_FACES.length] : this.face);
         return;
       case "variant":
-        this.cycleVariant();
+        if (this.mode === "ways") this.cycleWayType();
+        else this.cycleVariant();
         return;
       case "eyedropper":
         this.eyedrop();
@@ -628,7 +730,8 @@ export class MapEditor {
       return cell === null ? null : (this.ground.tileAt(cell[0], cell[1]) ?? null);
     }
     const picked = this.layer.pick(this.hoverRay);
-    return picked === this.selected ? null : picked;
+    if (this.mode === "ways") return picked !== null && this.wayCells.has(picked) ? picked : null;
+    return picked === this.selected || (picked !== null && this.wayCells.has(picked)) ? null : picked;
   }
 
   /** Lighten what a click would select, or nothing. */
@@ -657,12 +760,10 @@ export class MapEditor {
     const stroke = this.stroke;
     if (stroke === null) return;
     const brush = this.brush;
-    const fresh = cells.filter(([x, z]) => !stroke.crossed.has(`${x},${z}`));
-    for (const [x, z] of fresh) stroke.crossed.add(`${x},${z}`);
+    for (const [x, z] of cells) stroke.crossed.add(`${x},${z}`);
     let ground: GroundLayer;
-    if (brush === "up") ground = raised(stroke.ground, fresh, stroke.step, this.cliff ?? undefined);
-    else if (brush === "down") ground = raised(stroke.ground, fresh, -stroke.step);
-    else if (brush === "face") ground = faced(stroke.ground, cells, this.face);
+    if (brush === "land") return;
+    if (brush === "face") ground = faced(stroke.ground, cells, this.face);
     else {
       ground = painted(stroke.ground, cells, brush);
       if (this.tile !== null) ground = withTile(ground, [...stroke.crossed].map(cellOfKey), this.tile);
@@ -671,7 +772,7 @@ export class MapEditor {
     stroke.ground = ground;
     this.markUnfitted(ground);
     this.hoverStale = true;
-    this.ground.show(ground, this.pieces).then(
+    this.ground.show(drawnWays(this.map.ways, ground).ground, this.pieces).then(
       () => {
         this.hoverStale = true;
       },
@@ -693,14 +794,14 @@ export class MapEditor {
 
   /** The height the pointer's cell is outlined at: what is about to be placed's, the ground's in that cell while it is painted, or else the grid's. */
   private level(): number {
-    if (this.mode === "ground") return this.hover === null ? 0 : heightAt(this.shownGround(), this.hover[0], this.hover[1]) / 2;
+    if (this.mode !== "pieces") return this.hover === null ? 0 : heightAt(this.shownGround(), this.hover[0], this.hover[1]) / 2;
     return this.armed?.y ?? 0;
   }
 
   /** The cell under the pointer: where a stroke under way goes on at its height; the ground's own, at its height, while it is painted; else where the pointer meets the height of what is placed. */
   private pointedCell(): [number, number] | null {
     if (this.stroke !== null) return this.cellAt(this.stroke.level);
-    return this.mode === "ground" ? cellOnGround(this.ray, this.shownGround()) : this.cellAt(this.armed?.y ?? 0);
+    return this.mode === "pieces" ? this.cellAt(this.armed?.y ?? 0) : cellOnGround(this.ray, this.shownGround());
   }
 
   /** Where the handles have put a piece: its cell from their stand-in's place, its height to the finest step, and its turn to a quarter. */
@@ -732,11 +833,19 @@ export class MapEditor {
       this.eyedrop();
       return;
     }
+    if (this.mode === "ways") {
+      this.wayDown(event);
+      return;
+    }
     if (this.mode === "ground") {
       const cell = this.pointedCell();
       if (cell === null) return;
-      const step = event.shiftKey ? HEIGHT_STEP.fine : HEIGHT_STEP.coarse;
-      this.stroke = { ground: this.map.ground, last: cell, crossed: new Set(), step, level: heightAt(this.map.ground, cell[0], cell[1]) / 2 };
+      if (this.brush === "land") {
+        this.landDrag = { cells: this.landArea(cell), from: this.map.ground, startY: event.clientY, ground: this.map.ground };
+        this.refresh();
+        return;
+      }
+      this.stroke = { ground: this.map.ground, last: cell, crossed: new Set(), level: heightAt(this.map.ground, cell[0], cell[1]) / 2 };
       this.paint([cell]);
       return;
     }
@@ -748,7 +857,12 @@ export class MapEditor {
     this.buttons = event.buttons;
     this.hoverStale = true;
     this.aim(event);
+    if (this.landDrag !== null) {
+      this.dragLand(event.clientY);
+      return;
+    }
     this.hover = this.pointedCell();
+    if (this.wayDrag !== null && this.hover !== null) this.wayDragTo(this.hover);
     const stroke = this.stroke;
     if (stroke !== null && this.hover !== null) {
       const cells = between(stroke.last, this.hover);
@@ -775,6 +889,20 @@ export class MapEditor {
       if (stroke.ground !== this.map.ground) this.commit(withGround(this.map, stroke.ground));
       return;
     }
+    const land = this.landDrag;
+    if (event.button === 0 && land !== null) {
+      this.landDrag = null;
+      if (land.ground !== this.map.ground) this.commit(withGround(this.map, land.ground));
+      else this.refresh();
+      return;
+    }
+    const drag = this.wayDrag;
+    if (event.button === 0 && drag !== null) {
+      this.wayDrag = null;
+      this.wayEnd = drag.end;
+      this.commit(withWays(this.map, drag.ways));
+      return;
+    }
     if (event.button === 1 && this.middlePress !== null) {
       const click = Math.hypot(event.clientX - this.middlePress.x, event.clientY - this.middlePress.y) <= CLICK_SLOP;
       this.middlePress = null;
@@ -788,8 +916,13 @@ export class MapEditor {
     const click = Math.hypot(event.clientX - this.press.x, event.clientY - this.press.y) <= CLICK_SLOP;
     this.press = null;
     if (!click) return;
+    if (this.mode === "ways") {
+      this.buildWay();
+      return;
+    }
     if (this.armed === null) {
-      this.selected = this.pick();
+      const picked = this.pick();
+      this.selected = picked !== null && this.wayCells.has(picked) ? null : picked;
       this.refresh();
       return;
     }
@@ -831,11 +964,33 @@ export class MapEditor {
     }
     this.handles.enabled = held !== null;
 
+    // The land tool's square, outlined at its highest cell: the one its drag shapes, or else the one round the cell under the pointer.
+    const square = this.mode === "ground" && this.brush === "land" ? (this.landDrag?.cells ?? (this.hover === null ? null : this.landArea(this.hover))) : null;
+    this.cellMark.scale.set(1, 1, 1);
+    if (this.active && square !== null && square.length > 0) {
+      const shown = this.landDrag?.ground ?? this.map.ground;
+      const [x0, z0] = [Math.min(...square.map(([x]) => x)), Math.min(...square.map(([, z]) => z))];
+      const [x1, z1] = [Math.max(...square.map(([x]) => x)), Math.max(...square.map(([, z]) => z))];
+      this.cellMark.visible = true;
+      this.cellMark.scale.set(x1 - x0 + 1, 1, z1 - z0 + 1);
+      this.cellMark.position.set(x0, Math.max(...square.map(([x, z]) => heightAt(shown, x, z))) / 2 + MARK_LIFT, z0);
+    }
+    const next = this.active && this.mode === "ways" && this.wayDrag === null ? this.nextStep() : null;
+    if (next !== null) {
+      this.cellMark.visible = true;
+      this.cellMark.position.set(next.cell.x, next.cell.y / 2 + MARK_LIFT, next.cell.z);
+    }
     const ghost: Placement | null =
       this.moving ??
-      (this.armed !== null && this.hover !== null
-        ? { ...this.armed, x: this.hover[0], z: this.hover[1] }
-        : null);
+      (this.mode === "ways"
+        ? next === null
+          ? null
+          : pieceOf([...this.map.ways, next.cell], next.cell)
+        : this.armed !== null && this.hover !== null
+          ? { ...this.armed, x: this.hover[0], z: this.hover[1] }
+          : null);
+    const end = this.wayEnd;
+    this.markNoFit(this.active && this.mode === "ways" && end !== null && next === null && this.wayDrag === null ? [end.x + DIRS[end.dir][0], end.z + DIRS[end.dir][1]] : null);
     this.showGhost(this.active ? ghost : null);
 
     const selected = this.selected;
@@ -853,6 +1008,8 @@ export class MapEditor {
       face: this.face,
       revealed: this.revealed,
       eyedropping: this.eyedropping,
+      way: this.mode === "ways" ? this.wayView() : null,
+      landSize: this.landSize,
     };
     const told = this.told;
     if (
@@ -869,12 +1026,168 @@ export class MapEditor {
       told.cliff === view.cliff &&
       told.face === view.face &&
       told.revealed === view.revealed &&
-      told.eyedropping === view.eyedropping
+      told.eyedropping === view.eyedropping &&
+      JSON.stringify(told.way) === JSON.stringify(view.way) &&
+      told.landSize === view.landSize
     ) {
       return;
     }
     this.told = view;
     this.listeners.view(view);
+  }
+
+  /** The cell the way would go on into, and where it goes on from there, or null where there is no way open or it can't go that way. */
+  private nextStep(): { cell: WayCell; end: WayEnd } | null {
+    return this.wayEnd === null ? null : stepFrom(this.wayEnd, this.wayType, CHOICES[this.wayChoice]);
+  }
+
+  private wayView(): WayView {
+    return { type: this.wayType, choice: this.wayChoice, has: CHOICES.map((c) => hasChoice(this.wayType, c)), open: this.wayEnd !== null, onSlope: this.wayEnd?.onSlope === true };
+  }
+
+  /** Have the next cell be flat or a slope up or down: `by` steps through the choices, from the steepest down to the steepest up. */
+  stepChoice(by: number): void {
+    this.setChoice(Math.min(CHOICES.length - 1, Math.max(0, this.wayChoice + by)));
+  }
+
+  setChoice(choice: number): void {
+    this.wayChoice = choice;
+    this.refresh();
+  }
+
+  /** Build the next cells of another type. */
+  setWayType(type: WayTypeName): void {
+    this.wayType = type;
+    this.refresh();
+  }
+
+  /** Build the next cells of the next type round. */
+  cycleWayType(): void {
+    this.setWayType(TYPE_NAMES[(TYPE_NAMES.indexOf(this.wayType) + 1) % TYPE_NAMES.length]);
+  }
+
+  /** Turn the way a quarter, anticlockwise seen from above or back, where it goes on from a flat cell: a slope can't turn. */
+  turnWay(back: boolean): void {
+    const end = this.wayEnd;
+    if (end === null || end.onSlope) return;
+    this.wayEnd = { ...end, dir: (end.dir + (back ? 3 : 1)) % 4 };
+    this.refresh();
+  }
+
+  /** Lay the next cell of the way, and go on from it. */
+  buildWay(): void {
+    const next = this.nextStep();
+    if (next === null) return;
+    this.wayEnd = next.end;
+    this.commit(withWays(this.map, laid(this.map.ways, next.cell)));
+  }
+
+  /**
+   * The way's cell under the pointer, and where the pointer meets it: a cell
+   * drawn as a piece of its own, or one that lies on the land, drawn as the
+   * land's own track. Null over anything else.
+   */
+  private wayUnder(ray: THREE.Raycaster): { cell: WayCell; point: THREE.Vector3 } | null {
+    const piece = hitOf(this.layer, ray);
+    const ground = hitOf(this.ground, ray);
+    const own = piece === null ? undefined : this.wayCells.get(piece.placement);
+    if (piece !== null && own !== undefined && (ground === null || piece.distance <= ground.distance)) return { cell: own, point: ray.ray.at(piece.distance, new THREE.Vector3()) };
+    if (ground === null) return null;
+    const { x, z } = ground.placement;
+    const cell = this.map.ways.find((c) => c.x === x && c.z === z && onLand(c, this.map.ground));
+    return cell === undefined ? null : { cell, point: ray.ray.at(ground.distance, new THREE.Vector3()) };
+  }
+
+  /** Go on from a way's cell: a flat one from its side nearest the pointer, a slope from its head or its foot, whichever is nearer. */
+  private continueFrom({ cell, point }: { cell: WayCell; point: THREE.Vector3 }): void {
+    const [dx, dz] = [point.x - (cell.x + 0.5), point.z - (cell.z + 0.5)];
+    if (cell.slope === undefined) {
+      const dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 1 : 3) : dz > 0 ? 0 : 2;
+      this.wayEnd = { x: cell.x, z: cell.z, y: cell.y, dir, onSlope: false };
+    } else {
+      const up = cell.up ?? 0;
+      const [ux, uz] = DIRS[up];
+      const toHead = dx * ux + dz * uz > 0;
+      this.wayEnd = { x: cell.x, z: cell.z, y: toHead ? cell.y + riseOf(cell) : cell.y, dir: toHead ? up : (up + 2) % 4, onSlope: true };
+    }
+    this.refresh();
+  }
+
+  /** Take away the way's cell under the pointer. */
+  private removeWay(): void {
+    if (this.pointer === null) return;
+    this.hoverRay.setFromCamera(this.pointer, this.camera);
+    const under = this.wayUnder(this.hoverRay);
+    if (under === null) return;
+    if (this.wayEnd !== null && this.wayEnd.x === under.cell.x && this.wayEnd.z === under.cell.z) this.wayEnd = null;
+    this.commit(withWays(this.map, this.map.ways.filter((c) => c !== under.cell)));
+  }
+
+  /**
+   * A press building ways: on the cell the way goes on into, build it once the
+   * button comes up as a click; on a way's cell, go on from it; on the land,
+   * start a way there, at the land's height, heading away from the camera, and
+   * lay level track at that height across every cell a drag crosses.
+   */
+  private wayDown(event: PointerEvent): void {
+    const next = this.nextStep();
+    const cell = cellOnGround(this.ray, this.drawnGround);
+    // The next cell is pointed at where it is drawn: at its foot's height or its head's, or on the land under it.
+    const onNext = (c: readonly [number, number] | null): boolean => next !== null && c !== null && c[0] === next.cell.x && c[1] === next.cell.z;
+    if (next !== null && (onNext(cell) || onNext(cellOn(this.ray, next.cell.y / 2)) || onNext(cellOn(this.ray, next.end.y / 2)))) {
+      this.press = { x: event.clientX, y: event.clientY };
+      return;
+    }
+    const under = this.wayUnder(this.ray);
+    if (under !== null) {
+      this.continueFrom(under);
+      return;
+    }
+    if (cell === null || this.ground.tileAt(cell[0], cell[1]) === undefined) return;
+    const y = heightAt(this.map.ground, cell[0], cell[1]);
+    const look = this.camera.getWorldDirection(new THREE.Vector3());
+    const dir = Math.abs(look.x) > Math.abs(look.z) ? (look.x > 0 ? 1 : 3) : look.z > 0 ? 0 : 2;
+    const end: WayEnd = { x: cell[0], z: cell[1], y, dir, onSlope: false };
+    this.wayDrag = { last: cell, ways: laid(this.map.ways, { x: cell[0], z: cell[1], y, type: "track" }), end };
+    this.drawWays(this.wayDrag.ways);
+  }
+
+  /** A drag laying flat cells goes on to the cell under the pointer, by every cell between, each heading the way it went. */
+  private wayDragTo(to: Cell): void {
+    const drag = this.wayDrag;
+    if (drag === null || (to[0] === drag.last[0] && to[1] === drag.last[1])) return;
+    let [px, pz] = drag.last;
+    for (const [x, z] of between(drag.last, to)) {
+      const dir = DIRS.findIndex(([dx, dz]) => dx === x - px && dz === z - pz);
+      drag.ways = laid(drag.ways, { x, z, y: drag.end.y, type: "track" });
+      drag.end = { x, z, y: drag.end.y, dir: dir < 0 ? drag.end.dir : dir, onSlope: false };
+      [px, pz] = [x, z];
+    }
+    drag.last = to;
+    this.drawWays(drag.ways);
+  }
+
+  /** Draw ways being laid, before they are one change. */
+  private drawWays(ways: readonly WayCell[]): void {
+    const drawn = drawnWays(ways, this.map.ground);
+    const pieces = [...piecesOf(this.map), ...drawn.pieces];
+    Promise.all([this.layer.show(pieces), this.ground.show(drawn.ground, pieces)]).then(
+      () => {
+        this.hoverStale = true;
+      },
+      (error: unknown) => this.listeners.failed(String(error)),
+    );
+  }
+
+  /** Cross out the cell a way leads into where no piece fits, or nothing. */
+  private markNoFit(cell: readonly [number, number] | null): void {
+    this.noFit.visible = cell !== null;
+    if (cell === null) return;
+    const [x, z] = cell;
+    const y = heightAt(this.map.ground, x, z) / 2 + MARK_LIFT;
+    const [a, b, c, d] = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([dx, dz]) => new THREE.Vector3(x + dx, y, z + dz));
+    this.noFit.geometry.dispose();
+    this.noFit.geometry = new THREE.BufferGeometry().setFromPoints([a, b, b, c, c, d, d, a, a, c, b, d]);
   }
 
   /** Show a see-through copy of a piece where it would stand, or none. Each piece's ghost loads once. */

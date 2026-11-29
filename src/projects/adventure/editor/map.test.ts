@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { codeGround, GROUND_SIDE } from "../ground";
 import { PATHS } from "../town";
-import { added, codeMap, parseMap, serializeMap } from "./map";
+import { added, codeMap, parseMap, serializeMap, withWays as withWaysOf } from "./map";
 
 const read = (text: string) => parseMap(JSON.parse(text));
 const withPiece = (piece: Record<string, unknown>) => ({ version: 1, places: [{ name: "TREES", placements: [piece] }] });
@@ -15,12 +15,24 @@ const withHeights = (ground: Record<string, unknown>) => ({
   ground: { rows: GRASS_ROWS, heights: DIGITS("0".repeat(GROUND_SIDE)), cliffs: GRASS_ROWS.map((row) => row.replace(/\./g, "p")), variants: [], faces: [], ...ground },
 });
 
+/** A version 5 map with ways, on a version 4 map's ground. */
+const withWays = (ways: unknown) => ({ ...withHeights({}), version: 5, ways });
+
 describe("a map's file", () => {
   it("carries the code's town and ground through save and load unchanged", () => {
     const map = codeMap();
     const again = read(serializeMap(map));
     expect(again).toEqual(map);
     expect(serializeMap(again)).toBe(serializeMap(map));
+  });
+
+  it("carries ways through save and load", () => {
+    const map = withWaysOf(codeMap(), [{ x: 1, z: 2, y: 0, type: "track" }, { x: 1, z: 3, y: 0, type: "stone steps", slope: "steep", up: 0 }, { x: 1, z: 4, y: 2, type: "track" }]);
+    expect(read(serializeMap(map))).toEqual(map);
+  });
+
+  it("reads a map of version 4, from before ways, with none", () => {
+    expect(parseMap(withHeights({})).ways).toEqual([]);
   });
 
   it("carries a piece's texture through save and load", () => {
@@ -57,16 +69,20 @@ describe("a map's file", () => {
     ["a cell that isn't a number", withPiece({ piece: "tree", x: "1", z: 0 }), "number x"],
     ["half a turn", withPiece({ piece: "tree", x: 0, z: 0, turn: 0.5 }), "turn"],
     ["a mirror that isn't true or false", withPiece({ piece: "tree", x: 0, z: 0, mirror: 1 }), "mirror"],
-    ["another format's version", { version: 5, places: [] }, "version"],
+    ["another format's version", { version: 6, places: [] }, "version"],
     ["a texture the town kit hasn't", withPiece({ piece: "roof", x: 0, z: 0, texture: "variation-z" }), "variation-z"],
     ["a texture on a Nature Kit piece", withPiece({ piece: "grass", x: 0, z: 0, texture: "variation-a" }), "Nature Kit"],
     ["a place named twice", { version: 1, places: [{ name: "INN", placements: [] }, { name: "INN", placements: [] }] }, "named twice"],
     ["a version 2 map without its ground", { version: 2, places: [] }, "ground"],
     ["a mark that is no kind of ground", withGround({ rows: [...GRASS_ROWS.slice(1), `${".".repeat(GROUND_SIDE - 1)}?`], variants: [] }), "no kind"],
     ["a tile chosen for grass", withGround({ rows: GRASS_ROWS, variants: [{ x: 0, z: 0, tile: "Rocks" }] }), "grass"],
-    ["a height that is no digit", withHeights({ heights: DIGITS(`${"0".repeat(GROUND_SIDE - 1)}a`) }), "no digit"],
+    ["a height that is no mark", withHeights({ heights: DIGITS(`${"0".repeat(GROUND_SIDE - 1)}A`) }), "no mark"],
     ["a raised empty cell", withHeights({ rows: [...GRASS_ROWS.slice(1), `${".".repeat(GROUND_SIDE - 1)}x`], heights: DIGITS(`${"0".repeat(GROUND_SIDE - 1)}2`) }), "empty"],
     ["a face that is none", withHeights({ faces: [{ x: 0, z: 0, face: "door" }] }), "no face"],
+    ["a slope its type has no piece for", withWays([{ x: 0, z: 0, y: 0, type: "stone steps", slope: "gentle", up: 0 }]), "no piece"],
+    ["a slope with no way up", withWays([{ x: 0, z: 0, y: 0, type: "stone steps", slope: "steep" }]), "no way up"],
+    ["two way cells at one place", withWays([{ x: 0, z: 0, y: 2, type: "track" }, { x: 0, z: 0, y: 2, type: "track" }]), "second cell"],
+    ["a way cell off the ground", withWays([{ x: 999, z: 0, y: 0, type: "track" }]), "not a cell"],
   ])("refuses %s, saying what", (_, file, says) => {
     expect(() => parseMap(file)).toThrow(says);
   });

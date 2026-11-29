@@ -19,8 +19,12 @@ export type GroundKind = "grass" | "dirt" | "water" | "empty";
 export const GROUND_MARKS: Readonly<Record<GroundKind, string>> = { grass: ".", dirt: "d", water: "w", empty: "x" };
 const KIND_OF_MARK: Readonly<Record<string, GroundKind | undefined>> = { ".": "grass", d: "dirt", w: "water", x: "empty" };
 
-/** The highest a cell rises, in half storeys: its height is one digit. */
-export const MAX_HEIGHT = 9;
+/** The highest a cell rises, in half storeys: its height is one mark, 0 to 9 and then a to z. */
+export const MAX_HEIGHT = 35;
+
+/** A height's mark, and a mark's height. */
+const heightMark = (height: number): string => height.toString(36);
+const markHeight = (mark: string): number => parseInt(mark, 36);
 
 /**
  * Each way of making a raised cell's faces by its mark in a row of cliffs: the
@@ -58,7 +62,7 @@ export const VARIANT_TILES: ReadonlySet<string> = new Set(Object.values(VARIANTS
 export interface GroundLayer {
   /** Each cell's kind (`GROUND_MARKS`). */
   readonly cells: string;
-  /** Each cell's height in half storeys, a digit; an empty cell's is 0. */
+  /** Each cell's height in half storeys, a mark of 0 to 9 and then a to z; an empty cell's is 0. */
   readonly heights: string;
   /** How the faces round each cell are made where it stands above its neighbours (`p`, `l`, `s`, and in capitals for red rock). */
   readonly cliffs: string;
@@ -96,7 +100,7 @@ export function kindAt(ground: GroundLayer, x: number, z: number): GroundKind {
 
 /** A cell's height in half storeys: 0 off the ground and where it is empty. */
 export function heightAt(ground: GroundLayer, x: number, z: number): number {
-  return inGrid(x, z) ? Number(ground.heights[indexOf(x, z)]) : 0;
+  return inGrid(x, z) ? markHeight(ground.heights[indexOf(x, z)]) : 0;
 }
 
 /** The ground as the cliffs read it. */
@@ -121,7 +125,7 @@ function joins(ground: GroundLayer, x: number, z: number): Has {
     if (!inGrid(nx, nz)) return false;
     const j = indexOf(nx, nz);
     if (ground.cells[j] !== mark) return false;
-    return ground.heights[j] === height || (mark === GROUND_MARKS.water && ground.heights[j] < height);
+    return ground.heights[j] === height || (mark === GROUND_MARKS.water && markHeight(ground.heights[j]) < markHeight(height));
   };
 }
 
@@ -213,11 +217,22 @@ export function tileIndex(x: number, z: number): number {
   return (x - GROUND.min) * GROUND_SIDE + (z - GROUND.min);
 }
 
-/** Where steps or a ramp placed on the map have their foot, by `x,z,height` in half storeys: what an end of a way at that height runs out level onto. */
+/** The Nature Kit's climbs, and how far each rises in half storeys: a track runs out level onto its head as onto its foot. */
+const CLIMB_RISE = /^cliff_(steps|blockSlopeWalls|blockSlopeHalfWalls)_/;
+
+/**
+ * Where steps or a ramp placed on the map have their foot, by `x,z,height` in
+ * half storeys: what an end of a way at that height runs out level onto; and
+ * for the Nature Kit's climbs, their head too.
+ */
 export function rampsOf(placements: readonly Placement[]): Set<string> {
   const ramps = new Set<string>();
   for (const p of placements) {
-    if (RAMP.test(p.piece)) ramps.add(`${Math.floor(p.x + 0.5)},${Math.floor(p.z + 0.5)},${Math.max(0, Math.round((p.y ?? 0) * 2))}`);
+    if (!RAMP.test(p.piece)) continue;
+    const [x, z, foot] = [Math.floor(p.x + 0.5), Math.floor(p.z + 0.5), Math.max(0, Math.round((p.y ?? 0) * 2))];
+    ramps.add(`${x},${z},${foot}`);
+    const climb = CLIMB_RISE.exec(p.piece);
+    if (climb !== null) ramps.add(`${x},${z},${foot + (climb[1] === "blockSlopeHalfWalls" ? 1 : 2)}`);
   }
   return ramps;
 }
@@ -317,16 +332,25 @@ export function painted(ground: GroundLayer, cells: readonly Cell[], kind: Groun
  * outward keeps its stone. The same ground when nothing changes.
  */
 export function raised(ground: GroundLayer, cells: readonly Cell[], by: number, cliff?: Cliff): GroundLayer {
+  return reheighted(ground, cells, (from) => from + by, cliff);
+}
+
+/** The ground with cells set to one height, in half storeys, as `raised` raises them. */
+export function levelled(ground: GroundLayer, cells: readonly Cell[], height: number, cliff?: Cliff): GroundLayer {
+  return reheighted(ground, cells, () => height, cliff);
+}
+
+function reheighted(ground: GroundLayer, cells: readonly Cell[], toOf: (from: number) => number, cliff?: Cliff): GroundLayer {
   const heights = ground.heights.split("");
   const cliffs = ground.cliffs.split("");
   const changed: Cell[] = [];
   for (const [x, z] of distinct(cells)) {
     const i = indexOf(x, z);
     if (ground.cells[i] === GROUND_MARKS.empty) continue;
-    const from = Number(ground.heights[i]);
-    const to = Math.min(MAX_HEIGHT, Math.max(0, from + by));
+    const from = markHeight(ground.heights[i]);
+    const to = Math.min(MAX_HEIGHT, Math.max(0, toOf(from)));
     if (to === from) continue;
-    heights[i] = String(to);
+    heights[i] = heightMark(to);
     if (cliff !== undefined && to > from) cliffs[i] = markOfCliff(cliff);
     else if (from === 0) {
       const beside = [[1, 0], [0, -1], [-1, 0], [0, 1]]
@@ -390,7 +414,7 @@ export function rowsOf(marks: string): string[] {
 
 /** Whether a mark names a kind, a height or a cliff. */
 export const isGroundMark = (mark: string): boolean => KIND_OF_MARK[mark] !== undefined;
-export const isHeightMark = (mark: string): boolean => /^[0-9]$/.test(mark) && Number(mark) <= MAX_HEIGHT;
+export const isHeightMark = (mark: string): boolean => /^[0-9a-z]$/.test(mark) && markHeight(mark) <= MAX_HEIGHT;
 export const isCliffMark = (mark: string): boolean => CLIFF_OF_MARK[mark] !== undefined;
 
 /** Whether a cell lies on the ground. */
@@ -416,7 +440,7 @@ export function codeGround(paths: readonly (readonly Cell[])[]): GroundLayer {
     const cells = riseCells(rise);
     for (const [cell, { height, cliff }] of cells.heights) {
       const [x, z] = cell.split(",").map(Number);
-      heights[indexOf(x, z)] = String(height);
+      heights[indexOf(x, z)] = heightMark(height);
       cliffs[indexOf(x, z)] = markOfCliff(cliff);
     }
     for (const [cell, face] of cells.faces) faces[cell] = face;

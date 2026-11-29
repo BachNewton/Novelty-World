@@ -13,7 +13,7 @@ The hard part is knowing which pieces join which, in three dimensions, for every
 - A way piece fills one or more cells. On each side of each cell it fills, where a player can walk across that side, its socket is the height of its walking surface at that side's middle (and how wide the walkable stretch is). A side nothing can be walked across has no socket.
 - Two pieces join across a side when their sockets there are at the same height. That is the whole rule. Width counts by the stretches of the side a body crosses: two sockets meet stretch for stretch, or one is open across its whole side (level ground, a landing) and the other's stretches all lie at its height, so a narrow flight lands on a landing but not on a wider flight, and a narrow footbridge joins a broad street only through a landing or the street's open side. A flight of stairs is a piece with a socket low on one side and high on the opposite one; a landing has all four sockets at one height; a bridge's span has sockets at each end, over a cell whose ground is lower.
 - The land has sockets too: flat ground offers one on every side at its height. So a way joins the land wherever their heights meet, and a climb is any chain of way pieces from one height to another.
-- **Everything is held up.** Sockets meeting is half of a join; the other half is that every piece stands on something, down to the ground. Ground can't float: a tile of the ground is never placed at a height but lies on its cell raised to it, with the cliffs the heights derive round it. Any other piece at a height stands on supports (blocks, plinths: pieces measured to carry a standing surface over their cell from their foot). If what holding a piece up needs would cut through the piece beside it (a cliff under raised ground through the flight beside it), the join is no join. The builder offers only joins that keep both rules, and V and its choices come only from them; which of the valid pieces is used is the owner's taste, never a rule.
+- **The terrain is the player's, not the builder's.** The terrain and the ways are two systems: the player shapes the land and lays ways, and the builder neither adds land, a block or a support to hold a way up nor asks what is under a piece. Whether a way stands on the land or hangs in the air is the player's to see and shape. A way may change how the land under it is drawn, since the art goes together that way (a dirt track sunk into a plateau's grass, a flight standing in the place of the cliff face it climbs), but never its heights. The builder lays only pieces whose sockets meet.
 
 The catalogue of every piece's sockets is built by a tool from the kits' files, like `town-variants.ts`, and checked: a piece meant to be walked whose sockets come out wrong (a way with none, a flight that can't be got onto, a socket off the drawn surface) is listed for a look. A new pack is measured, not described. A way is laid at the ground's levels, half a storey apart, so a join's height is the level that brings its sockets together.
 
@@ -28,32 +28,34 @@ The owner sees the socket system work before anything is built on it, in a debug
 
 The player can walk the joins on the bench, too: what the sockets say is walkable is what the collision stand-ins hold up.
 
-## Several valid pieces: V, as on the paths
+## Type, direction and slope, as RCT2 builds a path
 
-Where more than one piece fits a cell's sockets (stone stairs, timber stairs, the Nature Kit's cliff steps, a road slope; a plain landing or one with a rail), the builder lays the plain one, and V on the cell gives the next that fits, as it does for the path tiles today. A cell remembers what it was given while its sockets still allow it. The eyedropper picks up a way piece as its style, and the builder carries on in it: pick up timber stairs and the next climb is timber. So the rule for which piece is valid is mechanical (the sockets match), and which of the valid ones is used is the owner's choice, with a plain default.
+A way is built as RollerCoaster Tycoon 2 builds a footpath, and looks it: a cell at a time, each of a **type**, going a **direction**, on a **slope**.
+
+- **Direction and slope are abstract.** A direction is one of the four ways; a slope is level, or gentle or steep, up or down. Steep is a storey; gentle is less, however far the type's gentle piece rises.
+- **A type is art.** It has a piece for some slopes and not others, and the builder looks it up: the Nature Kit's dirt track is level only; its stone and red-rock ramps are gentle (the half ramp) and steep (the walled ramp); its stone and red-rock steps are steep. A slope a type has no piece for can't be built, and its button is greyed out. The town's paving (level, and its gentle sloped paving) and its stairs come as types of their own.
+- **Shapes join themselves.** A level cell's tile is chosen from which of its sides join a neighbour of the way, as the dirt track's tiles are: the player never picks a corner or a junction. Where a type has no tile for a shape, the cell is crossed out in orange.
+- **Building on.** From a way's open end the player chooses the type, the slope (R and F) and the direction (Q and E; a slope can't turn), and builds the next cell, shown see-through before it goes down. Clicking the land starts a way, and dragging over level land lays the track across it.
+
+## The land, as RCT2 shapes it
+
+The terrain has a tool of its own in the same spirit: the player picks a style (the rock its cliffs are made of) and a square's size, the square under the pointer is highlighted, and pressing on it and dragging up raises it, dragging down lowers it, half a storey a step: the first step up brings an uneven square level with its highest cell, and the first step down with its lowest. Land rises to `MAX_HEIGHT`.
 
 ## Heights the builder never asks about
 
 The builder never shows a height or offers a choice of one. The player builds on what they can see:
 
 - **On what is under the pointer.** Ground, a terrace, a wall's walk, a block's top: a way goes on the surface pointed at, at its height, whatever that height is.
-- **A piece at a time, as RCT2 builds a path.** The player sees the pieces they want and joins them up one cell at a time, the way growing as they go: from a way's open end, the next cell offers only the pieces whose sockets fit that end and that can be held up there, in the style being built (a flight up, a landing, a turn, the town's gentle paving ramp), and the player picks. The builder never plans a route or chains pieces on its own, mixing art just because the geometry meets; the choice of each piece is the player's, among the valid. Where nothing fits, it says so with the orange cross.
-- **The heights come from the art.** The kits can't change, so the heights a way can reach are whatever their climbs add up to, measured from the pieces (a storey, a half storey, the paving ramp's lesser rise), never a grid chosen for them. They stay inside the builder: how it knows what fits, never a list the player picks from.
-- **Which support is an art choice, so it is the player's.** A piece placed above what is under it stands on a support the builder offers from those that really hold it up there (a stack of blocks, raised ground with its cliffs, the Mini Forest's frame of posts, a block of rock), the default the one last used in that style, or else its own kit's; V steps through the others, shown see-through, and the eyedropper takes one up. Each style remembers its own.
-- **Supports may be sunk.** Where no support stands exactly as tall as a way needs, the builder sinks one into the ground so its top meets the way, as the guildhall's terrace is built on half blocks sunk under the street. The ground holds a sunk support, so it is held up.
-- **Only the top surface offers a way.** In a cell where a way lies on a support, the support's buried top is no way: what is walked on is what joins.
+- **The heights come from the art.** The heights a way reaches are whatever its slopes add up to, measured from the pieces, never a grid chosen for them.
+- **The player fits the land and the way together.** To reach a plateau or a mountain's top, the player builds the way up and shapes the land round it, in whichever order they like.
+- **Only the top surface offers a way.** In a cell where one piece lies on another, what is walked on is what joins.
 - **A step a walker doesn't notice is no step.** Sockets meet within what the player's round foot rides over in play (`MEET`, from the physics), so a plank floor laid on a storey meets the stair up to it, as the inn's balcony does.
-
-## Drawing a way
-
-- **Extend from an open end, a cell at a time.** The next piece is shown see-through where it would go, from the pieces that fit; the player turns through them (V, or up, level and down as RCT's buttons) and places it, and the way's new end is where the next starts. Flat stretches over level ground may be dragged out cell by cell in the same piece.
-- **Off the land**, a piece placed higher than the ground under it stands on supports the builder puts under it; it never decides to climb on the player's behalf.
-- **Over water or a drop** the route becomes a bridge where the style has one.
-- **Undo** takes the whole stroke back, as with the ground's.
+- **Nothing on the player's behalf**: the builder never decides to climb, nor raises anything to meet a way. Over water or a drop, a bridge is one more piece a style may offer.
+- **Undo** takes back a cell, or a whole drag.
 
 ## In the map's file
 
-A way is cells, each with the piece it is (or a plain default) and its height, like the ground's chosen tiles; the faces list loses steps and ramps. Caves and cut corners stay as decorations of a cliff, set as today.
+The ways are a list of cells beside the ground, each its place, the height of its foot in half storeys, its type, and for a slope which and the way it climbs (`way-layer.ts`, from the map's version 5). Once the ground's dirt and water and its steps and ramp faces move into ways, the faces list loses steps and ramps; caves and cut corners stay as decorations of a cliff.
 
 ## Every family of joining pieces
 
@@ -66,9 +68,17 @@ Sockets cover them all, so they are one tool, not one each. A flat way is a styl
 
 ## A first slice
 
-Ways on the land only: drag a route, climbs laid where the land changes height, V among the pieces that fit, the eyedropper's style. Raised walks with supports, bridges and cuts come after, on the same sockets.
+The Nature Kit's types: its dirt track, whose level tiles already join themselves, and its ramps and steps in grey stone and red rock, built a cell at a time and the track dragged out over level land; ways a layer of their own in the map's file; and the land tool. The town's paving and stairs, water, and the eyedropper taking up a way's type come after.
+
+## Terrain, ways and things
+
+A map is three things, each with a tool of its own:
+
+- **Terrain**: the land. How high each cell is and what holds things up; its cliffs follow from its heights. Raised, lowered, taken away to shape the map's edge, and grown to extend it.
+- **Ways**: what is laid on the terrain or sunk into it to go along or between heights: dirt tracks, paving, plank paths, stairs, slopes, ramps, bridges, and water. A way is a layer of its own over the terrain, as RCT's paths are; today's dirt and water kinds, the ground's steps and ramp faces, and the kits' stairs and paving placed as pieces all move into it.
+- **Things**: what stands on the terrain or a way and is no way to anywhere: buildings, trees, fences, lamps, props. The palette, less its ways.
 
 ## To settle
 
-- Whether a way is a layer of its own beside the ground's (as in RCT) or a kind of ground.
+- Whether the Nature Kit's blocks, which are land and so terrain, become finer heights the terrain draws itself, or stay pieces the player sets on the land. Either way the player places them; the builder never does.
 - What the editor shows while drawing: the see-through route, the height of the cell under the pointer, the sockets on offer.

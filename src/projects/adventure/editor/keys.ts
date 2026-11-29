@@ -3,11 +3,14 @@
  * with the label each key's glyph shows. Ctrl and Shift change some: Ctrl with
  * Z undoes and with Y redoes, and Shift raises and lowers by a finer step. Q
  * and E turn a piece either way, beside WASD, which slide the camera. G
- * switches between placing pieces and painting the ground, 1 to 4 pick the
- * kind the brush paints, 5 and 6 a brush that raises or lowers the ground, 7
- * a brush that gives cells a face (again, the next face), and V gives a cell
- * the next tile the kit makes for its shape. I, as in an image editor's
- * eyedropper, picks up whatever is under the pointer to make more of it.
+ * switches between placing pieces and painting the ground, and B to building
+ * ways. 1 to 4 pick the kind the brush paints, 5 the land tool, which raises
+ * or lowers a square of the ground as the pointer drags up or down ([ and ]
+ * its size), 7 a brush that gives cells a face (again, the next face), and V
+ * gives a cell the next tile the kit makes for its shape. Building ways, V is
+ * the next type, R and F a steeper slope up or down, and Q and E turn the
+ * way. I, as in an image editor's eyedropper, picks up whatever is under the
+ * pointer to make more of it.
  */
 export const EDIT_KEYS = {
   toggle: { code: "KeyM", label: "M" },
@@ -22,12 +25,14 @@ export const EDIT_KEYS = {
   redo: { code: "KeyY", label: "Y" },
   drop: { code: "Escape", label: "Esc" },
   ground: { code: "KeyG", label: "G" },
+  ways: { code: "KeyB", label: "B" },
   grass: { code: "Digit1", label: "1" },
   dirt: { code: "Digit2", label: "2" },
   water: { code: "Digit3", label: "3" },
   empty: { code: "Digit4", label: "4" },
-  up: { code: "Digit5", label: "5" },
-  down: { code: "Digit6", label: "6" },
+  land: { code: "Digit5", label: "5" },
+  smaller: { code: "BracketLeft", label: "[" },
+  larger: { code: "BracketRight", label: "]" },
   face: { code: "Digit7", label: "7" },
   variant: { code: "KeyV", label: "V" },
   eyedropper: { code: "KeyI", label: "I" },
