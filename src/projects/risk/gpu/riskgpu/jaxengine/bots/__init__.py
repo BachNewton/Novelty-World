@@ -1,7 +1,7 @@
 """The league's fixed bots on the JAX engine: `greedy` and GD's four Expert personas, ports of the
 PyTorch bots' graphable forms (`bots/greedy.py`, `bots/gd.py`'s `gd_bot_graphable`), move for move.
 
-    bots = make_bots(board, tables)  # tables: the PyTorch `BlitzTables`, read once on the host
+    bots = make_bots(board, tables, jnp.float32)  # tables: the PyTorch `BlitzTables`, read once on the host
     moves = bots["gd-stacker"](s, log, keys)  # the play loop's `Bot(move, cap)` hook (`loop.py`)
 
 A bot is a pure function of the games' state, their turn so far and one PRNG key per row
@@ -16,11 +16,14 @@ The bots come jitted. Defensive, Continental and Aggressive are one function of 
 (`gd_base`, the weights traced), so they compile once between them, and a caller may serve all
 three personas' rows in one call with `gd_base` and `weights_of`.
 
-The bots compute in float64, as the ports and the TypeScript do, inside `jax.enable_x64` whatever
-the caller's precision, and match the ports bit for bit where each float operation is rounded on
-its own. XLA on a CPU with FMA fuses a multiply and an add into one rounding unless its instruction
-set is capped below FMA (`--xla_cpu_max_isa=AVX`, as the tests and `check` run); a backend that
-fuses them can break a near-tie the other way, never a rule.
+The bots compute in the float type they are built for (`numeric.precision`). In float64, the
+default, they compute as the ports and the TypeScript do, inside `jax.enable_x64` whatever the
+caller's precision, and match the ports bit for bit where each float operation is rounded on its
+own. XLA on a CPU with FMA fuses a multiply and an add into one rounding unless its instruction set
+is capped below FMA (`--xla_cpu_max_isa=AVX`, as the tests and `check` run); a backend that fuses
+them can break a near-tie the other way, never a rule. A TPU emulates float64 in software, so the
+league there builds them in float32, every number in 32 bits: the same legal play, a persona's
+near-ties broken either way (`check precision` reads how often).
 """
 
 from collections.abc import Callable
@@ -50,8 +53,8 @@ def seeds_of(keys: jnp.ndarray) -> jnp.ndarray:
     return jax.vmap(lambda k: jax.random.bits(k, (), jnp.uint32))(keys)
 
 
-def make_bots(board: Board, tables: BlitzTables) -> dict[str, Move]:
-    data, rules = BotData(board, tables), Rules(board)
+def make_bots(board: Board, tables: BlitzTables, dtype=jnp.float64) -> dict[str, Move]:
+    data, rules = BotData(board, tables, dtype), Rules(board)
 
     def persona(weights, s, log, keys):
         return gd_base(data, weights, s, rules.options(s), log, seeds_of(keys))

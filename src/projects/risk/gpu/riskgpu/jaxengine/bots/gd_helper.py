@@ -16,7 +16,7 @@ from ...bots.gd_odds import FROUND_09
 from ...bots.gd_odds import fround as fround_scalar
 from .data import SUPERIOR_REQUIRED, BotData
 from .gd_board import GDBoard
-from .numeric import F64, I32, at, column, count, div, f64, fround, round_half_even
+from .numeric import I32, at, column, count, div, fround, real, real_dtype, round_half_even
 
 # The Expert multiplier of `GetAttackTurnsLimit`.
 EXPERT_ATTACK_TURNS = 0.75
@@ -60,7 +60,11 @@ class Helper:
         """`idealAttackUnits(defend, threshold)` elementwise."""
         known = self.data.ideal[threshold]
         bound = self.data.bound
-        scaled = jnp.minimum((known[bound].astype(jnp.int64) * defend + bound // 2) // bound, INT_MAX).astype(I32)
+        # ⌊(top·d + ⌊bound/2⌋) / bound⌋ capped at INT_MAX, in 32 bits: with d = q·bound + r it is
+        # top·q + ⌊(top·r + ⌊bound/2⌋) / bound⌋.
+        top = known[bound]
+        q, r = defend // bound, defend % bound
+        scaled = jnp.where(q > (INT_MAX - top) // top, INT_MAX, top * q + (top * r + bound // 2) // bound)
         return jnp.where(defend > bound, scaled, known[jnp.clip(defend, 0, bound)])
 
     # --- the board -------------------------------------------------------------------------------
@@ -86,7 +90,7 @@ class Helper:
 
     def attack_turns_limit(self, multiplier: float, most: float):
         """`GetAttackTurnsLimit(multiplier, max)` at Expert, `[B]`."""
-        r = f64(self.attacks_this_turn) * EXPERT_ATTACK_TURNS * multiplier
+        r = real(self.attacks_this_turn) * EXPERT_ATTACK_TURNS * multiplier
         r = jnp.where(0 > r, 0.0, jnp.where(r > most, most, r))
         return jnp.where(self.conquered_this_turn == 0, 0.0, r)
 
@@ -114,7 +118,7 @@ class Helper:
         """`GetBattleSuccessMin(territory, unitsAttack)`: 1 with no enemy neighbour."""
         s_, n, enemy = self.enemy_slots(s)
         v = self.battle_success_units(s_, n, jnp.broadcast_to(units_attack[..., None], n.shape), enemy)
-        least = jnp.ones(s.shape, F64)
+        least = jnp.ones(s.shape, real_dtype())
         for k in range(n.shape[-1]):
             least = jnp.where(enemy[..., k] & ~(v[..., k] > least), v[..., k], least)
         return least
@@ -123,7 +127,7 @@ class Helper:
         """`GetBattleSuccessMax(territory)`: 0 with no enemy neighbour."""
         s_, n, enemy = self.enemy_slots(s)
         v = self.battle_success(s_, n, enemy)
-        most = jnp.zeros(s.shape, F64)
+        most = jnp.zeros(s.shape, real_dtype())
         for k in range(n.shape[-1]):
             most = jnp.where(enemy[..., k] & ~(most > v[..., k]), v[..., k], most)
         return most
@@ -167,11 +171,11 @@ class Helper:
         """`GetChanceEliminatePlayerTo(source, enemy)`."""
         board = self.board
         mine = self.owner(src)
-        my_c = f64(board.countries_owned(mine))
-        my_u = f64(board.total_units(mine))
-        e_c = f64(board.countries_owned(enemy))
-        e_u = f64(board.total_units(enemy))
-        units = f64(self.units(src))
+        my_c = real(board.countries_owned(mine))
+        my_u = real(board.total_units(mine))
+        e_c = real(board.countries_owned(enemy))
+        e_u = real(board.total_units(enemy))
+        units = real(self.units(src))
         a = clamp01(div(my_c - e_c, my_c))
         b = clamp01(div(my_u - e_u, my_u))
         c = clamp01(div(units - e_u, units))
@@ -186,7 +190,7 @@ class Helper:
         """`GetChanceEliminatePlayerFrom(source)`."""
         s_, n, enemy = self.enemy_slots(src)
         v = self.chance_eliminate_player_to(s_, self.owner(n))
-        m = jnp.zeros(src.shape, F64)
+        m = jnp.zeros(src.shape, real_dtype())
         for k in range(n.shape[-1]):
             m = jnp.where(enemy[..., k] & ~(m > v[..., k]), v[..., k], m)
         return m
@@ -196,8 +200,8 @@ class Helper:
         board = self.board
         ideal = self.ideal_attack_units(self.units(src))
         enemy = self.owner(tgt)
-        s = f64(jnp.maximum(self.units(tgt), 3))
-        s = s + round_half_even(fround(f64(board.income(enemy)) * fround_scalar(0.4)))
+        s = real(jnp.maximum(self.units(tgt), 3))
+        s = s + round_half_even(fround(real(board.income(enemy)) * fround_scalar(0.4)))
         cards = board.cards(enemy)
         s = s + jnp.where(cards == 3, 2.0, jnp.where(cards == 4, 4.0, jnp.where(cards == 5, 6.0, 0.0)))
         s = jnp.where(column(board.next_player, enemy) == enemy, round_half_even(s * 1.5), s)
@@ -207,7 +211,7 @@ class Helper:
         """`GetEnemyStrength(source)`."""
         s_, n, enemy = self.enemy_slots(src)
         v = self.enemy_strength_of(s_, n)
-        m = jnp.zeros(src.shape, F64)
+        m = jnp.zeros(src.shape, real_dtype())
         for k in range(n.shape[-1]):
             m = jnp.where(enemy[..., k] & ~(m > v[..., k]), v[..., k], m)
         return m
@@ -233,15 +237,15 @@ class Helper:
 
     def player_dominance(self, p):
         """`GetPlayerDominance`."""
-        half = round_half_even(f64(self.board.total_units(p)) * 0.5)
-        return f64(self.board.income(p)) + half
+        half = round_half_even(real(self.board.total_units(p)) * 0.5)
+        return real(self.board.income(p)) + half
 
     @cached_property
     def _leading_player_dominance_ratio(self):
         """`GetLeadingPlayerDominanceRatio` `[B]`."""
         has_first = jnp.zeros(self.me.shape, bool)
         has_second = has_first
-        s1 = jnp.full(self.me.shape, -1.0, F64)
+        s1 = jnp.full(self.me.shape, -1.0, real_dtype())
         s2 = s1
         for seat, present in self.board.players():
             d = self.player_dominance(seat)
@@ -259,7 +263,7 @@ class Helper:
         _, n, valid = self._slots(c)
         k = count(valid & (self.owner(n) == leader))
         mine = column(self._leading_player == self.me, c)
-        return jnp.where(mine, 0.0, clamp01(f64(k) * 0.25))
+        return jnp.where(mine, 0.0, clamp01(real(k) * 0.25))
 
     def focus_leading_player_source(self, c):
         """`CalculateFocusLeadingPlayerSource(territory)`."""
@@ -316,7 +320,7 @@ class Helper:
     def _best_over_enemies(self, goal, units, s):
         s_, n, enemy = self.enemy_slots(s)
         v = goal(jnp.broadcast_to(units[..., None], n.shape), s_, n, enemy)
-        best = jnp.zeros(s.shape, F64)
+        best = jnp.zeros(s.shape, real_dtype())
         for k in range(n.shape[-1]):
             best = jnp.where(enemy[..., k] & (v[..., k] > best), v[..., k], best)
         return best

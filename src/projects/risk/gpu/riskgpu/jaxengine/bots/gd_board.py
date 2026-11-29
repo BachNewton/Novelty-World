@@ -74,35 +74,34 @@ class GDBoard:
         return self.continent_owner(self.data.continent_of[t]) == self.owner(t)
 
     def connected(self, t):
-        """`connected(t)` for sources `t [B, S]`: the territories its owner holds that a chain of
-        the owner's territories joins to it, less itself, in GD's breadth-first order `[B, S, 41]`
-        (−1 after them). Each territory found, in turn, adds all its owner's unfound neighbours at
-        once, ranked in link order: the same walk as one at a time, since a territory's neighbours
-        are distinct. Entries that add nothing write past the board."""
-        batch, sources = t.shape
-        rows = arange(batch)[:, None, None]
-        cols = arange(sources)[None, :, None]
-        owner = self.owner(t)
-        owners = jnp.broadcast_to(self.owners[:, None, :], (batch, sources, TERRITORIES))
-        # The walk's state is made from `t`, so that inside the play loop's `shard_map` it is typed
-        # as varying over the devices from the start, as a loop's carry must be.
-        found = jnp.full((batch, sources, TERRITORIES + 1), -1, I32).at[:, :, 0].set(t)
-        seen = jnp.zeros_like(found, bool).at[rows[..., 0], cols[..., 0], t].set(True)
-        walked = jnp.ones_like(t)
+        """`connected(t)` for sources `t [B, S]`, the territories its owner holds that a chain of the
+        owner's territories joins to it, as each territory's place in GD's breadth-first order from
+        `t` (`[B, S, 42]`, a key: the TypeScript's list holds them in increasing key), `NONE` for
+        every other territory and for `t` itself.
 
-        def visit(i, carry):
-            found, seen, walked = carry
-            n = self.data.gd_links[jnp.maximum(found[:, :, i], 0)]  # [B, S, 6]
-            nc = jnp.maximum(n, 0)
-            adds = ((i < walked)[..., None] & (n >= 0) & (jnp.take_along_axis(owners, nc, 2) == owner[..., None])
-                    & ~jnp.take_along_axis(seen, nc, 2))
-            rank = jnp.cumsum(adds, -1, dtype=I32) - 1
-            found = found.at[rows, cols, jnp.where(adds, walked[..., None] + rank, TERRITORIES)].set(nc)
-            seen = seen.at[rows, cols, jnp.where(adds, nc, TERRITORIES)].set(True)
-            return found, seen, walked + count(adds)
+        Each step pops the territory found earliest and not yet popped, and finds its owner's
+        unfound neighbours: one found at step i is keyed 8(i + 1) + its slot in the popped
+        territory's links, so keys grow in the order the list grows. It works densely on
+        `[B, S, 42]`, with no scatter, which a TPU runs much faster than a walk that writes a list."""
+        same = self.owners[:, None, :] == self.owner(t)[..., None]
+        start = t[..., None] == arange(TERRITORIES)
+        # Made from `t`, so that inside the play loop's `shard_map` the walk's state is typed as
+        # varying over the devices from the start, as a loop's carry must be.
+        key = jnp.where(start, 0, NONE)
+        popped = jnp.zeros_like(start)
 
-        found, _, _ = jax.lax.fori_loop(0, TERRITORIES, visit, (found, seen, walked))
-        return found[:, :, 1:TERRITORIES]
+        def pop(i, carry):
+            key, popped = carry
+            # The earliest found and not popped, key and territory in one minimum (keys < 2^9).
+            least = jnp.where((key < NONE) & ~popped, key * 64 + arange(TERRITORIES), NONE).min(-1)
+            any_, at_ = least < NONE, least % 64
+            slot = jnp.where(any_[..., None], self.data.gd_link_rank[at_], 0)
+            found = (slot > 0) & same & (key == NONE)
+            popped = popped | (any_[..., None] & (arange(TERRITORIES) == at_[..., None]))
+            return jnp.where(found, 8 * (i + 1) + slot, key), popped
+
+        key, _ = jax.lax.fori_loop(0, TERRITORIES, pop, (key, popped))
+        return jnp.where(start, NONE, key)
 
     @cached_property
     def _countries_owned(self):

@@ -4,41 +4,50 @@ bot's own random stream.
 GD's `random()` is `createRng(seed).next()` from each decision's seed. mulberry32's state only
 adds a constant each step, so the k-th draw of a stream is read directly from its seed: a
 decision's draws are numbered in the order the TypeScript makes them, and each is read by its
-number.
+number. A draw is kept as the 32 bits t behind r = t / 2^32, so `randomRange`'s ⌊r·n⌋ is the exact
+integer ⌊t·n / 2^32⌋ in either float type, and never reaches n.
 """
 
 import jax.numpy as jnp
 
 from ..engine import _compact
-from ..rng import GOLDEN, next_bits
+from ..rng import GOLDEN, below, next_bits
 from .data import BotData
-from .numeric import F64, I32, NONE, arange, count, div, f64, first_true, round_half_even
+from .numeric import I32, NONE, arange, count, div, exact, first_true, real, round_half_even
 
 # `GetIterativeArray` never lists more than 100 amounts.
 AMOUNTS = 100
 
 
 def draw(seed: jnp.ndarray, k) -> jnp.ndarray:
-    """The k-th `random()` (from 0) of each stream `seed [B]` uint32; `k` is a number, `[B]` or
-    `[B, N]`: float64 of `k`'s shape after the batch."""
+    """The k-th `random()` (from 0) of each stream `seed [B]` uint32, as its 32 bits t (uint32);
+    `k` is a number, `[B]` or `[B, N]`, and t has `k`'s shape after the batch."""
     k = jnp.asarray(k).astype(jnp.uint32)
     lanes = seed.reshape(-1, *([1] * max(0, k.ndim - 1)))
     t, _ = next_bits(lanes + k * jnp.uint32(GOLDEN))
-    return t.astype(F64) * 2.0**-32
+    return t
 
 
-def get_choice(scores: jnp.ndarray, candidates: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """`getChoice` over each row's candidates `[B, N]` in column order: the first column scoring
-    the row's highest score above 0, else the first scoring NaN. Returns the column (0 where none)
-    and whether there is one."""
+def unit(t: jnp.ndarray) -> jnp.ndarray:
+    """The draw r in [0, 1) as a float: t / 2^32 exactly in float64; in float32 its top 24 bits,
+    which can't round up to 1."""
+    if exact():
+        return real(t) * 2.0**-32
+    return real(t >> 8) * 2.0**-24
+
+
+def get_choice(scores: jnp.ndarray, candidates: jnp.ndarray, rank: jnp.ndarray | None = None) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """`getChoice` over each row's candidates `[B, N]`, visited in column order or by `rank` (each
+    candidate's place in GD's order, distinct): the first scoring the row's highest score above 0,
+    else the first scoring NaN. Returns the column (0 where none) and whether there is one."""
+    if rank is None:
+        rank = jnp.broadcast_to(arange(scores.shape[-1]), scores.shape)
     positive = candidates & (scores > 0)
     top = jnp.where(positive, scores, -jnp.inf).max(-1, keepdims=True)
-    columns = arange(scores.shape[-1])
-    best = jnp.where(positive & (scores == top), columns, NONE).min(-1)
-    nan = jnp.where(candidates & jnp.isnan(scores), columns, NONE).min(-1)
+    best = jnp.where(positive & (scores == top), rank, NONE).min(-1, keepdims=True)
+    nan = jnp.where(candidates & jnp.isnan(scores), rank, NONE).min(-1, keepdims=True)
     chosen = jnp.where(best < NONE, best, nan)
-    found = chosen < NONE
-    return jnp.where(found, chosen, 0), found
+    return first_true(candidates & (rank == chosen))
 
 
 def iterative_array(start: jnp.ndarray, end: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
@@ -48,7 +57,7 @@ def iterative_array(start: jnp.ndarray, end: jnp.ndarray) -> tuple[jnp.ndarray, 
     i = arange(AMOUNTS)[None, :]
     every = (diff + 1 <= AMOUNTS)[:, None]
     step = div(diff, 99)
-    spread = round_half_even(f64(i) * step[:, None]).astype(I32) + start[:, None]
+    spread = round_half_even(real(i) * step[:, None]).astype(I32) + start[:, None]
     spread = spread.at[:, 0].set(start).at[:, AMOUNTS - 1].set(end)
     amounts = jnp.where(every, start[:, None] + i, spread)
     listed = jnp.where(every, i < (diff + 1)[:, None], True)
@@ -56,18 +65,18 @@ def iterative_array(start: jnp.ndarray, end: jnp.ndarray) -> tuple[jnp.ndarray, 
     return amounts, listed, variance
 
 
-def random_range(r: jnp.ndarray, low, high) -> jnp.ndarray:
-    """`randomRange` from the draw `r`: `low + Math.floor(r * (high - low))`."""
-    return low + jnp.floor(r * f64(high - low)).astype(I32)
+def random_range(t: jnp.ndarray, low, high) -> jnp.ndarray:
+    """`randomRange` from the draw t: `low + Math.floor(r * (high - low))`, for a range under 2^16."""
+    return low + below(t, high - low)
 
 
 def apply_step_variance(value, low, high, variance, seed, k) -> tuple[jnp.ndarray, jnp.ndarray]:
     """`applyStepVariance`, drawing the k-th `random()` where the variance is positive. Returns the
     amount and the count of draws made after it."""
-    r = draw(seed, k)
-    jitter = jnp.where(value <= low, value + random_range(r, 0, variance),
-                       jnp.where(value >= high, value - random_range(r, 0, variance),
-                                 value + random_range(r, -variance, variance)))
+    t = draw(seed, k)
+    jitter = jnp.where(value <= low, value + random_range(t, 0, variance),
+                       jnp.where(value >= high, value - random_range(t, 0, variance),
+                                 value + random_range(t, -variance, variance)))
     jittered = jnp.where(jitter < low, low, jnp.where(jitter > high, high, jitter))
     varies = variance > 0
     plain = jnp.where(value == 0, low, value)

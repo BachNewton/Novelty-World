@@ -12,9 +12,9 @@ from typing import NamedTuple
 import jax.numpy as jnp
 
 from ...bots.gd_odds import fround as fround_scalar
-from .gd_choice import draw
+from .gd_choice import draw, unit
 from .gd_helper import Helper, clamp01
-from .numeric import I32, arange, at, column, count, div, f64, first_true, fround, round_half_even
+from .numeric import I32, NONE, arange, at, column, count, div, first_true, fround, real, round_half_even
 
 
 def normalize_score(score, most):
@@ -81,9 +81,9 @@ class BaseScorer:
         amount the k-th draw), and the draws that takes."""
         to_place = self.deploy.to_place[:, None]
         k = jnp.broadcast_to(arange(amounts.shape[1]), amounts.shape)
-        r = fround(1.5 + draw(self.deploy.seed, k) * 0.5)
+        r = fround(1.5 + unit(draw(self.deploy.seed, k)) * 0.5)
         ideal = jnp.ceil(fround(div(to_place, r)))
-        ideal = jnp.where(to_place <= 3, f64(to_place), ideal)
+        ideal = jnp.where(to_place <= 3, real(to_place), ideal)
         d = clamp01(div(jnp.abs(amounts - ideal), ideal))
         return normalize_score(clamp01(1 - d), 1), count(listed, 1)
 
@@ -116,7 +116,7 @@ class BaseScorer:
     def threshold(self):
         """The attack's success threshold `[B]`: the desperate one until the turn's first capture."""
         w = self.w
-        return jnp.where(self.h.desperate(), f64(w.attack_success_desperate_threshold), f64(w.attack_success_threshold))
+        return jnp.where(self.h.desperate(), real(w.attack_success_desperate_threshold), real(w.attack_success_threshold))
 
     def attack_source_max(self):
         w = self.w
@@ -147,8 +147,8 @@ class BaseScorer:
     def attack_move_units_amount(self, low, high, source, target, amounts):
         """`GetAttackMoveUnitsAmount`: the move-in split by the threat at each end."""
         h = self.h
-        n_s = f64(self.count_enemies(source))
-        n_t = f64(self.count_enemies(target))
+        n_s = real(self.count_enemies(source))
+        n_t = real(self.count_enemies(target))
         bw_s = h.border_weakness(source)
         bw_t = h.border_weakness(target)
         es_s = h.enemy_strength(source)
@@ -156,7 +156,7 @@ class BaseScorer:
         bw_s = jnp.where(jnp.isnan(bw_s), 0.0, bw_s)
         w_t = bw_t * 5 + 5 * n_t + es_t * 10
         total = 5 * n_s + bw_s * 5 + es_s * 10 + w_t
-        span = f64(high - low)
+        span = real(high - low)
         ideal = div(w_t, total) * span + low
         diff = amounts - round_half_even(ideal)[:, None]
         f = 1 - div(jnp.abs(diff), span[:, None])
@@ -205,7 +205,7 @@ class BaseScorer:
     def fortify_move_units_amount(self, source, target, amounts):
         """`GetFortifyMoveUnitsAmount`: the armies split in proportion to the threat at each end."""
         h = self.h
-        max_move = f64(self.units(source) - 1)
+        max_move = real(self.units(source) - 1)
         s_es = h.enemy_strength(source)
         t_es = h.enemy_strength(target)
         s_bw = h.border_weakness(source)
@@ -224,12 +224,12 @@ class StackerScorer(BaseScorer):
 
     def deploy_country(self, c, units):
         h = self.h
-        interior = f64(self.count_enemies(c) == 0)
+        interior = real(self.count_enemies(c) == 0)
         s = h.country_power(c) * 3 + h.enemy_strength(c) + h.border_weakness(c) - interior * 3
         return normalize_score(s, 3 + 1 + 1)
 
     def deploy_units_amount(self, amounts, listed):
-        whole = f64(amounts == self.deploy.to_place[:, None])
+        whole = real(amounts == self.deploy.to_place[:, None])
         return normalize_score(whole, 1), jnp.zeros_like(self.deploy.to_place)
 
     def attack_source(self, c):
@@ -241,20 +241,18 @@ class StackerScorer(BaseScorer):
         return jnp.where(clamp01(div(threshold, 100)) > smax, 0.0, normalize_score(power + smax - limit, 1 + 1))
 
     def attack_move_units_amount(self, low, high, source, target, amounts):
-        return normalize_score(f64(amounts == high[:, None]), 1)
+        return normalize_score(real(amounts == high[:, None]), 1)
 
     def fortify_source(self, c):
         """The most powerful territory joined to each source, the first in breadth-first order on a
         tie, and its power less itself if it faces no enemy."""
         h = self.h
-        order = h.board.connected(c)  # [B, N, 41]
-        joined = order >= 0
-        t = jnp.where(joined, order, c[..., None])
-        p = h.country_power(t)
-        positive = joined & (p > 0)
+        order = h.board.connected(c)  # [B, N, 42]
+        p = h.country_power(h.board.all_territories())[:, None, :]
+        positive = (order < NONE) & (p > 0)
         max_p = jnp.where(positive, p, 0.0).max(-1, keepdims=True)
-        first, has_best = first_true(positive & (p == max_p))
-        best = jnp.take_along_axis(t, first[..., None], -1)[..., 0]
+        tied = positive & (p == max_p)
+        best, has_best = first_true(tied & (order == jnp.where(tied, order, NONE).min(-1, keepdims=True)))
         max_p = max_p[..., 0]
         interior_p = jnp.where(has_best & (self.count_enemies(best) == 0), max_p, 0.0)
         s = max_p * 5 + h.country_power(c) - interior_p * 5
@@ -270,4 +268,4 @@ class StackerScorer(BaseScorer):
         return jnp.where(self.count_enemies(t) == 0, 0.0, score)
 
     def fortify_move_units_amount(self, source, target, amounts):
-        return normalize_score(f64(amounts == (self.units(source) - 1)[:, None]), 1)
+        return normalize_score(real(amounts == (self.units(source) - 1)[:, None]), 1)

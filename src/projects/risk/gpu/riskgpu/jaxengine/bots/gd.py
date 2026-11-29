@@ -10,7 +10,6 @@ Every phase is worked out for every game, each game then taking its own decision
 from dataclasses import asdict
 from types import SimpleNamespace
 
-import jax
 import jax.numpy as jnp
 
 from ...bots.gd_personas import PERSONAS, WEIGHTS
@@ -25,7 +24,7 @@ from .gd_board import GDBoard
 from .gd_choice import apply_step_variance, best_card_match, bonus_territory_of, draw, get_choice, iterative_array, random_range
 from .gd_helper import Helper
 from .gd_persona import BaseScorer, DeployContext, StackerScorer
-from .numeric import I32, arange, count, first_true, move
+from .numeric import I32, NONE, arange, count, first_true, move, precision
 
 
 def weights_of(persona: str) -> dict[str, jnp.ndarray]:
@@ -37,7 +36,8 @@ def weights_of(persona: str) -> dict[str, jnp.ndarray]:
 class Turn:
     """What one decision reads: the board as GD reads it, the helper over it and the persona's
     scorer (Stacker's, or the others' with `weights`), on the board `armies` where given (the
-    move-in's)."""
+    move-in's). `trace` keeps every choice the decision makes, in order, as `(scores, candidates,
+    chosen, found)`: the bot ignores it, and `check precision` reads where two precisions part."""
 
     def __init__(self, data: BotData, s: State, log: TurnLog, seed, weights: dict, stacker: bool, armies=None):
         slots = arange(HAND_MAX)[None, :]
@@ -52,6 +52,7 @@ class Turn:
         self.scorer = (StackerScorer if stacker else BaseScorer)(SimpleNamespace(**weights), helper, deploy)
         self.data = data
         self.seed = seed
+        self.trace: list[tuple] = []
 
     def moves(self, kind, *fields):
         return move(kind, *fields, batch=self.board.batch)
@@ -60,8 +61,14 @@ class Turn:
         """`getChoice` over territories `[B, 42]` (in map order) visited in GD's order: the territory
         chosen and whether there is one."""
         order = self.data.gd_order
-        column, found = get_choice(scores[:, order], candidates[:, order])
+        column, found = self.choose(scores[:, order], candidates[:, order])
         return order[column], found
+
+    def choose(self, scores, candidates, rank=None):
+        """`get_choice`, kept in the trace."""
+        column, found = get_choice(scores, candidates, rank)
+        self.trace.append((scores, candidates, column, found))
+        return column, found
 
     def own_or_first(self, candidates):
         """Every territory `[B, 42]`, with those that aren't candidates replaced by a territory the
@@ -84,7 +91,7 @@ def place(turn: Turn):
     scores, draws = scorer.deploy_units_amount(amounts, listed)
     scores = jnp.where((to_place == 1)[:, None] & (amounts == 1), 1.0, scores)
     draws = jnp.where(to_place == 1, 0, draws)
-    column, found = get_choice(scores, listed)
+    column, found = turn.choose(scores, listed)
     chosen = jnp.where(found, take(amounts, column), 0)
     amount, draws = apply_step_variance(chosen, one, to_place, variance, seed, draws)
 
@@ -116,27 +123,29 @@ def attack(turn: Turn):
     source, has_source = turn.in_gd_order(scorer.attack_source(c), sources)
     source = jnp.where(has_source, source, c[:, 0])
     targets, enemy = board.enemies(source)
-    column, has_target = get_choice(scorer.attack_target(source, targets), enemy)
+    column, has_target = turn.choose(scorer.attack_target(source, targets), enemy)
     blitz = turn.moves(BLITZ, source, take(targets, column), 1)
     return jnp.where((has_source & has_target)[:, None], blitz, turn.moves(END_ATTACK))
 
 
-def occupy(data: BotData, s: State, o: Options, log: TurnLog, seed, weights: dict, stacker: bool):
-    """The move-in after a capture, asked on the board as GD has it: every surviving attacker
-    still in the source and none yet in the captured territory. Games with no move-in pending ask
-    about territory 0."""
+def move_in_armies(s: State, o: Options):
+    """The board as GD has it at a move-in: every surviving attacker still in the source and none
+    yet in the captured territory. Games with no move-in pending ask about territory 0."""
     rows = arange(s.active.shape[0])
-    frm = jnp.maximum(o.occ_from, 0)
-    to = jnp.maximum(o.occ_to, 0)
-    u = take(s.armies, frm) + take(s.armies, to)
-    armies = s.armies.at[rows, frm].set(u).at[rows, to].set(0)
-    turn = Turn(data, s, log, seed, weights, stacker, armies)
+    frm, to = jnp.maximum(o.occ_from, 0), jnp.maximum(o.occ_to, 0)
+    return s.armies.at[rows, frm].set(take(s.armies, frm) + take(s.armies, to)).at[rows, to].set(0)
+
+
+def occupy(turn: Turn, o: Options):
+    """The move-in after a capture, asked on the board `move_in_armies`."""
+    frm, to = jnp.maximum(o.occ_from, 0), jnp.maximum(o.occ_to, 0)
+    u = turn.board.units(frm)
     low = jnp.minimum(u - 1, 3)
     high = jnp.maximum(low, u - 1)
     amounts, listed, variance = iterative_array(low, high)
-    column, found = get_choice(turn.scorer.attack_move_units_amount(low, high, frm, to, amounts), listed)
+    column, found = turn.choose(turn.scorer.attack_move_units_amount(low, high, frm, to, amounts), listed)
     chosen = jnp.where(found, take(amounts, column), 0)
-    c, _ = apply_step_variance(chosen, low, high, variance, seed, jnp.zeros_like(low))
+    c, _ = apply_step_variance(chosen, low, high, variance, turn.seed, jnp.zeros_like(low))
     return turn.moves(OCCUPY, jnp.where((c < low) | (c > high), high, c))
 
 
@@ -152,14 +161,11 @@ def fortify(turn: Turn):
     source, has_source = turn.in_gd_order(scores, countries)
     source = jnp.where(has_source, source, c[:, 0])
     order = board.connected(source[:, None])[:, 0]
-    candidates = order >= 0
-    targets = jnp.where(candidates, order, source[:, None])
-    column, has_target = get_choice(scorer.fortify_target(source, targets), candidates)
-    target = take(targets, column)
+    target, has_target = turn.choose(scorer.fortify_target(source, board.all_territories()), order < NONE, order)
     most = board.units(source) - 1
     one = jnp.ones_like(most)
     amounts, listed, variance = iterative_array(one, jnp.maximum(most, 1))
-    column, found = get_choice(scorer.fortify_move_units_amount(source, target, amounts), listed)
+    column, found = turn.choose(scorer.fortify_move_units_amount(source, target, amounts), listed)
     chosen = jnp.where(found, take(amounts, column), 0)
     armies, _ = apply_step_variance(chosen, one, most, variance, seed, jnp.zeros_like(most))
     march = turn.moves(FORTIFY, source, target, armies)
@@ -172,14 +178,15 @@ def _play(data: BotData, s: State, o: Options, log: TurnLog, seed, weights: dict
     kind = o.kind[:, None]
     return jnp.where(kind == KIND_REINFORCE, reinforcing,
                      jnp.where(kind == KIND_ATTACK, attack(turn),
-                               jnp.where(kind == KIND_OCCUPY, occupy(data, s, o, log, seed, weights, stacker), fortify(turn))))
+                               jnp.where(kind == KIND_OCCUPY, occupy(Turn(data, s, log, seed, weights, stacker, move_in_armies(s, o)), o),
+                                         fortify(turn))))
 
 
 def gd_base(data: BotData, weights: dict, s: State, o: Options, log: TurnLog, seed: jnp.ndarray) -> jnp.ndarray:
     """Each game's move `[B, 5]` int32 for its seat to move, playing the persona of `weights`
     (`weights_of`; any persona but Stacker, whose scoring is its own); `seed [B]` uint32 is each
     game's stream for this decision."""
-    with jax.enable_x64(True):
+    with precision(data.dtype):
         return _play(data, s, o, log, seed, weights, False)
 
 
@@ -189,7 +196,7 @@ def gd(data: BotData, persona: str, s: State, o: Options, log: TurnLog, seed: jn
     assert persona in PERSONAS, persona
     if persona != "stacker":
         return gd_base(data, weights_of(persona), s, o, log, seed)
-    with jax.enable_x64(True):
+    with precision(data.dtype):
         swapped = take(log.stacker_swapped, s.active)[:, None]
         return jnp.where(swapped, _play(data, s, o, log, seed, weights_of("aggressive"), False),
                          _play(data, s, o, log, seed, weights_of("stacker"), True))

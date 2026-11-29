@@ -1,9 +1,19 @@
-"""The arithmetic the ported bots share: float64 as the PyTorch ports (and the TypeScript) compute,
-integers in 32 bits, and the first-maximum searches their ties go by.
+"""The arithmetic the ported bots share: their floats, integers in 32 bits, and the first-maximum
+searches their ties go by.
 
-Every bot runs inside `jax.enable_x64(True)`, so it has float64 inside a computation traced
-without it (the engine and the play loop stay in 32 bits); its moves come out as int32.
+A bot is built for one float type and traced inside `precision`, which every helper here reads:
+
+- **float64**, as the PyTorch ports (and the TypeScript) compute, so the moves are theirs bit for
+  bit. The bot runs inside `jax.enable_x64(True)`, so it has float64 inside a computation traced
+  without it (the engine and the play loop stay in 32 bits). A TPU emulates float64 in software.
+- **float32**, every float in 32 bits and nothing in 64: the same play wherever its scores aren't
+  near a tie, at a TPU's native speed.
+
+Either way the moves come out as int32.
 """
+
+import contextlib
+from collections.abc import Iterator
 
 import jax
 import jax.numpy as jnp
@@ -11,6 +21,28 @@ import jax.numpy as jnp
 I32 = jnp.int32
 F64 = jnp.float64
 NONE = 1 << 30
+_REAL = [F64]
+
+
+@contextlib.contextmanager
+def precision(dtype) -> Iterator[None]:
+    """Traces the bot inside it in `dtype` (float64 or float32)."""
+    assert dtype in (jnp.float64, jnp.float32), dtype
+    _REAL.append(dtype)
+    try:
+        with jax.enable_x64(True) if dtype == F64 else contextlib.nullcontext():
+            yield
+    finally:
+        _REAL.pop()
+
+
+def real_dtype():
+    return _REAL[-1]
+
+
+def exact() -> bool:
+    """Whether the floats are the ports' float64."""
+    return real_dtype() == F64
 
 
 def arange(n: int) -> jnp.ndarray:
@@ -21,26 +53,28 @@ def count(mask: jnp.ndarray, axis=-1) -> jnp.ndarray:
     return mask.sum(axis, dtype=I32)
 
 
-def f64(x) -> jnp.ndarray:
-    return jnp.asarray(x).astype(F64)
+def real(x) -> jnp.ndarray:
+    return jnp.asarray(x).astype(real_dtype())
 
 
 def div(numerator, denominator) -> jnp.ndarray:
-    """`numerator / denominator`, correctly rounded as written: XLA turns a division by a constant
-    into a product with its reciprocal and `(a / b) / c` into `a / (b * c)`, either of which can
-    differ from the quotient in the last bit (and a GD near-tie then breaks the other way), so both
-    sides are hidden from its rewrites behind a barrier."""
-    numerator, denominator = jax.lax.optimization_barrier((f64(numerator), f64(denominator)))
+    """`numerator / denominator`, in float64 correctly rounded as written: XLA turns a division by
+    a constant into a product with its reciprocal and `(a / b) / c` into `a / (b * c)`, either of
+    which can differ from the quotient in the last bit (and a GD near-tie then breaks the other
+    way), so both sides are hidden from its rewrites behind a barrier."""
+    numerator, denominator = real(numerator), real(denominator)
+    if exact():
+        numerator, denominator = jax.lax.optimization_barrier((numerator, denominator))
     return numerator / denominator
 
 
 def fround(x) -> jnp.ndarray:
     """`Math.fround`: a float32 round trip."""
-    return f64(x).astype(jnp.float32).astype(F64)
+    return real(x).astype(jnp.float32).astype(real_dtype())
 
 
 def round_half_even(x: jnp.ndarray) -> jnp.ndarray:
-    """`roundHalfEven` on float64, branch for branch: NaN takes the last branch and stays NaN."""
+    """`roundHalfEven`, branch for branch: NaN takes the last branch and stays NaN."""
     floor = jnp.floor(x)
     fraction = x - floor
     even = jnp.remainder(floor, 2) == 0
@@ -68,7 +102,8 @@ def first_true(allowed: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
 def first_max(score: jnp.ndarray, allowed: jnp.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
     """The lowest index of the highest `score` among the `allowed` along the last axis, and whether
     any is allowed (index 0 where none)."""
-    top = jnp.where(allowed, score, -jnp.inf).max(-1, keepdims=True)
+    lowest = -jnp.inf if jnp.issubdtype(score.dtype, jnp.floating) else jnp.iinfo(score.dtype).min
+    top = jnp.where(allowed, score, lowest).max(-1, keepdims=True)
     return first_true(allowed & (score == top))
 
 
