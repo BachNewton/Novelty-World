@@ -428,7 +428,7 @@ export class MapEditor {
   /** Turn the selected piece, or the one about to be placed, a quarter anticlockwise seen from above (or back with `back`). */
   turn(back = false): void {
     const by = back ? 3 : 1;
-    this.alter((p) => ({ ...p, turn: ((p.turn ?? 0) + by) % 4 }), (a) => ({ ...a, turn: (a.turn + by) % 4 }));
+    this.alter((p) => turnedInCell(p, by), (a) => ({ ...a, turn: (a.turn + by) % 4 }));
   }
 
   mirror(): void {
@@ -711,10 +711,11 @@ export class MapEditor {
     // Stepped from where the piece stood, so a piece hung between steps keeps its height until it is moved.
     const start = from.y ?? 0;
     const y = Math.round((start + Math.round((position.y - start) / step) * step) * 100) / 100;
-    const { y: _y, turn: _turn, ...rest } = from;
+    const turned = turnedInCell(from, quarter - (from.turn ?? 0));
+    const { y: _y, turn: _turn, ...rest } = turned;
     // Moved by whole cells from where it stood, so a piece set off its cell's middle (a wall drawn in to its footprint's edge) keeps its offset.
-    const x = from.x + Math.round(position.x - origin(from).x);
-    const z = from.z + Math.round(position.z - origin(from).z);
+    const x = turned.x + Math.round(position.x - origin(from).x);
+    const z = turned.z + Math.round(position.z - origin(from).z);
     return { ...rest, x, z, ...(y === 0 ? {} : { y }), ...(quarter === 0 ? {} : { turn: quarter }) };
   }
 
@@ -978,6 +979,24 @@ const cellOfKey = (cell: string): Cell => {
 };
 
 /** A piece's origin in the world: its cell's middle, at its height. */
+/**
+ * A placement turned by quarters about its cell's middle, not its own origin,
+ * so a piece set off the middle (a ladder against its cell's side, a wall
+ * drawn in to its footprint's edge) swings round with its offset to the side
+ * it now faces, as a piece of the kit centred in its cell turns.
+ */
+function turnedInCell(p: Placement, by: number): Placement {
+  const quarters = ((by % 4) + 4) % 4;
+  const [cx, cz] = [Math.round(p.x), Math.round(p.z)];
+  let [dx, dz] = [p.x - cx, p.z - cz];
+  // A piece centred on its cells' edge or corner (a fountain two cells across) turns where it stands.
+  if (Math.abs(Math.abs(dx) - 0.5) < 1e-6 || Math.abs(Math.abs(dz) - 0.5) < 1e-6) return { ...p, turn: ((p.turn ?? 0) + quarters) % 4 };
+  // A quarter anticlockwise seen from above, as a turn rotates a piece: +x goes to −z.
+  for (let i = 0; i < quarters; i++) [dx, dz] = [dz, -dx];
+  const exact = (v: number): number => Math.round(v * 1000) / 1000;
+  return { ...p, x: exact(cx + dx), z: exact(cz + dz), turn: ((p.turn ?? 0) + quarters) % 4 };
+}
+
 function origin(p: Placement): THREE.Vector3 {
   return new THREE.Vector3(p.x + 0.5, p.y ?? 0, p.z + 0.5);
 }
