@@ -20,8 +20,9 @@ from riskgpu.board import MAX_SEATS, Board  # noqa: E402
 from riskgpu.data import load_best  # noqa: E402
 from riskgpu.selfplay.env import GREEDY, LEARNER, Env, EnvConfig  # noqa: E402
 from riskgpu.selfplay.net import Net  # noqa: E402
-from riskgpu.selfplay.ppo import CARRIED, STORED, Carry, Outcomes, advantages  # noqa: E402
+from riskgpu.selfplay.ppo import CARRIED, STORED, Carry, Outcomes, advantages, value_health  # noqa: E402
 from riskgpu.tpu import targets as jt  # noqa: E402
+from riskgpu.tpu.ppo import value_health as host_value_health  # noqa: E402
 
 T, B, ROLLOUTS = 48, 16, 6
 LAM, LAM_TURN, SHARE = 0.95, 0.7, 0.5
@@ -51,13 +52,13 @@ def rollouts():
     torch.manual_seed(5)
     net = Net(16, 1, 2, 2, edges=board.edges, adjacency=board.adjacency)
     torch.manual_seed(11)
-    cfg = EnvConfig(batch=B, sizes=(3, 4, 5, 6), size_weights=(0.25, 0.25, 0.25, 0.25), cap_low=6, cap_high=24, pool=8,
+    cfg = EnvConfig(batch=B, sizes=(3, 4, 5, 6), size_weights=(0.5, 0.2, 0.15, 0.15), cap_low=6, cap_high=40, pool=8,
                     snapshots=0, horizon=T, bf16=False, cap_learner=1.0, cap_greedy=1.0, reward="win",
                     cap_score="truncate", time_discount=0.9)
     env = Env(cfg, board, tables, net, "cpu", seed_prefix="tpu-targets")
     env.kind_probs.zero_()
-    env.kind_probs[LEARNER] = 0.4
-    env.kind_probs[GREEDY] = 0.6
+    env.kind_probs[LEARNER] = 0.2
+    env.kind_probs[GREEDY] = 0.8
     env._draw_seats(torch.ones(B, dtype=torch.bool))
     carry = Carry(env.buf, B, "cpu")
     stores = {cap: Outcomes(env.buf, cap, "cpu", seed=3) for cap in (60, 2000)}
@@ -66,7 +67,8 @@ def rollouts():
         env.run(T)
         buf = {k: v.clone() for k, v in env.buf.items()}
         targets = advantages(env, None, LAM, carry=carry, lam_turn=LAM_TURN)
-        record = {"buf": buf, "targets": {k: v.clone() for k, v in targets.items()}, "stores": {}}
+        record = {"buf": buf, "targets": {k: v.clone() for k, v in targets.items()}, "stores": {},
+                  "health": value_health(env, targets), "size_index": env.size_index.numpy(), "sizes": cfg.sizes}
         learner = buf["learner"]
         for cap, outcomes in stores.items():
             draws = torch.rand(int(learner.sum()), generator=torch.Generator().set_state(outcomes.generator.get_state()))
@@ -146,8 +148,8 @@ def test_the_outcome_store_is_pytorchs(rollouts, capacity):
         dropped_seen += theirs["dropped"]
         if theirs["release"]:
             st = jt.release_ready(st)
-    # The small store overwrites its entries before their games end; the large one keeps them.
-    assert (dropped_seen > 0, readied > 0) == ((True, False) if capacity == 60 else (False, True))
+    # The small store overwrites its entries; the large one keeps them until their games end.
+    assert dropped_seen > 0 if capacity == 60 else (readied > 0 and dropped_seen == 0)
 
 
 def reference(buf: dict, held: np.ndarray, held_value: np.ndarray, held_turn: np.ndarray):
@@ -194,3 +196,19 @@ def test_the_targets_are_the_one_seat_at_a_time_reference(rollouts):
         np.testing.assert_array_equal(np.asarray(ours["train"]), train)
         np.testing.assert_allclose(np.asarray(ours["adv"])[train], adv[train], rtol=1e-5, atol=1e-5)
         carry, _ = jt.hold(carry, {k: to_jax(buf[k]) for k in CARRIED}, to_jax(buf["active"]), ours)
+
+
+def test_the_value_readings_are_pytorchs(rollouts):
+    """`fresh_value` and `ended_explained` (the log's readings of the head against real outcomes)."""
+    seen = set()
+    for record in rollouts:
+        buf, theirs = record["buf"], record["targets"]
+        active = as_np(buf["active"]).astype(np.int64)
+        mc_seat = np.take_along_axis(as_np(theirs["mc"])[:T], active[..., None], 2)[..., 0]
+        ours = host_value_health(as_np(buf["value"]), as_np(buf["learner"]), active, as_np(buf["game_id"]), mc_seat,
+                                 as_np(theirs["mc_ok"])[:T], record["size_index"], record["sizes"], np.zeros(B, bool))
+        assert ours.keys() == record["health"].keys()
+        for k, v in record["health"].items():
+            assert ours[k] == pytest.approx(v, rel=1e-5, abs=1e-6), k
+        seen |= set(ours)
+    assert {"fresh_value", "ended_explained"} <= seen

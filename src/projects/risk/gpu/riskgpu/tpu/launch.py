@@ -1,11 +1,13 @@
 """Kaggle TPU sessions, pushed and read from here: the accelerator probe (`bench.py`), training
-the network on recorded choices (`train.py`), and playing games on the JAX engine (`jaxengine/play.py`):
+the network on recorded choices (`train.py`), playing games on the JAX engine (`jaxengine/play.py`),
+and PPO in a league on it (`ppo.py`):
 
     python -m riskgpu.tpu.launch push <name> [--accelerator TpuV5E8] [--session-hours 3] [--dry-run] [-- <bench args>]
     python -m riskgpu.tpu.launch train <name> [<name> ...] --task imitate|distil --source <runs/... folder> [--clock]
         [--run-args <name>="<its train.py args>"] [--run-share <name>=<w>] [--session-name <name>]
         [--data-dataset owner/slug] [--session-hours 8.5] [--dry-run] -- <shared train.py args>
     python -m riskgpu.tpu.launch play <name> --play "<play.py args>" [--play ...] [--session-hours 2] [--dry-run]
+    python -m riskgpu.tpu.launch ppo <name> [--session-hours 8.5] [--dry-run] -- <ppo.py args>
     python -m riskgpu.tpu.launch status <name>
     python -m riskgpu.tpu.launch fetch <name>
 
@@ -37,6 +39,14 @@ and the quota asked, before anything is uploaded; `--dry-run` stops there.
 runs each command of `jaxengine/play.py` in turn (a throughput bench, a pair or mirror reading) on
 every chip of the session's TPU, its games split over them, each writing `play-<i>.json` into
 `runs/tpu/<name>/`, which `fetch` brings back.
+
+**A PPO session** (`ppo`) uploads the blitz table, every checkpoint the trainer's arguments name
+(`--init`, `--league-fixed`, `--league-pool`), the panel's anchor and the run's own folder (its
+snapshots, which its league seats, and `latest.pt`), and runs `ppo.py` on every chip until its hours
+are nearly spent, when the trainer stops and saves. The run lives in `runs/tpu/<name>/`; pushing the
+same name again resumes it from `latest.pt` with its league, and `fetch` brings the folder back
+(the log, the snapshots, the averages, `latest.pt` and `out.txt`), refusing if `latest.pt` or the log
+changed here since the push, and prints the panel's readings with their verdicts.
 
 **The probe** (`push`) sends `bench.py` alone as a private script,
 with no dataset and no repo checkout: the probe needs nothing but JAX, which the TPU image ships. A
@@ -182,9 +192,10 @@ def status(args: argparse.Namespace) -> int:
 # --- training sessions -------------------------------------------------------------------------
 
 TASK_SOURCES = {"imitate": "runs/imitate/", "distil": "runs/"}
-# A run's files that say where its work stands: a fetch that would overwrite one changed here since
-# the push refuses.
+# A run's files that say where its work stands, by the session's kind: a fetch that would overwrite
+# one changed here since the push refuses.
 GUARDED = ("best.pt", "resume.json")
+GUARDS = {"ppo": ("latest.pt", "log.jsonl")}
 LAUNCHERS = ("--data", "--dir", "--hours", "--require", "--out", "--chips")
 
 
@@ -363,7 +374,8 @@ def push_session(job: dict, upload: list[str], external: list[str], accelerator:
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "kaggle-push.json"), "w") as f:
             json.dump({**job, "name": name, **own, "kernel": kernel, "dataset": dataset, "accelerator": accelerator,
-                       "pushed": time.time(), "guard_sha256": {g: sha256(os.path.join(folder, g)) for g in GUARDED}},
+                       "pushed": time.time(),
+                       "guard_sha256": {g: sha256(os.path.join(folder, g)) for g in GUARDS.get(job["kind"], GUARDED)}},
                       f, indent=1)
     print(f"pushed {kernel} at {commit[:8]}: `status <name>` while it runs and `fetch <name>` once it ends, for each of "
           f"{' '.join(records)}")
@@ -418,6 +430,60 @@ def push_play(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- PPO sessions -------------------------------------------------------------------------------
+
+PPO_LAUNCHERS = ("--name", "--dir", "--resume", "--session-hours", "--require", "--tables", "--chips")
+
+
+def check_ppo(args: argparse.Namespace) -> tuple[list[str], list[str]]:
+    """The trainer's arguments, checked by `ppo.py`'s own parser, and every file the session reads
+    that the repo doesn't carry; refused here, before the quota is asked, wherever the session would
+    refuse them."""
+    from ..kaggle.launch import CHECKPOINT, LOCAL_ONLY
+    from .ppo import parser as ppo_parser
+    assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name), f"{args.name!r}: a run's name is lower-case letters, digits and '-'"
+    own = os.path.join(RUNS, args.name)
+    assert not os.path.exists(os.path.join(own, "kaggle-push.json")), f"runs/tpu/{args.name} has a push not fetched yet: fetch it first"
+    for flag in PPO_LAUNCHERS:
+        assert flag not in args.trainer, f"{flag} is the launcher's"
+    ns = ppo_parser().parse_args(["--name", args.name, *args.trainer])
+    chips = CHIPS[args.accelerator]
+    assert ns.batch % chips == 0 and ns.chunk % chips == 0, \
+        f"--batch {ns.batch} and --chunk {ns.chunk} split over the session's {chips} chips"
+    files = list(PLAY_TABLES)
+    for arg in [*args.trainer, *([ns.panel_anchor] if ns.panel else [])]:
+        files += CHECKPOINT.findall(arg.replace("\\", "/"))
+    if os.path.isdir(own):
+        files += [f"runs/tpu/{args.name}/{f}" for f in sorted(os.listdir(own))
+                  if os.path.isfile(os.path.join(own, f)) and f not in LOCAL_ONLY]
+        latest = os.path.join(own, "latest.pt")
+        if os.path.exists(latest):
+            import torch
+            files += [p.replace("\\", "/") for p in torch.load(latest, map_location="cpu", weights_only=False)["league"]]
+    files = list(dict.fromkeys(files))
+    missing = [f for f in files if not os.path.exists(os.path.join(GPU, f))]
+    assert not missing, f"the session would need files this checkout lacks: {missing}"
+    return args.trainer, files
+
+
+def push_ppo(args: argparse.Namespace) -> int:
+    train_args, files = check_ppo(args)
+    size = sum(os.path.getsize(os.path.join(GPU, f)) for f in files)
+    resuming = os.path.exists(os.path.join(RUNS, args.name, "latest.pt"))
+    print(f"runs/tpu/{args.name}: {'resumes its run' if resuming else 'a new run'}; upload {len(files)} files, "
+          f"{size / 1e6:,.0f} MB; ppo {shlex.join(train_args)}")
+    row = quota_row(kaggle("quota", "--format", "json").stdout, "TPU")
+    print(f"kaggle quota, TPU: used {row['used']}, remaining {row['remaining']} of {row['total']}, refreshes {row['refreshAt']}")
+    check_session(args.accelerator, args.session_hours, row)
+    if args.dry_run:
+        print("dry run: nothing uploaded or pushed")
+        return 0
+    job = {"kind": "ppo", "session": args.name, "runs": [{"name": args.name, "train_args": train_args}],
+           "session_hours": args.session_hours}
+    push_session(job, files, [], args.accelerator, None, {args.name: {"train_args": train_args}})
+    return 0
+
+
 def summarize_play(folder: str) -> None:
     for name in sorted(f for f in os.listdir(folder) if f.startswith("play-") and f.endswith(".json")):
         with open(os.path.join(folder, name)) as f:
@@ -442,8 +508,8 @@ def summarize_play(folder: str) -> None:
 def fetch_train(job: dict, folder: str) -> int:
     """The session's run folder back over this checkout's, refusing if the run moved here since the push."""
     from ..kaggle.launch import sha256
-    for g in GUARDED:
-        assert sha256(os.path.join(folder, g)) == job["guard_sha256"][g], \
+    for g, digest in job["guard_sha256"].items():
+        assert sha256(os.path.join(folder, g)) == digest, \
             f"runs/tpu/{job['name']}'s {g} changed here since the push: fetching would overwrite that work"
     os.makedirs(STAGING, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=STAGING) as tmp:
@@ -456,7 +522,11 @@ def fetch_train(job: dict, folder: str) -> int:
         assert len(found) == 1, f"the session's output holds no run folder for {job['name']}; its log is in runs/tpu/{job['name']}"
         shutil.copytree(found[0], folder, dirs_exist_ok=True)
     os.remove(os.path.join(folder, "kaggle-push.json"))
-    (summarize_play if job["kind"] == "play" else summarize_train)(folder)
+    if job["kind"] == "ppo":
+        from ..kaggle.launch import report_ppo
+        report_ppo(job["name"], folder, None)
+    else:
+        (summarize_play if job["kind"] == "play" else summarize_train)(folder)
     return 0
 
 
@@ -483,7 +553,7 @@ def fetch(args: argparse.Namespace) -> int:
     print(state)
     assert "running" not in state.lower() and "queued" not in state.lower(), "the session hasn't ended yet"
     folder = os.path.join(RUNS, args.name)
-    if job.get("kind") in ("train", "play"):
+    if job.get("kind") in ("train", "play", "ppo"):
         return fetch_train(job, folder)
     os.makedirs(STAGING, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=STAGING) as tmp:
@@ -568,6 +638,11 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--accelerator", choices=sorted(CHIPS), default="TpuV5E8")
     g.add_argument("--session-hours", type=float, default=2.0)
     g.add_argument("--dry-run", action="store_true", help="check everything and print the upload, push nothing")
+    r = sub.add_parser("ppo", help="a session of PPO in a league on the JAX engine (`ppo.py`), resumed when pushed again")
+    r.add_argument("name", help="the run, in runs/tpu/<name>/")
+    r.add_argument("--accelerator", choices=sorted(CHIPS), default="TpuV5E8")
+    r.add_argument("--session-hours", type=float, default=8.5)
+    r.add_argument("--dry-run", action="store_true", help="check everything and print the upload, push nothing")
     for name in ("status", "fetch"):
         sub.add_parser(name).add_argument("name")
     argv = sys.argv[1:] if argv is None else argv
@@ -575,7 +650,8 @@ def main(argv: list[str] | None = None) -> int:
     split = argv.index("--") if "--" in argv else len(argv)
     args = p.parse_args(argv[:split])
     args.bench = args.trainer = argv[split + 1:]
-    return {"push": push, "train": push_train, "play": push_play, "status": status, "fetch": fetch}[args.command](args)
+    return {"push": push, "train": push_train, "play": push_play, "ppo": push_ppo, "status": status,
+            "fetch": fetch}[args.command](args)
 
 
 if __name__ == "__main__":

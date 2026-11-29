@@ -223,12 +223,13 @@ class Steps:
         return step
 
 
-def split(order: list[np.ndarray], parts: int, chunk: int) -> list[tuple[np.ndarray, np.ndarray]]:
+def split(order: list[np.ndarray], parts: int, chunk: int, least: int = 0) -> list[tuple[np.ndarray, np.ndarray]]:
     """Each chip's samples in `order` (its local indices, shuffled) split into `parts` nearly equal
     minibatches, as `ppo.minibatches` splits PyTorch's; each minibatch `(indices, ok)` over every
-    chip, `[chips × rows]`, every chip's part padded to the same whole number of chunks."""
+    chip, `[chips × rows]`, every chip's part padded to the same whole number of chunks, and to at
+    least `least` rows."""
     pieces = [np.array_split(o, parts) for o in order]
-    rows = max(chunk, -(-max(len(p) for chip in pieces for p in chip) // chunk) * chunk)
+    rows = max(chunk, least, -(-max(len(p) for chip in pieces for p in chip) // chunk) * chunk)
     out = []
     for i in range(parts):
         idx = np.zeros((len(order), rows), np.int32)
@@ -271,7 +272,10 @@ def update(steps: Steps, state: dict, data: dict, train: np.ndarray, ready: np.n
         samples, entries = orders[epoch] if orders is not None else (local_order(train, chips, rng),
                                                                      local_order(ready, chips, rng))
         shares = split(entries, parts, steps.chunk)
-        for i, (idx, ok) in enumerate(split(samples, parts, steps.chunk)):
+        # A chip's part of a minibatch is about `minibatch / chips` rows, so padded to that the step
+        # compiles once, and only a part past it adds a shape.
+        least = -(-minibatch // (chips * steps.chunk)) * steps.chunk
+        for i, (idx, ok) in enumerate(split(samples, parts, steps.chunk, least)):
             sh, sh_ok = shares[i]
             state["params"], state["opt"], state["ema"], stopped, out = steps.step(
                 state["params"], state["opt"], state["ema"], stopped, lr, rates, data["table"],

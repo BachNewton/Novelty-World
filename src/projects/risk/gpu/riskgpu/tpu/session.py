@@ -1,7 +1,8 @@
-"""The script a Kaggle TPU session runs to train or to play (`launch.py train` and `launch.py play`
-push it with its job prepended as `JOB`): standard library only, since it starts before the repo is
-there. A play session runs its `jaxengine/play.py` commands in turn once the repo and its files are
-in place (`play`); a training session takes the steps below.
+"""The script a Kaggle TPU session runs to train or to play (`launch.py train`, `launch.py play` and
+`launch.py ppo` push it with its job prepended as `JOB`): standard library only, since it starts
+before the repo is there. A play session runs its `jaxengine/play.py` commands in turn once the repo
+and its files are in place (`play`); a PPO session runs `ppo.py` on every chip, resuming its run,
+until `FINISH_H` before the session's end (`ppo`); a training session takes the steps below.
 
 It fetches the repo's GPU package at the job's commit and puts the bundle's files at their paths: the
 compact training set (an imitation's extraction, or a recording of a search or of a net's own play)
@@ -163,6 +164,20 @@ def play(job: dict, gpu_dir: str, step_=None) -> int:
     return 0
 
 
+def ppo(job: dict, gpu_dir: str, deadline: float, step_=None) -> int:
+    """A PPO session's run (`tpu/ppo.py`) on the TPU, resumed from its `latest.pt` where it has one,
+    stopping in time for its last saves."""
+    step_ = step_ or step
+    run = job["runs"][0]
+    name = run["name"]
+    hours = (deadline - time.time()) / 3600 - FINISH_H
+    step_(name, [sys.executable, "-u", "-m", "riskgpu.tpu.ppo", "--name", name, "--dir", f"runs/tpu/{name}",
+                 *run["train_args"], "--resume", "--session-hours", f"{hours:.3f}", "--require", "tpu",
+                 "--tables", "data/blitz-256"],
+          gpu_dir, os.path.join(WORKING, name, "out.txt"), {**os.environ, "JAX_PLATFORMS": "tpu"})
+    return 0
+
+
 def main(job: dict) -> int:
     started = time.time()
     deadline = started + job["session_hours"] * 3600
@@ -194,6 +209,8 @@ def main(job: dict) -> int:
 
     if job["kind"] == "play":
         return play(job, gpu_dir)
+    if job["kind"] == "ppo":
+        return ppo(job, gpu_dir, deadline)
     prepared = os.path.join(PREPARED, job["session"])
     log = os.path.join(WORKING, names[0], "prepare.txt")
     step("prepare", [sys.executable, "-u", "-m", "riskgpu.tpu.prepare", job["task"], "--data", job["source"], "--out", prepared,
