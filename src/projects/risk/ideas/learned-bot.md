@@ -49,7 +49,7 @@ The rules the chart rests on:
 |---|---|---|---|
 | d4a's holdout gauntlet | GitHub Actions, from the ref `risk/d4a-gauntlet` (merged into main; the remote branch stays until this run ends): run 46086726216, d4a against learned-v3 on holdout seeds. Its four other runs are imported and read | prediction 41, and 40 on holdout; the bar has failed on train | on main: `gh run download 46086726216 --name risk-results --dir <dir>` then `npm run risk:import -- <dir>` |
 | the field read's last run | GitHub Actions, from the ref `risk/field-read` (merged into main; the remote branch stays until this run ends): h0a 46136049707 against rule-v7.1 at 5 players, as the four imported runs beside it played | prediction 46: h0a beside h0ca | on main: `gh run download 46136049707 --name risk-results --dir <dir>` then `npm run risk:import -- <dir>` |
-| m1e100, m1e25, m1am | Kaggle, a T4, in full precision: m1's two averages at 200 against the panel's three anchors, and its long average against a d4-500 at its most likely move | m1 on the host m0's Kaggle readings came from (m0's long average there: 23.8% alone among four d4-500) | `python -m riskgpu.kaggle.launch fetch m1e100` |
+| m1e100, m1e25, m1am | Kaggle, a T4, in full precision: m1's two averages at 200 against the panel's three anchors, and its long average against a d4-500 at its most likely move | whether m1's eGPU readings hold in full precision on the host m0's Kaggle readings came from (m0's long average there: 23.8% alone among four d4-500), and m1's short average, which the eGPU didn't read | `python -m riskgpu.kaggle.launch fetch m1e100` |
 
 **Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
 
@@ -1103,7 +1103,47 @@ Its average over 100 iterations reads higher than its average over 25: 51.4% [49
 
 What follows: 49 holds, the outcome targets join the base and get a second seed. 48 holds with 49 failing: the critic's opening bias was real and not what holds strength back; the league's mix is the next arm on the same base. 48 fails: the store's share or weight is too small to move the head, read from `outcome_bias` before anything else.
 
-**Built, not yet run: the graph inputs.** Probes of d4-500's trunk found it doesn't carry each seat's territories by continent (linear R² 0.24 to 0.52) or an opponent's armies beside the acting seat (0.40), and carries the armies facing a territory only non-linearly, where its 256x6 copy rebuilt the continent counts by itself; about 22% of the small net's most likely placements go on a territory with no enemy beside it. `--obs-graph` gives a net nine such quantities as exact inputs (`--obs-graph`: four a territory, eight a seat, two global), opt-in as the clock is and starting at zero weight, so a checkpoint plays as it did; the TypeScript player mirrors them under a parity fixture, and the JAX paths refuse such a net. Its first run: the repaired base with `--obs-graph` beside m0.
+**Read: the outcome targets remove the opening bias, and m1 reads above its control; neither run is above the line the earlier candidates hold.** All three predictions held.
+
+Over iterations 100 to 200, from each run's log:
+
+| | m0 | m1 |
+|---|---|---|
+| opening bias (`ended_first_value` less `learner_score`) | 0.083 (0.364 against 0.281) | 0.014 (0.297 against 0.284) |
+| the fresh value at a first decision | 0.362 | 0.294 |
+| player-turns a training game | 178.8 | 143.4 |
+| training games capped | 1.5% | 1.1% |
+| KL a step | 0.005 | 0.005 |
+
+m1's `outcome_bias` is 0.005, and in both runs no decision went unserved and none waited. The trainer's panel (256 games a reading) is too coarse to order them: alone among four d4-500 it read m0 at 16.0%, 12.9%, 25.9% and 21.1% at iterations 50, 100, 150 and 200, and m1 at 17.5%, 25.5%, 23.5% and 20.5%. Its mirror is not: m0's most likely moves capped 19.3%, 50.4%, 26.2% and 14.5% of mirror games, m1's 42.0%, 3.3%, 8.4% and 0.4%.
+
+Each run's averages at 200, 4,096 games a pair on the eGPU in bf16, the checkpoint at its most likely move:
+
+| | m0, over 100 | m1, over 100 | m0, over 25 |
+|---|---|---|---|
+| alone among four b1-100 | 45.3% [43.1, 47.5] | 50.8% [48.6, 53.0] | 45.1% [42.9, 47.3] |
+| four against one b1-100 | 96.3% | 98.8% | 95.4% |
+| alone among four d4-500 | 23.7% [21.8, 25.7] | 27.8% [25.8, 29.9] | 23.3% [21.4, 25.3] |
+| four against one d4-500 | 81.7% | 87.3% | 80.7% |
+| alone among four s2-2-150 | 50.2% [48.0, 52.4] | 48.9% [46.7, 51.0] | 50.6% [48.5, 52.8] |
+| four against one s2-2-150 | 97.5% | 97.5% | 98.7% |
+| alone among four d4-500 at its most likely move | 23.1% [21.2, 25.1] | 26.8% [24.9, 28.9] | |
+| four against one of it | 79.3% | 87.5% | |
+| mirror capped, its player-turns | 18.7%, 561 | 3.8%, 517 | |
+
+m0's long average read the same in full precision on Kaggle's T4 (46.3% alone among four b1-100, 23.8% among four d4-500), and its short one too (45.5%, 24.5%, and 51.3% among four s2-2-150), so the host is not the difference.
+
+- 48 **held**: 0.014 is a sixth of 0.083. The store trains the head to the real score, and the fresh value falls to it.
+- 49 **held**, narrowly: m1's interval against a sampling d4-500 starts 0.1 points above where m0's ends, and against a d4-500 at its most likely move the two overlap by 0.2 points under a gap of 3.7. It is one seed a side, and two seeds of g0's recipe read 2.2 points apart on this pair (g0a 29.0%, g1a 31.2%).
+- 50 **held**: 143 player-turns a game against 179, a fifth shorter.
+
+What it does not show is a gain on the line. Alone among four d4-500 the earlier candidates read 28.5% (l1's long average), 29.0% and 31.2% (g0a and g1a) at 300 iterations, and m1 reads 27.8% at 200: the repaired base alone sits four points under them at 200, and the outcome targets bring it back level. Against the bot as it is seated m1 reads as l1's short average did (26.4% alone, 86.6% four against one) and unlike d4a and g0-300, which were at par four against one (79.9%, 81.1%): it is above par in both mixtures, by about 66 and 97 Elo a seat on the Luce reading. d4a's gauntlet failed on exactly that mixture (77.3% against a par of 80%), so m1's long average is the first since d4-500 whose GPU reading gives a gauntlet against learned-v3 something to find.
+
+What follows, by 49: the outcome targets join the base. The next runs are its second seed, both seeds to 300 so they read beside g0a, g1a and l1 at the same length, and the train gauntlet of m1's long average against learned-v3 on Actions, which costs the laptop nothing. The league's mix and the graph inputs are each one arm beside that base.
+
+**A training run fills the card.** On this recipe it peaks at 9.8 GB (m0) to 10.2 GB (m1) as `nvidia-smi` counts it, so it is claimed as `cores:3+egpu:10.5` and nothing else on the eGPU runs beside it. A second job that fit beside a smaller claim took the card to 11.7 of its 12 GB and held m1's panel at iteration 50 for four hours, which m1's wall time includes.
+
+**Built, smoke-tested, not yet run: the graph inputs.** Probes of d4-500's trunk found it doesn't carry each seat's territories by continent (linear R² 0.24 to 0.52) or an opponent's armies beside the acting seat (0.40), and carries the armies facing a territory only non-linearly, where its 256x6 copy rebuilt the continent counts by itself; about 22% of the small net's most likely placements go on a territory with no enemy beside it. `--obs-graph` gives a net nine such quantities as exact inputs (`--obs-graph`: four a territory, eight a seat, two global), opt-in as the clock is and starting at zero weight, so a checkpoint plays as it did; the TypeScript player mirrors them under a parity fixture, and the JAX paths refuse such a net. A short run with it trains, snapshots and reads its panel. Its first run: m1's recipe with `--obs-graph` beside m1.
 
 **jax-play-1 read: a TPU session reads pairs as the PyTorch panel does.** Each pair 4,096 games, the checkpoint at its most likely move and the anchor sampling, alone among four of the anchor:
 
