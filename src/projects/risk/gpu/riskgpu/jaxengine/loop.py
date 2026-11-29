@@ -122,10 +122,12 @@ def scores(players, places, eliminated, won, in_game, reward: str = "win", cap_s
 
     if cap_score == "loss":
         survivors = jnp.full(eliminated.shape, -1.0, F32)
+    elif cap_score == "truncate":
+        survivors = jnp.zeros(eliminated.shape, F32)
     elif cap_score == "survivors":
         survivors = jnp.maximum(score(jnp.broadcast_to(in_game[:, None], eliminated.shape)) - 0.5, -1)
     else:
-        raise ValueError(f"cap_score is 'survivors' or 'loss', not {cap_score!r}")
+        raise ValueError(f"cap_score is 'survivors', 'loss' or 'truncate', not {cap_score!r}")
     out = jnp.where(won[:, None], score(places), jnp.where(eliminated, score(places), survivors))
     if time_discount != 1.0:
         assert 0 < time_discount < 1 and turn is not None, "a time discount below 1 is above 0 and reads the game's length"

@@ -327,3 +327,53 @@ def test_a_play_session_uploads_the_table_and_its_checkpoints_and_plays_on_the_t
         session.play(job, "gpu", step_=step)
     assert [r[0] for r in ran] == ["play-0", "play-1"] and {r[2] for r in ran} == {"tpu"}
     assert ran[1][1][-4:] == ["--tables", "data/blitz-256", "--out", os.path.join("/w", "j1", "play-1.json")]
+
+
+# --- PPO sessions -------------------------------------------------------------------------------
+
+PPO = ["ppo", "t0", "--session-hours", "8", "--", "--init", "runs/selfplay/b1/snap-100.pt", "--league-fixed",
+       "runs/selfplay/b1/snap-100.pt,runs/imitate/fx/a.pt", "--panel", "512", "--batch", "16384", "--chunk", "8192"]
+
+
+def test_a_ppo_session_uploads_what_its_run_reads_and_resumes_it(gpu, monkeypatch):
+    root, calls, _ = gpu
+    for rel in ("data/blitz-256.bin", "data/blitz-256.json"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"t")
+    for argv, refusal in [
+        ([*PPO, "--resume"], "the launcher's"),
+        ([*PPO, "--batch", "100"], "split over the session's 8 chips"),
+        ([*PPO, "--league-pool", "runs/selfplay/x/none.pt"], "lacks"),
+        (PPO, "lacks"),  # the panel's anchor
+    ]:
+        with pytest.raises(AssertionError, match=refusal):
+            launch.main(argv)
+    (root / "runs" / "selfplay" / "d4").mkdir(parents=True)
+    (root / "runs" / "selfplay" / "d4" / "snap-500.pt").write_bytes(b"d")
+    # An earlier session's run: its latest checkpoint and the snapshots its league seats.
+    import torch
+    own = root / "runs" / "tpu" / "t0"
+    own.mkdir(parents=True)
+    torch.save({"league": ["runs/tpu/t0/snap-25.pt"]}, own / "latest.pt")
+    (own / "snap-25.pt").write_bytes(b"s")
+    assert launch.main(PPO) == 0
+    staged = root / "runs" / "kaggle" / "tpu-t0"
+    manifest = json.loads((staged / "bundle" / "MANIFEST.json").read_text())
+    assert sorted(manifest["files"].values()) == [
+        "data/blitz-256.bin", "data/blitz-256.json", "runs/imitate/fx/a.pt", "runs/selfplay/b1/snap-100.pt",
+        "runs/selfplay/d4/snap-500.pt", "runs/tpu/t0/latest.pt", "runs/tpu/t0/snap-25.pt"]
+    job = json.loads((staged / "kernel" / "run.py").read_text().split("\n", 1)[0][len("JOB = "):])
+    assert job["kind"] == "ppo" and job["runs"][0]["train_args"] == PPO[5:]
+    pushed = json.loads((own / "kaggle-push.json").read_text())
+    assert set(pushed["guard_sha256"]) == {"latest.pt", "log.jsonl"}
+
+    from riskgpu.tpu import session
+    monkeypatch.setattr(session, "WORKING", "/w")
+    monkeypatch.setattr(session.time, "time", lambda: 0.0)
+    ran = []
+    session.ppo(job, "gpu", deadline=8 * 3600, step_=lambda name, cmd, cwd, log, env: ran.append((cmd, env["JAX_PLATFORMS"])))
+    (cmd, platform), = ran
+    tail = cmd[cmd.index("riskgpu.tpu.ppo") + 1:]
+    assert platform == "tpu" and tail[:4] == ["--name", "t0", "--dir", "runs/tpu/t0"] and tail[4:4 + len(PPO[5:])] == PPO[5:]
+    assert tail[-7:] == ["--resume", "--session-hours", f"{8 - session.FINISH_H:.3f}", "--require", "tpu", "--tables",
+                         "data/blitz-256"]

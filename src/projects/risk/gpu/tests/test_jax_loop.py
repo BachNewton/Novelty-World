@@ -112,7 +112,7 @@ def test_a_games_scores_are_the_environments(board):
     won = rng.random(n) < 0.5
     turn = rng.integers(1, 601, n)
     for reward in ("win", "place", "winner"):
-        for cap_score in ("survivors", "loss"):
+        for cap_score in ("survivors", "loss", "truncate"):
             for discount in (1.0, 0.9):
                 ours = scores(jnp.asarray(players, jnp.int32), jnp.asarray(places, jnp.int32), jnp.asarray(eliminated),
                               jnp.asarray(won), jnp.asarray(in_game, jnp.int32), reward, cap_score,
