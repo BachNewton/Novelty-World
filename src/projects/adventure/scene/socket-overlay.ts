@@ -1,5 +1,5 @@
 import type { LineSocket, WaySocket } from "@/shared/lib/physics/sockets";
-import { cellOfSocket, lineSocketsOf, linesMeet, waySocketsOf, waysMeet } from "../sockets";
+import { cellOfSocket, lineSocketsOf, linesMeet, waySocketsAmong, waysMeet } from "../sockets";
 import type { Placement } from "../town";
 import { SocketMarks } from "./socket-marks";
 
@@ -12,7 +12,8 @@ const LAND = "ground_grass";
  * The debug overlay's sockets: those of every way and line round a player (the
  * map's pieces, and the ground's tiles and cliffs), each green where it joins a
  * neighbour and red, with its height, where it meets nothing at its height.
- * The land's own sockets are joined to but not drawn. Drawn again only when the
+ * The land's own sockets are joined to but not drawn, and only the topmost
+ * surface in a cell offers any (`waySocketsAmong`). Drawn again only when the
  * player moves to another cell or the colliders change, which every edit of the
  * map does.
  */
@@ -39,15 +40,13 @@ export class SocketOverlay {
     const ways: { socket: WaySocket; drawn: boolean }[] = [];
     const lines: { socket: LineSocket; drawn: boolean }[] = [];
     const near = ([sx, sz]: readonly [number, number]): boolean => Math.abs(sx - cx) <= REACH && Math.abs(sz - cz) <= REACH;
-    for (const p of pieces) {
-      for (const socket of waySocketsOf(p)) {
-        const cell = cellOfSocket(socket);
-        const at = `${cell[0]},${cell[1]}`;
-        byCell.set(at, [...(byCell.get(at) ?? []), socket]);
-        ways.push({ socket, drawn: p.piece !== LAND && near(cell) });
-      }
-      for (const socket of lineSocketsOf(p)) lines.push({ socket, drawn: near([Math.floor(socket.at[0]), Math.floor(socket.at[1])]) });
+    for (const { socket, placement } of waySocketsAmong(pieces)) {
+      const cell = cellOfSocket(socket);
+      const at = `${cell[0]},${cell[1]}`;
+      byCell.set(at, [...(byCell.get(at) ?? []), socket]);
+      ways.push({ socket, drawn: placement.piece !== LAND && near(cell) });
     }
+    for (const p of pieces) for (const socket of lineSocketsOf(p)) lines.push({ socket, drawn: near([Math.floor(socket.at[0]), Math.floor(socket.at[1])]) });
     for (const { socket, drawn } of ways) {
       if (!drawn) continue;
       const [nx, nz] = cellOfSocket(socket);

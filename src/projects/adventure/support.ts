@@ -5,7 +5,7 @@ import { cliffPieces, type Terrain } from "./cliffs";
 import { COLUMN, placementMatrix, shapesOf, WALKER } from "./colliders";
 import { kitOf, type KitPiece } from "./kit";
 import { SUPPORTS } from "./socket-catalogue";
-import { cellOfSocket, familyOf, MEET, waySocketsOf } from "./sockets";
+import { cellOfSocket, familyOf, isBridge, MEET, waySocketsOf } from "./sockets";
 import type { Placement } from "./town";
 
 /**
@@ -15,7 +15,11 @@ import type { Placement } from "./town";
  * lies on its cell raised to it, with the cliffs `cliffs.ts` derives round a
  * rise standing in the low cells beside it. Any other piece stands on a stack
  * of supports in each cell it fills, each a piece measured to hold up what is
- * laid on it (`SUPPORTS`, `supportOf`), the fewest that reach its height.
+ * laid on it (`SUPPORTS`, `supportOf`), the fewest that reach its height,
+ * sunk into the ground where they stand taller than it needs: the ground
+ * holds a sunk support, as it holds a piece sunk into it. A bridge stands on
+ * nothing: it is held up by the pieces it joins (`isBridge`), a chain of them
+ * from one end that is.
  *
  * What holds a piece up may not cut through another: a cliff derived under a
  * raised tile, standing in a cell another piece of the join fills, either lies
@@ -58,21 +62,26 @@ function cellsOf(p: Placement): (readonly [number, number])[] {
   return cells.length > 0 ? [...new Map(cells.map((c) => [c.join(","), c])).values()] : [[p.x, p.z]];
 }
 
-/** The fewest supports, tallest first, that stack to a height, or null where none do. */
-function stackTo(height: number, prefer: (piece: KitPiece) => boolean): KitPiece[] | null {
+/**
+ * The fewest supports, tallest first, that stack to a height, sunk into the
+ * ground where they stand taller than it (the ground holds a sunk support), or
+ * null where none do: of a count, the one sunk least.
+ */
+function stackTo(height: number, prefer: (piece: KitPiece) => boolean): { stack: KitPiece[]; sunk: number } | null {
   // One support of each height: of the piece's own kit where there is one, and the first of them, the plainest (`SUPPORTS`' order).
   const kinds: [number, KitPiece][] = [];
   for (const own of [true, false]) {
     for (const { piece, height } of SUPPORTS) if (prefer(piece) === own && !kinds.some(([h]) => h === height)) kinds.push([height, piece]);
   }
   kinds.sort((a, b) => b[0] - a[0]);
-  let best: KitPiece[] | null = null;
+  let best: { stack: KitPiece[]; sunk: number } | null = null;
   const search = (left: number, from: number, stack: KitPiece[]): void => {
-    if (Math.abs(left) <= MEET) {
-      if (best === null || stack.length < best.length) best = [...stack];
+    if (left <= MEET) {
+      const sunk = Math.max(0, -left);
+      if (best === null || stack.length < best.stack.length || (stack.length === best.stack.length && sunk < best.sunk)) best = { stack: [...stack], sunk };
       return;
     }
-    if (left < 0 || (best !== null && stack.length + 1 >= best.length)) return;
+    if (best !== null && stack.length + 1 > best.stack.length) return;
     for (let i = from; i < kinds.length; i++) search(left - kinds[i][0], i, [...stack, kinds[i][1]]);
   };
   search(height, 0, []);
@@ -126,17 +135,27 @@ export function holdUp(pieces: readonly Placement[], solid: SolidOf): Held {
   const others = pieces.filter((p) => familyOf(p.piece) !== "ground");
   for (const p of others) {
     const y = p.y ?? 0;
-    if (Math.abs(y) <= MEET) continue;
+    // A bridge is held up by what it joins, and asks for nothing under it.
+    if (Math.abs(y) <= MEET || isBridge(p.piece)) continue;
     for (const [x, z] of cellsOf(p)) {
       const ground = (levels.get(`${x},${z}`) ?? 0) / 2;
       if (Math.abs(y - ground) <= MEET) continue;
-      const stack = stackTo(y - ground, (s) => kitOf(s) === kitOf(p.piece));
-      if (stack === null) return { built, failure: `nothing holds ${p.piece} up ${y - ground}`, unusual };
+      // Sunk into the ground, which holds it.
+      if (y < ground) {
+        unusual.push(`${p.piece} sunk ${round(ground - y)}`);
+        continue;
+      }
+      const held = stackTo(y - ground, (s) => kitOf(s) === kitOf(p.piece));
+      if (held === null) return { built, failure: `nothing holds ${p.piece} up ${y - ground}`, unusual };
+      const { stack, sunk } = held;
       if (stack.length > 1 || stack.some((s) => kitOf(s) !== kitOf(p.piece))) unusual.push(`${p.piece} on ${stack.join(" on ")}`);
-      let at = ground;
+      if (sunk > MEET) unusual.push(`${p.piece} on ${stack.join(" on ")} sunk ${+sunk.toFixed(3)}`);
+      let at = round(ground - sunk);
       for (const support of stack) {
-        built.push({ piece: support, x, z, ...(at === 0 ? {} : { y: at }) });
-        at += SUPPORTS.find((s) => s.piece === support)?.height ?? 0;
+        const { height, foot = 0 } = SUPPORTS.find((s) => s.piece === support) ?? { height: 0 };
+        const y = round(at - foot);
+        built.push({ piece: support, x, z, ...(y === 0 ? {} : { y }) });
+        at = round(at + height);
       }
     }
   }
@@ -185,3 +204,5 @@ export function holdUp(pieces: readonly Placement[], solid: SolidOf): Held {
   }
   return { built, failure, unusual };
 }
+
+const round = (v: number): number => Math.round(v * 1000) / 1000 + 0;

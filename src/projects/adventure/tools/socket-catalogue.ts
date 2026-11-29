@@ -12,11 +12,11 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gridOf, lipOf } from "@/shared/lib/physics/stand-ins";
-import { lineSockets, supportOf, walkingSurfaceOf, waySockets, type LineSocket, type WaySocket } from "@/shared/lib/physics/sockets";
+import { lineOutlineOf, lineSockets, supportOf, walkingSurfaceOf, waySockets, type LineSocket, type WaySocket } from "@/shared/lib/physics/sockets";
 import { colliderOf, COLUMN, fittingOf, shapesOf, WALKER } from "../colliders";
 import { EVERY_PIECE, type KitPiece } from "../kit";
 import { FINE_RAISE_STEP } from "../editor/keys";
-import { familyOf } from "../sockets";
+import { familyOf, MEET } from "../sockets";
 import { kitMeshes } from "./kit-meshes";
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "../socket-catalogue.ts");
@@ -29,39 +29,52 @@ const lines: [KitPiece, LineSocket[]][] = [];
  * The lines whose ends the rule misreads, set by hand from what it measures, each with its reason. The iron fences run
  * along their cell's −z side, their ends where the rail crosses the cell's edge: the end posts of the bordered fence's
  * column and gate stand a hair nearer the edge than the rail, and are read as reaching the corner; the damaged fence's
- * bent bars cross the edges wider than its rail runs. Each end is moved to where its rail crosses, keeping its height.
+ * bent bars cross the edges wider than its rail runs. Each end is moved to where its rail crosses, keeping its height,
+ * and seen along the line from there (`outlineAt`). The damaged fence's broken end, its bent bars splayed across it, is
+ * the plain fence it was: it takes the outline of its whole end.
  */
-const onRail = (sockets: LineSocket[]): LineSocket[] =>
+type OutlineAt = (at: readonly [number, number], out: readonly [number, number]) => LineSocket["outline"];
+const onRail = (sockets: LineSocket[], outlineAt: OutlineAt): LineSocket[] =>
   sockets.map((s) => {
     const x = Math.sign(s.at[0]) * 0.5;
-    return { at: [x, -0.325], y: s.y, out: [x > 0 ? 1 : -1, 0] };
+    const [at, out]: [[number, number], [number, number]] = [[x, -0.325], [x > 0 ? 1 : -1, 0]];
+    return { ...s, at, out, outline: outlineAt(at, out) };
   });
-const LINE_ENDS: Partial<Record<KitPiece, (measured: LineSocket[]) => LineSocket[]>> = {
+const wholeEnd = (sockets: LineSocket[], outlineAt: OutlineAt): LineSocket[] => {
+  const ends = onRail(sockets, outlineAt);
+  const whole = ends.reduce((a, b) => (b.outline.length < a.outline.length ? b : a));
+  return ends.map((s) => ({ ...s, outline: whole.outline }));
+};
+const LINE_ENDS: Partial<Record<KitPiece, (measured: LineSocket[], outlineAt: OutlineAt) => LineSocket[]>> = {
   "graveyard/iron-fence-border-column": onRail,
   "graveyard/iron-fence-border-gate": onRail,
-  "graveyard/iron-fence-damaged": onRail,
+  "graveyard/iron-fence-damaged": wholeEnd,
 };
 const suspects: string[] = [];
 const lip = lipOf(WALKER);
 
-// The supports: every piece of every kit that holds up what is laid on it, and how high, to the nearest step a placement is raised by.
-const supports: [KitPiece, number, number][] = [];
+// The supports: every piece of every kit that holds up what is laid on it, how high, to the nearest step a placement is raised by, and
+// where its foot is. A support a body walks across on top is a landing.
+const supports: [KitPiece, number, number, number][] = [];
+const landings = new Set<KitPiece>();
 for (const piece of EVERY_PIECE) {
-  if (colliderOf(piece) !== "solid") continue;
+  // A climb's top is a slope, not a top to lay a piece on.
+  if (colliderOf(piece) !== "solid" || fittingOf(piece).climbed) continue;
   const meshes = kitMeshes(piece);
   const shapes = shapesOf(piece, meshes);
-  const top = supportOf(meshes, shapes, WALKER, COLUMN);
-  if (top !== null) supports.push([piece, Math.round(top / FINE_RAISE_STEP) * FINE_RAISE_STEP, shapes.length]);
+  const held = supportOf(meshes, shapes, COLUMN, MEET);
+  if (held === null) continue;
+  supports.push([piece, Math.round(held.height / FINE_RAISE_STEP) * FINE_RAISE_STEP, shapes.length, Math.round(held.foot / FINE_RAISE_STEP) * FINE_RAISE_STEP]);
+  if (waySockets(meshes, shapes, WALKER, COLUMN).length > 0) landings.add(piece);
 }
 
 // Climbs by their fitting, lines, flat ways and the ground by name, landings by the supports just measured.
-const supporting = new Set(supports.map(([piece]) => piece));
-const joining = EVERY_PIECE.filter((p) => familyOf(p, supporting) !== null);
+const joining = EVERY_PIECE.filter((p) => familyOf(p, landings) !== null);
 
 for (const piece of named.length > 0 ? named : joining) {
   const meshes = kitMeshes(piece);
-  if (familyOf(piece, supporting) === "line") {
-    const sockets = LINE_ENDS[piece]?.(lineSockets(meshes, COLUMN)) ?? lineSockets(meshes, COLUMN);
+  if (familyOf(piece, landings) === "line") {
+    const sockets = LINE_ENDS[piece]?.(lineSockets(meshes, COLUMN), (at, out) => lineOutlineOf(meshes, at, out, COLUMN / 2)) ?? lineSockets(meshes, COLUMN);
     lines.push([piece, sockets]);
     if (sockets.length < 2) suspects.push(`${piece}: a line with ${sockets.length} end${sockets.length === 1 ? "" : "s"}`);
     continue;
@@ -76,7 +89,7 @@ for (const piece of named.length > 0 ? named : joining) {
   }
   const drawn = gridOf(meshes, COLUMN);
   const fitting = fittingOf(piece);
-  if (familyOf(piece, supporting) === "climb") {
+  if (familyOf(piece, landings) === "climb") {
     // Got onto at its lowest: somewhere a body stands on it in its own cells lower than every socket is a foot no way reaches.
     const { grid, surface, stand } = walkingSurfaceOf(meshes, shapes, WALKER, COLUMN);
     let lowest = Infinity;
@@ -104,7 +117,7 @@ for (const piece of named.length > 0 ? named : joining) {
 }
 
 if (named.length > 0) {
-  for (const [piece, height] of supports) if (named.includes(piece)) console.log(piece, "holds up", height);
+  for (const [piece, height] of supports) if (named.includes(piece)) console.log(piece, "holds up", height, landings.has(piece) ? "(a landing)" : "");
   for (const [piece, sockets] of ways) console.log(piece, JSON.stringify(sockets));
   for (const [piece, sockets] of lines) console.log(piece, JSON.stringify(sockets));
 } else {
@@ -128,17 +141,25 @@ export const LINE_SOCKETS: Partial<Record<KitPiece, readonly LineSocket[]>> = {
 ${lines.map(entry).join("\n")}
 };
 
-/** The supports: every piece that holds up what is laid on it (\`supportOf\`), and how high, tallest first, the plainest (fewest stand-ins) first of a height. */
-export const SUPPORTS: readonly { piece: KitPiece; height: number }[] = [
+/**
+ * The supports: every piece that holds up what is laid on it (\`supportOf\`), how high its top stands over its foot, and its foot in its
+ * own frame where that isn't its origin, tallest first, the plainest (fewest stand-ins) first of a height.
+ */
+export const SUPPORTS: readonly { piece: KitPiece; height: number; foot?: number }[] = [
 ${supports
   .sort((a, b) => b[1] - a[1] || a[2] - b[2] || a[0].localeCompare(b[0]))
-  .map(([piece, height]) => `  { piece: ${JSON.stringify(piece)}, height: ${+height.toFixed(2)} },`)
+  .map(([piece, height, , foot]) => `  { piece: ${JSON.stringify(piece)}, height: ${+height.toFixed(2)}${foot === 0 ? "" : `, foot: ${+foot.toFixed(2)}`} },`)
   .join("\n")}
+];
+
+/** The landings: the supports a body walks across on top, which join ways as a landing. */
+export const LANDINGS: readonly KitPiece[] = [
+${[...landings].map((piece) => `  ${JSON.stringify(piece)},`).join("\n")}
 ];
 `,
   );
   const count = (list: [KitPiece, unknown[]][]): number => list.reduce((n, [, s]) => n + s.length, 0);
-  console.log(`${ways.length} ways with ${count(ways)} sockets, ${lines.length} lines with ${count(lines)} ends, ${supports.length} supports: ${supports.map(([p, h]) => `${p} ${+h.toFixed(2)}`).join(", ")}`);
+  console.log(`${ways.length} ways with ${count(ways)} sockets, ${lines.length} lines with ${count(lines)} ends, ${supports.length} supports (${landings.size} landings): ${supports.map(([p, h]) => `${p} ${+h.toFixed(2)}`).join(", ")}`);
 }
 for (const suspect of suspects) console.log(suspect);
 console.log(`${suspects.length} suspect`);

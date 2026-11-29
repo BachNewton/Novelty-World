@@ -1,7 +1,8 @@
-import { facing, linesJoin, meetOf, putLineSocket, putWaySocket, waysJoin, type Direction, type LineSocket, type Put, type WaySocket } from "@/shared/lib/physics/sockets";
+import { facing, linesJoin, putLineSocket, putWaySocket, waysJoin, type Direction, type LineSocket, type Put, type WaySocket } from "@/shared/lib/physics/sockets";
 import { fittingOf, WALKER } from "./colliders";
-import { EVERY_PIECE, type KitPiece } from "./kit";
-import { LINE_SOCKETS, SUPPORTS, WAY_SOCKETS } from "./socket-catalogue";
+import { EVERY_PIECE, ownName, type KitPiece } from "./kit";
+import { LIP } from "./physics";
+import { LANDINGS, LINE_SOCKETS, WAY_SOCKETS } from "./socket-catalogue";
 import type { Placement } from "./town";
 
 /**
@@ -17,9 +18,8 @@ import type { Placement } from "./town";
  *   building's platform.
  * - **Climbs**: every piece colliders climb (stairs, cliff steps, ramps, sloped
  *   paving, bridges).
- * - **Landings**: every support (`SUPPORTS`, measured by `supportOf`): a
- *   piece carrying a standing surface over its whole cell from its foot, which
- *   a way crosses on top.
+ * - **Landings**: every support (`SUPPORTS`, measured by `supportOf`) a
+ *   body walks across on top (`LANDINGS`): a block, a plinth, a rock.
  * - **The ground**: the Nature Kit's tiles of grass, path and river, which the
  *   ground lays, the land's own sockets.
  * - **Lines**: fences and hedges, along the cells' edges, and the Graveyard
@@ -36,16 +36,23 @@ const FAMILIES: readonly [Family, RegExp][] = [
   ["flat", /^(path_|road(-bend|-corner|-corner-inner|-curb|-curb-end|-edge)?$|planks|forest\/(bridge|building-platform)$)/],
 ];
 
-const SUPPORTING: ReadonlySet<KitPiece> = new Set(SUPPORTS.map((s) => s.piece));
+const SUPPORTING: ReadonlySet<KitPiece> = new Set(LANDINGS);
 
-/** A piece's family, or null for one that joins nothing; `supporting` says which pieces are supports, the catalogue's unless a tool measuring them says. */
+/**
+ * Whether a piece is a bridge, by its name in its own kit as the climbs are
+ * (the Nature Kit's sides, centres and round spans, the Mini Forest's rope
+ * bridge): a bridge is held up by what it joins, never by anything under it.
+ */
+export const isBridge = (piece: KitPiece): boolean => /^bridge(_|$)/.test(ownName(piece));
+
+/** A piece's family, or null for one that joins nothing; `supporting` says which pieces are landings, the catalogue's unless a tool measuring them says. */
 export function familyOf(piece: KitPiece, supporting: ReadonlySet<KitPiece> = SUPPORTING): Family | null {
   if (fittingOf(piece).climbed) return "climb";
   return FAMILIES.find(([, pieces]) => pieces.test(piece))?.[0] ?? (supporting.has(piece) ? "landing" : null);
 }
 
-/** How near two sockets' heights must be to join: the step the walker crosses without noticing (`meetOf`). */
-export const MEET = meetOf(WALKER);
+/** How near two sockets' heights must be to join: the lip a walk carries a body over in play (`LIP`), a step it never notices. */
+export const MEET = LIP;
 
 /** Whether two way sockets, where they are put, join. */
 export const waysMeet = (a: WaySocket, b: WaySocket): boolean => waysJoin(a, b, MEET);
@@ -66,6 +73,35 @@ export function waySocketsOf(p: Placement): WaySocket[] {
   return (WAY_SOCKETS[p.piece] ?? []).map((s) => putWaySocket(s, putOf(p)));
 }
 
+/**
+ * The way sockets of placements laid together, each with its placement, where
+ * only the topmost surface in a cell offers any: a piece under another laid
+ * level across the cell on it, higher, with no room for a body between, is
+ * covered by it, as a support is by the paving laid on it; what is walked on
+ * is what joins. The ground under a loft a body walks under still offers its
+ * own, and so does the ground beside a flight's slope.
+ */
+export function waySocketsAmong(placements: readonly Placement[]): { socket: WaySocket; placement: Placement }[] {
+  const all = placements.flatMap((placement) => waySocketsOf(placement).map((socket) => ({ socket, placement })));
+  const byCell = new Map<string, Map<Placement, { low: number; high: number }>>();
+  for (const { socket, placement } of all) {
+    const key = cellOfSocket(socket).join(",");
+    const cell = byCell.get(key) ?? new Map<Placement, { low: number; high: number }>();
+    byCell.set(key, cell);
+    const range = cell.get(placement) ?? { low: Infinity, high: -Infinity };
+    for (const t of socket.stretches) [range.low, range.high] = [Math.min(range.low, t.y), Math.max(range.high, t.y)];
+    cell.set(placement, range);
+  }
+  return all.filter(({ socket, placement }) => {
+    const cell = byCell.get(cellOfSocket(socket).join(",")) ?? new Map<Placement, { low: number; high: number }>();
+    const own = cell.get(placement);
+    // Covered by another lying on it, level across the cell, higher, and with no room for a body between.
+    const covers = ([other, range]: [Placement, { low: number; high: number }]): boolean =>
+      other !== placement && own !== undefined && range.high - range.low <= MEET && range.high > own.high + 1e-6 && range.low >= own.high - MEET && range.low - own.high < WALKER.height;
+    return own === undefined || ![...cell].some(covers);
+  });
+}
+
 /** A placement's line sockets where it puts them. */
 export function lineSocketsOf(p: Placement): LineSocket[] {
   return (LINE_SOCKETS[p.piece] ?? []).map((s) => putLineSocket(s, putOf(p)));
@@ -74,8 +110,12 @@ export function lineSocketsOf(p: Placement): LineSocket[] {
 /** The cell a way socket's cell middle is in, by its −x, −z corner. */
 export const cellOfSocket = (s: WaySocket): Direction => [Math.floor(s.cell[0]), Math.floor(s.cell[1])];
 
-/** The heights a way is laid at: the ground's levels, half a storey apart, as a cell's height is counted. */
-export const LEVEL = 0.5;
+/** The ground's own step: a tile of the ground lies at a whole number of half storeys, as a cell's height is counted. */
+const GROUND_STEP = 0.5;
+
+/** The height a piece is laid at to bring a socket of its to a height `dy` above it: as it is, but a tile of the ground on the ground's own steps. */
+const laidAt = (piece: KitPiece, dy: number): number => round(familyOf(piece) === "ground" ? Math.round(dy / GROUND_STEP) * GROUND_STEP : dy);
+
 /** How far up or down a joining piece is looked for: a storey and a half, past the tallest climb. */
 const REACH = 1.5;
 
@@ -89,8 +129,9 @@ export interface Join {
 /**
  * Every way a piece joins a way socket, from every kit: each piece, turned
  * each way, mirrored or not, put in the cell the socket leads to at the height
- * of one of the ground's levels (`LEVEL`) that brings one of its sockets level
- * with it, wherever that socket then joins it. Placements of one piece that
+ * that brings one of its sockets level with it, wherever that socket then
+ * joins it: heights are whatever the kits' pieces reach, never a grid, but
+ * for the ground's own tiles, on its half-storey steps. Placements of one piece that
  * meet the socket alike are one: they differ only away from the join.
  */
 export function joinsOf(socket: WaySocket): Join[] {
@@ -106,7 +147,7 @@ export function joinsOf(socket: WaySocket): Join[] {
           if (level.out[0] !== -socket.out[0] || level.out[1] !== -socket.out[1]) continue;
           // Its cell on the cell the socket leads to; its height by its stretch nearest the socket's.
           const [x, z] = [into[0] - level.cell[0] - 0.5, into[1] - level.cell[1] - 0.5];
-          const heights = new Set(level.stretches.flatMap((s) => socket.stretches.map((t) => Math.round((t.y - s.y) / LEVEL) * LEVEL)));
+          const heights = new Set(level.stretches.flatMap((s) => socket.stretches.map((t) => laidAt(piece, t.y - s.y))));
           for (const dy of heights) {
             if (Math.abs(dy) > REACH) continue;
             const placement: Placement = { piece, x: Math.round(x), z: Math.round(z), ...(dy === 0 ? {} : { y: round(dy) }), ...(turn === 0 ? {} : { turn }), ...(mirror ? { mirror } : {}) };
@@ -125,7 +166,7 @@ export function joinsOf(socket: WaySocket): Join[] {
   return joins;
 }
 
-/** Every way a piece joins a line socket, from every kit: each line piece turned and mirrored, in the cell that brings one of its ends onto the socket's, at the height that brings it level. */
+/** Every way a piece joins a line socket, from every kit: each line piece turned and mirrored, in the cell that brings one of its ends onto the socket's, at the height that brings it level with it. */
 export function lineJoinsOf(socket: LineSocket): Join[] {
   const joins: Join[] = [];
   const seen = new Set<string>();
@@ -135,7 +176,7 @@ export function lineJoinsOf(socket: LineSocket): Join[] {
         for (let turn = 0; turn < 4; turn++) {
           const level = putLineSocket(end, { turn, mirror, x: 0, y: 0, z: 0 });
           const [x, z] = [Math.round(socket.at[0] - level.at[0] - 0.5), Math.round(socket.at[1] - level.at[1] - 0.5)];
-          const dy = round(Math.round((socket.y - level.y) / LEVEL) * LEVEL);
+          const dy = laidAt(piece, socket.y - level.y);
           if (Math.abs(dy) > REACH) continue;
           const placement: Placement = { piece, x, z, ...(dy === 0 ? {} : { y: dy }), ...(turn === 0 ? {} : { turn }), ...(mirror ? { mirror } : {}) };
           const put = lineSocketsOf(placement);
@@ -158,8 +199,8 @@ export type Asked = readonly WaySocket[];
 /**
  * The placements in a cell, by its −x, −z corner, that join every socket asked
  * of it: each single-cell way of every kit turned each way and mirrored or
- * not, at each of the ground's levels that brings one of its sockets level
- * with one asked. None is a gap in the kits.
+ * not, at each height that brings one of its sockets level with one asked.
+ * None is a gap in the kits.
  */
 export function fitting(x: number, z: number, asked: Asked): Placement[] {
   const found: Placement[] = [];
@@ -167,7 +208,7 @@ export function fitting(x: number, z: number, asked: Asked): Placement[] {
   for (const piece of JOINING) {
     const own = WAY_SOCKETS[piece];
     if (own === undefined || own.some((s) => s.cell[0] !== 0 || s.cell[1] !== 0)) continue;
-    const heights = new Set(own.flatMap((s) => s.stretches.flatMap((t) => wanted.map((w) => round(Math.round((w - t.y) / LEVEL) * LEVEL)))));
+    const heights = new Set(own.flatMap((s) => s.stretches.flatMap((t) => wanted.map((w) => laidAt(piece, w - t.y)))));
     for (const y of heights) {
       for (const mirror of [false, true]) {
         for (let turn = 0; turn < 4; turn++) {

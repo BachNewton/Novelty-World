@@ -99,6 +99,15 @@ describe("sockets measured from the kits' geometry", () => {
     expect(holdUp([{ piece: "wall-block-half", x: 0, z: 0 }, { piece: "ground_grass", x: 1, z: 0, y: 1 }], solid).failure).toMatch(/through wall-block-half/);
   });
 
+  it("a piece at a height no stack reaches exactly stands on supports sunk into the ground", () => {
+    const { built, failure } = holdUp([{ piece: "road", x: 0, z: 0, y: 0.35 }], solid);
+    expect(failure).toBeNull();
+    expect(built).toHaveLength(1);
+    const support = SUPPORTS.find((s) => s.piece === built[0].piece);
+    expect(Math.abs((built[0].y ?? 0) + (support?.foot ?? 0) + (support?.height ?? NaN) - 0.35)).toBeLessThanOrEqual(MEET);
+    expect((built[0].y ?? 0) + (support?.foot ?? 0)).toBeLessThan(0);
+  });
+
   it("a piece at a height stands on supports that reach it, in its cell", () => {
     const { built, failure } = holdUp([{ piece: "road", x: 3, z: 2, y: 1.5 }], solid);
     expect(failure).toBeNull();

@@ -1,6 +1,10 @@
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { supportOf } from "@/shared/lib/physics/sockets";
+import { box as shapeBox } from "@/shared/lib/physics/stand-ins";
 import { noFits } from "./bench-nofit";
-import { fitting, waySocketsOf, waysMeet } from "./sockets";
+import { COLUMN } from "./colliders";
+import { fitting, joinsOf, lineJoinsOf, lineSocketsOf, MEET, waySocketsAmong, waySocketsOf, waysMeet } from "./sockets";
 import type { Placement } from "./town";
 import { shapeAt, tilePiece, type Cell } from "./ways";
 
@@ -65,5 +69,65 @@ describe("the ground's tiles and their sockets", () => {
     if (bend === undefined) throw new Error("no tile at the bend");
     const asked = tiles.filter((t) => t !== bend).flatMap(waySocketsOf).filter((s) => s.cell[0] + s.out[0] === 0.5 && s.cell[1] + s.out[1] === 3.5);
     expect(fitting(0, 3, asked)).toContainEqual(bend);
+  });
+});
+
+describe("what joins", () => {
+  it("a line's ends join only ends of its own variant, by their outline: iron on a stone base never meets plain iron", () => {
+    const joined = (piece: Placement["piece"]): Set<string> => new Set(lineSocketsOf({ piece, x: 0, z: 0 }).flatMap((s) => lineJoinsOf(s).map((j) => j.placement.piece)));
+    const plain = joined("graveyard/iron-fence");
+    expect([...plain].filter((p) => p.includes("border"))).toEqual([]);
+    expect(plain).toContain("graveyard/iron-fence-curve");
+    const bordered = joined("graveyard/iron-fence-border");
+    expect(bordered).toContain("graveyard/iron-fence-border-column");
+    expect(bordered).not.toContain("graveyard/iron-fence");
+  });
+
+  it("only the topmost surface in a cell offers sockets: a support's top under the way laid on it offers none", () => {
+    const laid = waySocketsAmong([
+      { piece: "wall-block-half", x: 0, z: 0, y: -0.3 },
+      { piece: "road", x: 0, z: 0, y: 0.2 },
+    ]);
+    expect(laid.length).toBeGreaterThan(0);
+    expect(laid.every(({ placement }) => placement.piece === "road")).toBe(true);
+  });
+
+  it("a deck between rails is no sunk way: the rope bridge joins the platform it reaches", () => {
+    const end = waySocketsOf({ piece: "forest/bridge", x: 0, z: 0 }).find((s) => s.out[0] === 1);
+    if (end === undefined) throw new Error("the bridge has no end toward +x");
+    expect(end.stretches.every((t) => t.sunk !== true)).toBe(true);
+    expect(joinsOf(end).some((j) => j.placement.piece === "forest/building-platform")).toBe(true);
+  });
+
+  it("ways meet within the walker's lip: a plank floor laid on a storey meets the stair up to it", () => {
+    const top = waySocketsOf({ piece: "stairs-wood", x: 0, z: 0 }).find((s) => s.out[0] === 1);
+    const floor = waySocketsOf({ piece: "planks", x: 1, z: 0, y: 1 }).find((s) => s.out[0] === -1);
+    if (top === undefined || floor === undefined) throw new Error("no sockets where the stair meets the floor");
+    expect(waysMeet(top, floor)).toBe(true);
+  });
+});
+
+describe("supports", () => {
+  /** Boxes as a model's meshes, each from one corner to the other. */
+  const model = (boxes: readonly (readonly [number, number, number, number, number, number])[]): THREE.Mesh[] =>
+    boxes.map(([x0, y0, z0, x1, y1, z1]) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0));
+      mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      mesh.updateMatrixWorld(true);
+      return mesh;
+    });
+  const standIn = [shapeBox([-0.5, 0, -0.5], [0.5, 1, 0.5])];
+
+  it("a frame of posts at its cell's corners, beams between them, holds up what is laid on it", () => {
+    const posts = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => [sx * 0.5 - (sx > 0 ? 0.1 : 0), 0, sz * 0.5 - (sz > 0 ? 0.1 : 0), sx * 0.5 + (sx < 0 ? 0.1 : 0), 1, sz * 0.5 + (sz < 0 ? 0.1 : 0)] as const));
+    const beams = [-1, 1].flatMap((side) => [
+      [-0.4, 0.85, side * 0.45 - 0.05, 0.4, 0.95, side * 0.45 + 0.05] as const,
+      [side * 0.45 - 0.05, 0.85, -0.4, side * 0.45 + 0.05, 0.95, 0.4] as const,
+    ]);
+    expect(supportOf(model([...posts, ...beams]), standIn, COLUMN, MEET)?.height).toBeCloseTo(1);
+  });
+
+  it("a post standing alone in its cell holds nothing up", () => {
+    expect(supportOf(model([[-0.05, 0, -0.05, 0.05, 1, 0.05]]), standIn, COLUMN, MEET)).toBeNull();
   });
 });

@@ -13,7 +13,9 @@
 // - floating: a placed piece whose foot is above the ground and on nothing in the world: no tile, cliff or other piece
 //   reaches its foot's height under any of its columns or just beside them;
 // - no stack: a joining piece at a height no supports stack to over the ground under it (`holdUp`);
-// - cut through: a placed climb a cliff of the ground's derived round a raised tile beside it stands through (`holdUp`).
+// - cut through: a placed climb a cliff of the ground's derived round a raised tile beside it stands through (`holdUp`);
+// - bridge unjoined: a bridge, held up by what it joins rather than by anything under it, that joins nothing held up,
+//   directly or along a chain of bridges.
 //
 // Usage: npx tsx src/projects/adventure/tools/joins-check.ts [--all]
 
@@ -24,13 +26,15 @@ import { COLUMN, placementMatrix, WALKER } from "../colliders";
 import { codeMap, piecesOf, placeOf } from "../editor/map";
 import { groundCells, rampsOf } from "../ground";
 import type { KitPiece } from "../kit";
-import { cellOfSocket, familyOf, LEVEL, lineSocketsOf, linesMeet, MEET, waySocketsOf, waysMeet } from "../sockets";
+import { cellOfSocket, familyOf, isBridge, lineSocketsOf, linesMeet, MEET, waySocketsAmong, waysMeet } from "../sockets";
 import { holdUp, walkedColumnsOf } from "../support";
 import type { Placement } from "../town";
 import { kitMeshes } from "./kit-meshes";
 
 /** The land itself: it offers its sockets to the ways beside it, and is no way to check. */
 const LAND = "ground_grass";
+/** How near in height a way facing another is for a miss to be a near one: the ground's own step, half a storey. */
+const NEAR = 0.5;
 /** How near another line's end must be for an end that doesn't join it to be one that plainly should. */
 const NEAR_END = 0.3;
 
@@ -49,13 +53,12 @@ const heights = (s: WaySocket): number[] => s.stretches.map((t) => t.y);
 
 const ways = new Map<string, { socket: WaySocket; p: Placement }[]>();
 const lines: { socket: LineSocket; p: Placement }[] = [];
-for (const p of [...placed, ...ground]) {
-  for (const socket of waySocketsOf(p)) {
-    const [x, z] = cellOfSocket(socket);
-    ways.set(key(x, z), [...(ways.get(key(x, z)) ?? []), { socket, p }]);
-  }
-  for (const socket of lineSocketsOf(p)) lines.push({ socket, p });
+// Only the topmost surface in a cell offers sockets: a support's top under the way laid on it is no way.
+for (const { socket, placement: p } of waySocketsAmong([...placed, ...ground])) {
+  const [x, z] = cellOfSocket(socket);
+  ways.set(key(x, z), [...(ways.get(key(x, z)) ?? []), { socket, p }]);
 }
+for (const p of [...placed, ...ground]) for (const socket of lineSocketsOf(p)) lines.push({ socket, p });
 
 type Kind = "climb end" | "near miss" | "face" | "line end" | "ledge" | "open line end";
 const found: Record<Kind, string[]> = { "climb end": [], "near miss": [], face: [], "line end": [], ledge: [], "open line end": [] };
@@ -72,7 +75,7 @@ for (const sockets of ways.values()) {
     const line = `${where(p)} cell ${x},${z} side ${side(socket.out)} at ${heights(socket).map(r).join("/")}  ->  ${there}`;
     const nearest = Math.min(...facing.flatMap((o) => heights(o.socket).map((h) => Math.abs(h - own))));
     const kind: Kind =
-      familyOf(p.piece as KitPiece) === "climb" ? "climb end" : nearest < LEVEL ? "near miss" : top > own ? "face" : "ledge";
+      familyOf(p.piece as KitPiece) === "climb" ? "climb end" : nearest < NEAR ? "near miss" : top > own ? "face" : "ledge";
     found[kind].push(line);
   }
 }
@@ -135,14 +138,17 @@ function spans(p: Placement, x: number, z: number, y: number): boolean {
 /** Under a column, and a column's width to each side: a piece rests on what holds it from below, and on what it leans on at its foot, as a roof's ridge on the slopes beside it, moss on a face, an arch on its ends. */
 const BESIDE: readonly (readonly [number, number])[] = [[0, 0], ...[1, 2].flatMap((n): [number, number][] => [[n * COLUMN, 0], [-n * COLUMN, 0], [0, n * COLUMN], [0, -n * COLUMN]])];
 
-const held: Record<"floating" | "no stack" | "cut through", string[]> = { floating: [], "no stack": [], "cut through": [] };
+const held: Record<"floating" | "no stack" | "cut through" | "bridge unjoined", string[]> = { floating: [], "no stack": [], "cut through": [], "bridge unjoined": [] };
+const failed = new Set<Placement>();
 const tilesNear = (p: Placement): Placement[] =>
   ground.filter((g) => familyOf(g.piece as KitPiece) === "ground" && Math.abs(g.x - p.x) <= 2 && Math.abs(g.z - p.z) <= 2);
 for (const p of placed) {
+  if (isBridge(p.piece as KitPiece)) continue;
   const { foot, columns } = feet.get(p) ?? { foot: 0, columns: [] };
   const rests = (x: number, z: number): boolean => (near.get(key(Math.floor(x), Math.floor(z))) ?? []).some((o) => o !== p && spans(o, x, z, foot));
   if (foot > lip && !columns.some(([x, z]) => BESIDE.some(([dx, dz]) => rests(x + dx, z + dz)))) {
     held.floating.push(`${where(p)} foot at ${r(foot)}`);
+    failed.add(p);
   }
   const family = familyOf(p.piece as KitPiece);
   if (family === null || family === "ground" || Math.abs(p.y ?? 0) <= MEET) {
@@ -151,7 +157,25 @@ for (const p of placed) {
   const failure = holdUp([p, ...tilesNear(p)], solid).failure;
   if (failure === null) continue;
   held[failure.startsWith("nothing holds") ? "no stack" : "cut through"].push(`${where(p)}: ${failure}`);
+  failed.add(p);
 }
+
+// Bridges, held up by what they join: each reached through joined sockets from a piece held up on its own, or the ground.
+const holding = new Set<Placement>([...placed, ...ground].filter((p) => !isBridge(p.piece as KitPiece) && !failed.has(p)));
+for (let grew = true; grew; ) {
+  grew = false;
+  for (const sockets of ways.values()) {
+    for (const { socket, p } of sockets) {
+      if (holding.has(p) || !isBridge(p.piece as KitPiece)) continue;
+      const [x, z] = cellOfSocket(socket);
+      if ((ways.get(key(x + socket.out[0], z + socket.out[1])) ?? []).some((o) => holding.has(o.p) && waysMeet(socket, o.socket))) {
+        holding.add(p);
+        grew = true;
+      }
+    }
+  }
+}
+for (const p of placed) if (isBridge(p.piece as KitPiece) && !holding.has(p)) held["bridge unjoined"].push(`${where(p)}: joins nothing held up`);
 
 const shown: Kind[] = all ? ["climb end", "near miss", "face", "line end", "ledge", "open line end"] : ["climb end", "near miss", "face", "line end"];
 for (const kind of shown) {
