@@ -207,7 +207,7 @@ def test_a_copy_is_the_game_it_claims_move_for_move(board, tables, net, params):
         clog = TorchLog.empty(n, "cpu")
         places, in_game = torch.ones(n, MAX_SEATS, dtype=torch.int64), cs.players.to(torch.int64).clone()
         cseat, turn0 = seat[game], cs.turn.to(torch.int64).clone()
-        searcher.advance(cs, clog, places, in_game, torch.from_numpy(np.asarray(cand)).reshape(b, k, 5)
+        searcher.advance(cs, clog, places, in_game, torch.from_numpy(np.array(cand)).reshape(b, k, 5)
                          .repeat_interleave(r, 1).reshape(-1, 5).to(torch.int64), torch.ones(n, dtype=torch.bool))
         pool, finished, result, _ = tick(pool)
         open_ = torch.ones(n, dtype=torch.bool)
@@ -310,3 +310,87 @@ def test_one_candidate_plays_exactly_as_the_raw_networks_first_choice(board, tab
     assert sum(t_raw["searched"].values()) == 0
     for a, b in zip(jax.tree.leaves(searched.real.s), jax.tree.leaves(raw.real.s)):
         np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+
+
+def test_a_jax_recording_is_read_as_a_pytorch_one(board, tables, net, tmp_path):
+    """Its shards hold `record.py`'s fields in its types; `distil.py` and `tpu/prepare.py` read it;
+    every sample's state rebuilds to the decision the search saw (the network's first choice there is
+    the first candidate), and its target decodes to the move it played."""
+    from riskgpu.jaxengine import record as jax_record
+    from riskgpu.selfplay import distil
+    from riskgpu.selfplay import record as torch_record
+    from riskgpu.selfplay.actions import decode as torch_decode
+    from riskgpu.tpu.prepare import Source
+
+    ckpt = str(tmp_path / "net.pt")
+    torch.save({"net": net.state_dict(), "config": net.config()}, ckpt)
+    common = ["--ckpt", ckpt, "--games", "5", "--shard-games", "4", "--players", "3", "--k", "2", "--r", "2", "--leaf",
+              "turn", "--cap", "4", "--skip-mass", "0.6", "--skipped"]
+    mine = str(tmp_path / "jax")
+    args = jax_record.parser().parse_args([*common, "--dir", mine, "--f32"])
+    args.players = [3]
+    out = jax_record.record(args, board, tables)
+    theirs = str(tmp_path / "torch")
+    targs = torch_record.parser().parse_args([*common, "--dir", theirs, "--device", "cpu", "--no-bf16"])
+    cfg = torch_record.search_config(targs, bf16=False)
+    with torch.inference_mode():
+        torch_record.record(targs, net, board, load_best("cpu"), cfg, "cpu")
+    a = torch.load(torch_record.shard_path(mine, 0), weights_only=False)
+    b = torch.load(torch_record.shard_path(theirs, 0), weights_only=False)
+    assert a.keys() == b.keys() and a["games"].keys() == b["games"].keys() and b["meta"].keys() <= a["meta"].keys()
+    for name in a:
+        if name not in ("games", "meta"):
+            assert (a[name].dtype, a[name].shape[1:]) == (b[name].dtype, b[name].shape[1:]), name
+    for name, v in a["games"].items():
+        if torch.is_tensor(v):
+            assert (v.dtype, v.shape) == (b["games"][name].dtype, b["games"][name].shape), name
+
+    data = distil.Recording(mine)
+    assert out["games"] == 5 and out["shards"] == 2 and data.n == out["samples"]
+    source = data.x["source"]
+    assert int((source == torch_record.SEARCHED).sum()) == out["searched"] > 0
+    assert {int(v) for v in source.unique()} == {torch_record.SEARCHED, torch_record.CONFIDENT,
+                                                 torch_record.UNSEARCHED_KIND}
+    assert int(data.x["overruled"].sum()) == out["overruled"] > 0
+    rebuilt = data.inputs(torch.arange(data.n), board, "cpu", net.clock)
+    assert torch.equal(torch_decode(rebuilt["main"], rebuilt["amount"], rebuilt["s"], rebuilt["o"], board),
+                       data.x["move"].to(torch.int64))
+    with torch.inference_mode():
+        x = net.trunk(rebuilt["node"], rebuilt["slot"], rebuilt["glob"])
+        logits, _, _ = net.heads_main(x)
+        main0 = torch_search.masked(logits, rebuilt["legal"]).argmax(1)
+        za, _, _ = torch_search.amount_choice(net, x, main0)
+    assert torch.equal(main0, data.x["cand_main"][:, 0].to(torch.int64))
+    assert torch.equal(za.argmax(1), data.x["cand_amount"][:, 0].to(torch.int64))
+    searched = source == torch_record.SEARCHED
+    assert bool((data.x["count"][searched][data.x["cand_ok"][searched]] == 2).all())
+    prepared = Source("distil", mine, None, 1.0, False).chunk(0, data.n, board)
+    assert len(prepared["main"]) == data.n
+
+
+def test_a_reading_resumed_from_its_saved_place_ends_as_an_unbroken_one(board, tables, params, tmp_path):
+    seeds, searcher, _ = seating(["one-in"], 2, 5)
+    cfg = SearchConfig(k=2, r=2, leaf="own", kinds=("reinforce", "attack"), skip_mass=2.0, cap=5)
+    srch = search.Search(board, tables, cfg, params, raw_greedy=False, dtype=jnp.float32)
+    unbroken, whole = play(srch, seeds, searcher.numpy())
+    saver = search.SaveFile(str(tmp_path / "place.npz"), 0, {"asked": 1})
+
+    class Stopped(Exception):
+        pass
+
+    def stop(carry, totals, recs):
+        if totals["ticks"] >= 64:
+            saver.save(carry, totals)
+            raise Stopped
+    carry = srch.start(seeds, 5, searcher.numpy(), np.arange(len(seeds)))
+    with pytest.raises(Stopped):
+        srch.play(carry, 32, on_chunk=stop)
+    meta, carry = search.SaveFile(saver.path, 0, {"asked": 1}).load(carry, srch.loop.rows)
+    resumed, totals = srch.play(carry, 32, totals=meta["totals"])
+    assert sum(whole["searched"].values()) > 0 and whole["ticks"] > 64
+    for a, b in zip(jax.tree.leaves(unbroken), jax.tree.leaves(resumed)):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+    for name in ("searched", "overruled", "skipped", "rollouts", "work", "ticks", "busy"):
+        assert whole[name] == totals[name], name
+    with pytest.raises(AssertionError, match="asked otherwise"):
+        search.SaveFile(saver.path, 0, {"asked": 2}).load(carry, srch.loop.rows)

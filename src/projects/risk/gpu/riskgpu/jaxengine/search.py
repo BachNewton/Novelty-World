@@ -13,9 +13,9 @@ copies of every candidate until the best rival's paired gap has |z| of `--z-stop
 margin, and every copy's stream and deal of the hidden cards (hashed from the game's seed, the
 decision's index, the copy's index and, without common random numbers, the candidate) are
 `selfplay/search.py`'s, bit for bit where they are integer work. What differs is the network's own
-draws: a copy samples from a key hashed from its stream, its candidate and `--seed`, and a real game's
-raw seats from a key of the game's own, so a reading is the PyTorch one's in distribution, not draw
-for draw.
+draws: a real game's raw seats sample from a key of the game's own (from `--seed` and the game's
+number), and a copy from that key as its search began, folded with its candidate and copy index, so a
+reading is the PyTorch one's in distribution, not draw for draw.
 
 **Games wait for their searches; nothing else waits.** PyTorch plays the batch in lockstep: every
 real game waits while the copies of any game's searched decision play to their leaves, so a step
@@ -73,7 +73,6 @@ from .state import I32, State, seed_states, take
 F32 = jnp.float32
 U32 = jnp.uint32
 IDLE, LAUNCH, RUN, READY = 0, 1, 2, 3  # a real game's search: none, waiting for slots, copies playing, move chosen
-KEY_TAG = 0x5EA4  # the copies' network draws, apart from their dice
 HIDDEN_TAG = 0xCA4D  # `search.resample_hidden`'s
 
 
@@ -384,7 +383,7 @@ class Search:
         s = s._replace(rng=stream)
         if cfg.hidden == "resample":
             s = resample_hidden(s, s.active, stream)
-        key = jax.vmap(jax.random.PRNGKey)(mix(mix(mix(stream, KEY_TAG), cand), cfg.seed))
+        key = jax.vmap(lambda k, c, i: jax.random.fold_in(jax.random.fold_in(k, c), i))(real.key[row], cand, copy)
         new = Copies(s, jax.tree.map(lambda a: a[row], real.log), real.places[row], real.in_game[row], s.active,
                      real.s.turn[row], key, row.astype(I32), cand.astype(I32), copy.astype(I32), jnp.ones_like(go),
                      jnp.ones_like(go), real.cand[row, cand])
@@ -519,13 +518,16 @@ class Search:
 
     # --- the host's side ------------------------------------------------------------------------
 
-    def start(self, seeds: list[str], players, searcher: np.ndarray, index: np.ndarray) -> Carry:
-        """Fresh deals of `seeds` (game `index[i]` each, which keys its raw seats' draws), each with
-        its `players` and searching seats `searcher [G, 6]`, padded to a whole number of rows a
-        device with games that never play."""
+    def start(self, seeds: list[str], players, searcher: np.ndarray, index: np.ndarray, seed: int | None = None,
+              rows: int = 0) -> Carry:
+        """Fresh deals of `seeds` (game `index[i]` each, which with `seed`, by default the config's,
+        keys its draws), each with its `players` and searching seats `searcher [G, 6]`, padded with
+        games that never play to `rows` and to a whole number of rows a device."""
         cfg, d = self.cfg, len(self.devices)
         n = len(seeds)
-        pad = (-n) % d
+        seed = cfg.seed if seed is None else seed
+        pad = max(rows, n) - n
+        pad += (-(n + pad)) % d
         b = n + pad
         players = np.broadcast_to(np.asarray(players, np.int32), (n,))
         seeds = list(seeds) + [seeds[0]] * pad
@@ -536,7 +538,7 @@ class Search:
         k, w = cfg.k, self.width
         zeros = jnp.zeros(b, I32)
         real = Real(s, TurnLog.empty(b), jnp.arange(b) >= n,
-                    jax.vmap(lambda i: jax.random.fold_in(jax.random.PRNGKey(cfg.seed), i))(jnp.asarray(index)),
+                    jax.vmap(lambda i: jax.random.fold_in(jax.random.PRNGKey(seed), i))(jnp.asarray(index)),
                     jnp.ones((b, MAX_SEATS), I32), jnp.asarray(players), zeros,
                     jnp.asarray(np.array([game_base(x) for x in seeds], np.uint32)), jnp.asarray(searcher), zeros, zeros,
                     jnp.zeros((b, k, 5), I32), jnp.zeros((b, k), bool), jnp.zeros((b, k), bool), jnp.zeros((b, k), I32),
@@ -612,7 +614,7 @@ def outcome(carry: Carry, n: int) -> dict:
     won = s.phase == 3
     out = {"winner": jnp.where(won, s.winner, -1), "turns": s.turn,
            "scores": scores(s.players, real.places, s.eliminated, won, real.in_game)}
-    return {k: np.asarray(v)[:n] for k, v in out.items()}
+    return {k: np.array(v)[:n] for k, v in out.items()}
 
 
 # --- the reading ---------------------------------------------------------------------------------
