@@ -17,13 +17,40 @@ const NATURE_PAINT: ReadonlyMap<string, string> = new Map([
 const fitted = new WeakSet<THREE.Object3D>();
 
 /**
+ * A correction to Kenney's art, made as the files load. Kenney's Graveyard Kit
+ * 5.0 ships its two green pines with the faces under each tier of needles
+ * pointing at an orange swatch of the kit's colour map, so they draw with an
+ * orange band under every tier. The GLB and the OBJ in the download agree, and
+ * three.js draws exactly what they say, yet Kenney's own previews show those
+ * faces dark green, the green column's dark end the rest of each tier shades
+ * into. We take the files to be a slip in the kit (most likely its colour map
+ * was rearranged after the previews were drawn) and draw the pines as the
+ * previews show them: those faces are pointed at the dark end of the needles'
+ * own green. Our intent is to show Kenney's trees as Kenney drew them, not to
+ * repaint the kit: the files stay as Kenney ships them, only these two pieces'
+ * loaded UVs change, and only inside the orange swatch. If a later release of
+ * the kit fixes its files, this goes.
+ */
+const MISPAINTED_PINES: ReadonlySet<KitPiece> = new Set(["graveyard/pine", "graveyard/pine-crooked"]);
+/** The orange swatch the pines' undersides point at, in the kit's colour map's UV space (bottom row, eighth column)... */
+const ORANGE_SWATCH = { u: [0.4375, 0.5], v: [0.75, 1] } as const;
+/** ...and the dark end of the green column the rest of their needles take, where those faces are pointed instead. */
+const DARK_NEEDLES = { u: 0.71875, v: 0.74 } as const;
+
+/**
  * A piece's file, fitted to the world: the kits were made apart, so each
  * piece's height and colours are brought to one ground and one palette. Fits
  * a file's scene once, however often it is asked. The lift goes on the
  * scene's children: placing a piece sets the scene's own position.
  */
 export function fitPiece(piece: KitPiece, scene: THREE.Object3D): THREE.Object3D {
-  if (fitted.has(scene) || !isNaturePiece(piece)) return scene;
+  if (fitted.has(scene)) return scene;
+  if (MISPAINTED_PINES.has(piece)) {
+    fitted.add(scene);
+    repaintPineUndersides(scene);
+    return scene;
+  }
+  if (!isNaturePiece(piece)) return scene;
   fitted.add(scene);
   for (const child of scene.children) child.position.y += NATURE_LIFT;
   scene.traverse((child) => {
@@ -33,6 +60,20 @@ export function fitPiece(piece: KitPiece, scene: THREE.Object3D): THREE.Object3D
     }
   });
   return scene;
+}
+
+/** Point a green pine's undersides at its needles' dark green rather than the orange its file gives them (see `MISPAINTED_PINES`). */
+function repaintPineUndersides(scene: THREE.Object3D): void {
+  scene.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    const uv = (child.geometry as THREE.BufferGeometry).getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) {
+      const [u, v] = [uv.getX(i), uv.getY(i)];
+      const orange = u >= ORANGE_SWATCH.u[0] && u <= ORANGE_SWATCH.u[1] && v >= ORANGE_SWATCH.v[0] && v <= ORANGE_SWATCH.v[1];
+      if (orange) uv.setXY(i, DARK_NEEDLES.u, DARK_NEEDLES.v);
+    }
+    uv.needsUpdate = true;
+  });
 }
 
 const stood = new WeakSet<THREE.Object3D>();
