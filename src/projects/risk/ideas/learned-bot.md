@@ -48,7 +48,6 @@ The rules the chart rests on:
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
 | d4a's holdout gauntlet | GitHub Actions, from the ref `risk/d4a-gauntlet` (merged into main; the remote branch stays until this run ends): run 46086726216, d4a against learned-v3 on holdout seeds. Its four other runs are imported and read | prediction 41, and 40 on holdout; the bar has failed on train | on main: `gh run download 46086726216 --name risk-results --dir <dir>` then `npm run risk:import -- <dir>` |
-| the field read's last run | GitHub Actions, from the ref `risk/field-read` (merged into main; the remote branch stays until this run ends): h0a 46136049707 against rule-v7.1 at 5 players, as the four imported runs beside it played | prediction 46: h0a beside h0ca | on main: `gh run download 46136049707 --name risk-results --dir <dir>` then `npm run risk:import -- <dir>` |
 | m1e100, m1e25, m1am | Kaggle, a T4, in full precision: m1's two averages at 200 against the panel's three anchors, and its long average against a d4-500 at its most likely move | whether m1's eGPU readings hold in full precision on the host m0's Kaggle readings came from (m0's long average there: 23.8% alone among four d4-500), and m1's short average, which the eGPU didn't read | `python -m riskgpu.kaggle.launch fetch m1e100` |
 
 **Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
@@ -1069,7 +1068,7 @@ What it changes. The plateau off the line is read before any more is built on it
 
 What follows: 45 holds, the plateau off the line is established on a ruler that could have shown otherwise, and the next runs are judged on this reading (a fixed count against rule-v7.1 on these seeds) as well as on the panel. 45 fails for some candidate: that candidate's recipe is the base, and the ladder's earlier verdict on the rung was its resolution. 46 holds: the league is a lever off the line, at the size rd read on the panel.
 
-**Read, with h0a's run still out: nothing since d4-500 has gained against rule-v7.1.** At 5 players, about 500 decisive games a mixture on the same seed streams:
+**Read: nothing since d4-500 has gained against rule-v7.1.** At 5 players, about 500 decisive games a mixture on the same seed streams:
 
 | | Alone among four rule-v7.1 | Four against one | Win Elo over rule-v7.1 | Games capped, each mixture |
 |---|---|---|---|---|
@@ -1077,8 +1076,9 @@ What follows: 45 holds, the plateau off the line is established on a ruler that 
 | d4a | 76.1% [72.2, 79.6] | 97.2% [95.4, 98.3] | +424 ± 20 | 2.5%, 2.7% |
 | g0-300 | 74.7% [70.7, 78.3] | 98.8% [97.4, 99.4] | +448 ± 19 | 2.7%, 1.0% |
 | h0ca | 78.3% [74.5, 81.7] | 98.0% [96.4, 98.9] | +457 ± 20 | 6.2%, 5.1% |
+| h0a | 78.1% [74.3, 81.5] | 96.4% [94.4, 97.7] | +421 ± 20 | 6.2%, 23.5% |
 
-45 **holds** for the three read: the highest, h0ca, is 10 above learned-v3, half a standard error. 47 **failed**: d4a reads 24 below g0-300, inside the two errors, on eight more losses of its four seats to the one rule-v7.1. So the plateau is off the line as well as on it: 400 more iterations, the average, g0's recipe and h0c's each read where learned-v3 does against a bot none of them trained against, alone among four of which a quarter of the games were still there to win. The next runs are judged on this reading as well as on the panel. 46 waits on h0a.
+45 **holds**: the highest, h0ca, is 10 above learned-v3, half a standard error. 47 **failed**: d4a reads 24 below g0-300, inside the two errors, on eight more losses of its four seats to the one rule-v7.1. So the plateau is off the line as well as on it: 400 more iterations, the average, g0's recipe and h0c's each read where learned-v3 does against a bot none of them trained against, alone among four of which a quarter of the games were still there to win. The next runs are judged on this reading as well as on the panel. 46 **failed**: h0a reads 36 below h0ca, not above it, and with its four seats against the one rule-v7.1 a quarter of its games ran to the cap, so meeting the ancestors bought nothing against a bot neither run met.
 
 **l1 read: the longer credit gained nothing.** At 300, at its most likely move, 4,096 games a pair (`runs/readings4/`), its snapshot and its running average over 25 iterations beside the controls' snapshots:
 
