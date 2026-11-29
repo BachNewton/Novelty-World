@@ -1,5 +1,5 @@
-"""What the network sees (`selfplay/obs.py`) in JAX, input for input, and the turn so far it reads
-(`runner.TurnLog`'s attacks, captures and placements; GD's bookkeeping is not here)."""
+"""What the network sees (`selfplay/obs.py`) in JAX, input for input, and the turn so far
+(`runner.TurnLog`, field for field) that it and GD's personas read."""
 
 from typing import NamedTuple
 
@@ -7,7 +7,7 @@ import jax
 import jax.numpy as jnp
 
 from ..board import CARDS, MAX_SEATS, TERRITORIES
-from ..engine import ATTACK, BLITZ, PLACE
+from ..engine import ATTACK, BLITZ, PLACE, TRADE
 from ..selfplay.obs import GLOBAL, NODE
 from ..state import HAND_MAX
 from .engine import Options, Rules
@@ -20,10 +20,13 @@ class TurnLog(NamedTuple):
     attacks: jnp.ndarray  # [B] battles and blitzes this turn
     captured: jnp.ndarray  # [B] territories captured this turn
     placed_on: jnp.ndarray  # [B, 42] bool
+    traded: jnp.ndarray  # [B] sets traded this turn
+    stacker_swapped: jnp.ndarray  # [B, 6] bool, sticky: GD's Stacker turned Aggressive
 
     @staticmethod
     def empty(batch: int) -> "TurnLog":
-        return TurnLog(jnp.zeros(batch, I32), jnp.zeros(batch, I32), jnp.zeros((batch, TERRITORIES), bool))
+        zeros = jnp.zeros(batch, I32)
+        return TurnLog(zeros, zeros, jnp.zeros((batch, TERRITORIES), bool), zeros, jnp.zeros((batch, MAX_SEATS), bool))
 
     def update(self, before: State, after: State, moves, moved) -> "TurnLog":
         """`TurnLog.update`: the step from `before` to `after`, then a new turn wherever one ended."""
@@ -34,9 +37,13 @@ class TurnLog(NamedTuple):
         rows = jnp.arange(kind.shape[0])
         at = jnp.where(placing, moves[:, 1], 0)
         placed_on = self.placed_on.at[rows, at].set(self.placed_on[rows, at] | placing)
+        traded = self.traded + (moved & (kind == TRADE))
         ended = moved & (after.turn != before.turn)
+        held = jnp.where(after.owner == before.active[:, None], after.armies, 0).sum(1)
+        stacked = ended & (held > after.armies.sum(1) - held)
+        swapped = self.stacker_swapped.at[rows, before.active].set(self.stacker_swapped[rows, before.active] | stacked)
         return TurnLog(jnp.where(ended, 0, self.attacks + fought), jnp.where(ended, 0, self.captured + took),
-                       placed_on & ~ended[:, None])
+                       placed_on & ~ended[:, None], jnp.where(ended, 0, traded), swapped)
 
 
 def slots(s: State):
