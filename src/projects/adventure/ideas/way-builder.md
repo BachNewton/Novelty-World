@@ -32,10 +32,21 @@ The player can walk the joins on the bench, too: what the sockets say is walkabl
 
 Where more than one piece fits a cell's sockets (stone stairs, timber stairs, the Nature Kit's cliff steps, a road slope; a plain landing or one with a rail), the builder lays the plain one, and V on the cell gives the next that fits, as it does for the path tiles today. A cell remembers what it was given while its sockets still allow it. The eyedropper picks up a way piece as its style, and the builder carries on in it: pick up timber stairs and the next climb is timber. So the rule for which piece is valid is mechanical (the sockets match), and which of the valid ones is used is the owner's choice, with a plain default.
 
+## Heights the builder never asks about
+
+The builder never shows a height or offers a choice of one. The player builds on what they can see:
+
+- **On what is under the pointer.** Ground, a terrace, a wall's walk, a block's top: a way goes on the surface pointed at, at its height, whatever that height is.
+- **A piece at a time, as RCT2 builds a path.** The player sees the pieces they want and joins them up one cell at a time, the way growing as they go: from a way's open end, the next cell offers only the pieces whose sockets fit that end and that can be held up there, in the style being built (a flight up, a landing, a turn, the town's gentle paving ramp), and the player picks. The builder never plans a route or chains pieces on its own, mixing art just because the geometry meets; the choice of each piece is the player's, among the valid. Where nothing fits, it says so with the orange cross.
+- **The heights come from the art.** The kits can't change, so the heights a way can reach are whatever their climbs add up to, measured from the pieces (a storey, a half storey, the paving ramp's lesser rise), never a grid chosen for them. They stay inside the builder: how it knows what fits, never a list the player picks from.
+- **Supports may be sunk.** Where no support stands exactly as tall as a way needs, the builder sinks one into the ground so its top meets the way, as the guildhall's terrace is built on half blocks sunk under the street. The ground holds a sunk support, so it is held up.
+- **Only the top surface offers a way.** In a cell where a way lies on a support, the support's buried top is no way: what is walked on is what joins.
+- **A step a walker doesn't notice is no step.** Sockets meet within what the player's round foot rides over in play (`MEET`, from the physics), so a plank floor laid on a storey meets the stair up to it, as the inn's balcony does.
+
 ## Drawing a way
 
-- **Drag a route** from a cell, as the ground is painted. On land it follows the land; where the land steps up or down, it climbs by the shortest chain the style's pieces make (a flight, a landing, a turn), and shows it see-through before the button is let go.
-- **Up, level, down while drawing** (keys, as RCT's buttons) build a way off the land: a raised walk the builder props on supports (the kit's posts or blocks), or a cut into a rise.
+- **Extend from an open end, a cell at a time.** The next piece is shown see-through where it would go, from the pieces that fit; the player turns through them (V, or up, level and down as RCT's buttons) and places it, and the way's new end is where the next starts. Flat stretches over level ground may be dragged out cell by cell in the same piece.
+- **Off the land**, a piece placed higher than the ground under it stands on supports the builder puts under it; it never decides to climb on the player's behalf.
 - **Over water or a drop** the route becomes a bridge where the style has one.
 - **Undo** takes the whole stroke back, as with the ground's.
 
