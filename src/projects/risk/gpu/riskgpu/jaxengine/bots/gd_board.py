@@ -84,9 +84,11 @@ class GDBoard:
         cols = arange(sources)[None, :, None]
         owner = self.owner(t)
         owners = jnp.broadcast_to(self.owners[:, None, :], (batch, sources, TERRITORIES))
+        # The walk's state is made from `t`, so that inside the play loop's `shard_map` it is typed
+        # as varying over the devices from the start, as a loop's carry must be.
         found = jnp.full((batch, sources, TERRITORIES + 1), -1, I32).at[:, :, 0].set(t)
-        seen = jnp.zeros((batch, sources, TERRITORIES + 1), bool).at[rows[..., 0], cols[..., 0], t].set(True)
-        walked = jnp.ones((batch, sources), I32)
+        seen = jnp.zeros_like(found, bool).at[rows[..., 0], cols[..., 0], t].set(True)
+        walked = jnp.ones_like(t)
 
         def visit(i, carry):
             found, seen, walked = carry

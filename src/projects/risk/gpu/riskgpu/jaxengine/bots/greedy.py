@@ -22,11 +22,13 @@ def dfs_order(data: BotData, own: jnp.ndarray, start: jnp.ndarray, live: jnp.nda
     batch = own.shape[0]
     rows = arange(batch)[:, None]
     spare = TERRITORIES
+    # The walk's state is made `_like` its inputs, so that inside the play loop's `shard_map` it is
+    # typed as varying over the devices from the start, as a loop's carry must be.
     reached = jnp.zeros((batch, TERRITORIES + 1), bool).at[rows[:, 0], start].set(live)
-    order = jnp.full((batch, TERRITORIES + 1), NONE, I32)
+    order = jnp.full_like(reached, NONE, I32)
     stack = jnp.zeros((batch, TERRITORIES + 2), I32).at[:, 0].set(start)
     depth = live.astype(I32)
-    walked = jnp.zeros(batch, I32)
+    walked = jnp.zeros_like(depth)
 
     def pop(_, carry):
         reached, order, stack, depth, walked = carry
