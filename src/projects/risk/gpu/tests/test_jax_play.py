@@ -1,4 +1,4 @@
-"""The JAX play loop (`riskgpu/jaxengine/play.py`) sees and moves as the PyTorch one does: on the
+"""The JAX play loop (`riskgpu/jaxengine/loop.py`) sees and moves as the PyTorch one does: on the
 positions of random-legal games, the turn so far, the observation, the legal choices, the move a
 choice decodes to and a network's most likely choice are the PyTorch code's; and a reading's games
 end at a win or at their cap."""
@@ -25,7 +25,7 @@ from riskgpu.jaxengine import blitz  # noqa: E402
 from riskgpu.jaxengine.actions import decode, legal_main  # noqa: E402
 from riskgpu.jaxengine.engine import Rules  # noqa: E402
 from riskgpu.jaxengine.obs import TurnLog, clock, observe  # noqa: E402
-from riskgpu.jaxengine.play import RANDOM, Player, Seat, act  # noqa: E402
+from riskgpu.jaxengine.loop import Loop, Net, Uniform, decide  # noqa: E402
 from riskgpu.jaxengine.state import new_games, seed_states, to_torch  # noqa: E402
 
 
@@ -48,7 +48,7 @@ def test_the_view_the_choices_and_the_policy_are_the_pytorch_ones(board, tables)
     rules = Rules(board)
     net = random_net(32, 2, 4, 2, board, seed=3, clock=True)
     params = {k: jnp.asarray(v) for k, v in params_of(net.state_dict()).items()}
-    player = Player(board, tables, [Seat(clock=True, greedy=True)], jnp.float32)
+    loop = Loop(board, tables, [Net(clock=True, greedy=True)], jnp.float32)
     batch = 24
     players = jnp.asarray([3, 4, 5, 6] * 6, jnp.int32)
     s = jax.jit(new_games)(rules.setup, seed_states([f"jax-play-{i}" for i in range(batch)]), players)
@@ -61,7 +61,8 @@ def test_the_view_the_choices_and_the_policy_are_the_pytorch_ones(board, tables)
         legal = legal_main(o)
         node, slot, glob = observe(rules, s, o, log)
         glob = jnp.concatenate([glob, clock(s.turn, cap)], 1)
-        main, amount = act(player.forward, params, node, slot, glob, legal, key, True)
+        unused = jnp.zeros((batch, 2), jnp.uint32)
+        main, amount, _, _ = decide(loop.forward, loop.controllers[0], params, node, slot, glob, legal, unused, unused)
         k1, k2 = jax.random.split(key)
         r_main = jnp.argmax(jnp.where(legal, jax.random.gumbel(k1, legal.shape), -jnp.inf), 1)
         r_amount = jax.random.randint(k2, (batch,), 0, 3)
@@ -114,15 +115,14 @@ def test_the_view_the_choices_and_the_policy_are_the_pytorch_ones(board, tables)
 
 
 def test_a_reading_plays_its_games_to_a_win_or_the_cap(board, tables):
-    player = Player(board, tables, [], jnp.float32)
+    loop = Loop(board, tables, [Uniform()], jnp.float32)
     games = 12
-    seat_net = np.full((games, MAX_SEATS), RANDOM)
-    g = player.start([f"cap-{i}" for i in range(games)], 3, seat_net, 4, 0)
-    g = player.play_out([], g, chunk=32)
+    g = loop.start([f"cap-{i}" for i in range(games)], 3, np.zeros((games, MAX_SEATS)), 4, 0)
+    g, _ = loop.play_out([None], g, chunk=32)
     s = g.s
     assert bool(np.asarray(g.done).all())
     over = (np.asarray(s.phase) == 3) | (np.asarray(s.turn) > 4)
     assert over.all()
     # Done games stay as they ended.
-    after, _ = player.run([], g, tables, 8)
+    after, _, _ = loop.run([None], g, tables, 8, False)
     assert np.array_equal(np.asarray(after.s.turn), np.asarray(s.turn))
