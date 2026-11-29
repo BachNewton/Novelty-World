@@ -134,7 +134,7 @@ def test_a_spread_leaves_no_game_of_the_first_deal_and_drops_its_statistics(worl
     assert bool((env.cap == 600).all())
 
 
-@pytest.mark.parametrize("key,old,new,other", [("cap_score", "survivors", "loss", "survivors"),
+@pytest.mark.parametrize("key,old,new,other", [("cap_score", "survivors", "truncate", "survivors"),
                                                ("serve", "lowest", "oldest", "lowest"),
                                                ("deal_spread", 0, 0, 20),
                                                ("time_discount", 1.0, 1.0, 0.9),
@@ -231,7 +231,7 @@ def test_a_clock_net_started_from_a_checkpoint_without_it_plays_as_the_checkpoin
     for name, x in a.buf.items():
         assert torch.allclose(x.float(), b.buf[name].float(), atol=1e-6), name
 
-    with pytest.raises(AssertionError, match="can't start from a checkpoint that reads it"):
+    with pytest.raises(AssertionError, match="give clock_at"):
         init_from(Net(16, 1, 2, 2, edges=world[0].edges, adjacency=world[0].adjacency), clocked.state_dict())
 
 

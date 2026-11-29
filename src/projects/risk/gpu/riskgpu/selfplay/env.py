@@ -14,7 +14,11 @@ the win and −1 to every other seat, so only the goal is paid and nothing for o
 score by `cap_score`: `loss`, −1 each, the same as finishing last, so no finish is worse than a cap;
 or `survivors` (the rule before the choice existed), each as k-th of n (k survivors) less 0.5, never
 below −1, which pays two survivors −0.5 each, above the bottom half of real finishes, so a seat that
-expects to lose does better by never finishing. The seats out before the cap keep their place's score.
+expects to lose does better by never finishing; or `truncate`, no score at all: the cap is the
+harness's and not the game's, so a game it cuts is unfinished, not a result (Pardo et al., "Time
+Limits in Reinforcement Learning"). Each survivor is marked `truncated` and its chain ends on its
+own value at its last decision (`ppo.advantages`), and no statistic or outcome target counts it.
+The seats out before the cap keep their place's score.
 
 **A sooner win** (`time_discount`, g; 1 is off). The winner's +1 is g^(turn / 100), the game's
 length in player-turns read off its last turn: g = 0.9 makes a win at turn 100 worth 0.9 and one at
@@ -95,7 +99,7 @@ class EnvConfig:
     cap_greedy: float = 1.0
     serve: str = "lowest"  # which due rows a saturated controller serves: "lowest" or "oldest"
     reward: str = "win"  # `scores`: "win", "place" or "winner"
-    cap_score: str = "survivors"  # `scores`: a capped game's survivors, "survivors" or "loss"
+    cap_score: str = "survivors"  # `scores`: a capped game's survivors, "survivors", "loss" or "truncate"
     time_discount: float = 1.0  # `scores`: a win's score falls by this factor every 100 player-turns (1: off)
     gd: bool = False  # build the GD personas (slow to build: their odds tables)
     cap_gd: tuple[float, ...] = (0.2, 0.2, 0.2, 0.08)  # by persona; Stacker's walk is the costly one
@@ -126,10 +130,12 @@ def scores(players: torch.Tensor, places: torch.Tensor, eliminated: torch.Tensor
 
     if cap_score == "loss":
         survivors = torch.full((players.shape[0], MAX_SEATS), -1.0, device=players.device)
+    elif cap_score == "truncate":
+        survivors = torch.zeros((players.shape[0], MAX_SEATS), device=players.device)
     elif cap_score == "survivors":
         survivors = (score(in_game[:, None].expand(-1, MAX_SEATS)) - 0.5).clamp(min=-1)
     else:
-        raise ValueError(f"cap_score is 'survivors' or 'loss', not {cap_score!r}")
+        raise ValueError(f"cap_score is 'survivors', 'loss' or 'truncate', not {cap_score!r}")
     capped_score = torch.where(eliminated, score(places), survivors)
     out = torch.where(won[:, None], score(places), capped_score)
     if time_discount != 1.0:
@@ -157,7 +163,8 @@ class Env:
                  seed_prefix: str = "sp", gd_bots: list | None = None):
         assert tables.scaled_oversize, "training resolves oversize fights on the device"
         assert cfg.serve in ("lowest", "oldest"), f"serve is 'lowest' or 'oldest', not {cfg.serve!r}"
-        assert cfg.cap_score in ("survivors", "loss"), f"cap_score is 'survivors' or 'loss', not {cfg.cap_score!r}"
+        assert cfg.cap_score in ("survivors", "loss", "truncate"), \
+            f"cap_score is 'survivors', 'loss' or 'truncate', not {cfg.cap_score!r}"
         assert 0 < cfg.time_discount <= 1, f"time_discount is in (0, 1], not {cfg.time_discount}"
         if cfg.bf16 and torch.device(device).type == "cuda" and torch.cuda.get_device_capability(device) < (8, 0):
             # Before Ampere there is no native bfloat16: PyTorch emulates it, slowly, without saying so.
@@ -232,6 +239,7 @@ class Env:
             self.buf["learner"] = torch.zeros(T, B, dtype=torch.bool, device=device)
             self.buf["ended"] = torch.zeros(T, B, dtype=torch.bool, device=device)
             self.buf["reward"] = torch.zeros(T, B, MAX_SEATS, dtype=torch.float32, device=device)
+            self.buf["truncated"] = torch.zeros(T, B, MAX_SEATS, dtype=torch.bool, device=device)
             self.buf["share"] = torch.zeros(T, B, MAX_SEATS, dtype=torch.float32, device=device)
             self.buf["game_id"] = torch.zeros(T, B, dtype=torch.int64, device=device)
             self.buf["cap"] = torch.zeros(T, B, dtype=torch.int64, device=device)
@@ -392,10 +400,15 @@ class Env:
         reward = scores(s.players, self.places, s.eliminated, won, self.in_game, cfg.reward, cfg.cap_score,
                         s.turn, cfg.time_discount)
         reward = torch.where(ended[:, None], reward, 0.0)
+        seats = torch.arange(MAX_SEATS, device=self.device)
+        present = seats[None, :] < s.players.to(torch.int64)[:, None]
+        # The seats a cap cut short under `truncate`: still in a game that has no result.
+        truncated = (ended & ~won)[:, None] & present & ~s.eliminated
+        if cfg.cap_score != "truncate":
+            truncated = torch.zeros_like(truncated)
 
         # Board shares, per seat, for the auxiliary target.
         owner = s.owner.to(torch.int64)
-        seats = torch.arange(MAX_SEATS, device=self.device)
         mine = (owner[:, None, :] == seats[None, :, None]).to(torch.float32)
         armies = s.armies.to(torch.float32)
         share = 0.5 * mine.mean(-1) + 0.5 * (mine * armies[:, None, :]).sum(-1) / armies.sum(1, keepdim=True)
@@ -404,14 +417,15 @@ class Env:
             t = self.t.view(1)
             self.buf["ended"].index_copy_(0, t, ended[None])
             self.buf["reward"].index_copy_(0, t, reward[None])
+            self.buf["truncated"].index_copy_(0, t, truncated[None])
             self.buf["share"].index_copy_(0, t, share[None])
 
         # statistics, by controller kind: seats, wins, score, games (row 3, kind 0 column only),
-        # capped games, turns, seats in decisive games; row 7, the rows each left unserved, above
+        # capped games, turns, seats in decisive games; row 7, the rows each left unserved, above.
+        # A truncated seat has no score, so it is no seat of the score's or the win rate's.
         kinds = self.stats.shape[1]
-        present = seats[None, :] < s.players.to(torch.int64)[:, None]
         onehot = torch.nn.functional.one_hot(self.seat_kind, kinds).to(torch.float64)  # [B, 6, K]
-        counted = (ended[:, None] & present).to(torch.float64)[:, :, None] * onehot
+        counted = (ended[:, None] & present & ~truncated).to(torch.float64)[:, :, None] * onehot
         winner = (seats[None, :] == s.winner.to(torch.int64)[:, None]) & won[:, None]
         self.stats[0] += counted.sum((0, 1))
         self.stats[1] += (counted * winner.to(torch.float64)[:, :, None]).sum((0, 1))
