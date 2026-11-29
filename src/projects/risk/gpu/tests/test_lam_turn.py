@@ -77,6 +77,7 @@ def fake_env(active, learner, turn, value, ended_at=None, reward=1.0) -> SimpleN
     buf["value"] = torch.tensor(value)[:, None]
     buf["ended"] = torch.zeros(T, 1, dtype=torch.bool)
     buf["reward"] = torch.zeros(T, 1, MAX_SEATS)
+    buf["truncated"] = torch.zeros(T, 1, MAX_SEATS, dtype=torch.bool)
     if ended_at is not None:
         buf["ended"][ended_at, 0] = True
         buf["reward"][ended_at, 0, 0] = reward

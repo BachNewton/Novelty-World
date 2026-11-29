@@ -35,7 +35,8 @@ and the quota asked, before anything is uploaded; `--dry-run` stops there.
 
 **A play session** (`play`) uploads the blitz table and the checkpoints its commands name, and
 runs each command of `jaxengine/play.py` in turn (a throughput bench, a pair or mirror reading) on
-the session's TPU, each writing `play-<i>.json` into `runs/tpu/<name>/`, which `fetch` brings back.
+every chip of the session's TPU, its games split over them, each writing `play-<i>.json` into
+`runs/tpu/<name>/`, which `fetch` brings back.
 
 **The probe** (`push`) sends `bench.py` alone as a private script,
 with no dataset and no repo checkout: the probe needs nothing but JAX, which the TPU image ships. A
@@ -423,12 +424,17 @@ def summarize_play(folder: str) -> None:
             doc = json.load(f)
         print(f"{name}: {doc['what']} on {doc['devices']} x {doc['device']}")
         for rate in doc.get("rates", []):
-            print(f"  batch {rate['batch']:>6}: {rate['decisions_per_s']:>12,} decisions/s ({rate['decisions']:,} in "
-                  f"{rate['ticks']} ticks; first run {rate['first_run_s']} s)")
+            print(f"  batch {rate['batch']:>6} ({rate['batch_per_device']} a device): {rate['decisions_per_s']:>12,} "
+                  f"decisions/s, {rate['decisions_per_s_per_device']:,} a device ({rate['decisions']:,} in "
+                  f"{rate['ticks']} ticks, {rate['waited']:.1%} waited; first run {rate['first_run_s']} s)")
         for key in ("one-in", "one-out"):
             if key in doc:
                 r = doc[key]
                 print(f"  {key}: {r['win']:.4f} {r['interval']} of {r['decisive']} decisive, par {r['par']}")
+        if "service" in doc:
+            sv = doc["service"]
+            print(f"  each net on its own rows, cap {doc['cap']}: {sv['decisions']:,} decisions in {sv['ticks']} ticks, "
+                  f"waited {sv['waited']}, longest wait {sv['longest_wait']}")
         if "capped" in doc and "games" in doc:
             print(f"  capped {doc['capped']:.4f} {doc['interval']} of {doc['games']}, {doc['turns']} turns")
 

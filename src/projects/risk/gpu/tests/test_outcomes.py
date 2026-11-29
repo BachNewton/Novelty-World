@@ -94,6 +94,7 @@ def scripted(steps: int, batch: int) -> dict:
     buf["learner"] = torch.zeros(steps, batch, dtype=torch.bool)
     buf["ended"] = torch.zeros(steps, batch, dtype=torch.bool)
     buf["reward"] = torch.zeros(steps, batch, MAX_SEATS)
+    buf["truncated"] = torch.zeros(steps, batch, MAX_SEATS, dtype=torch.bool)
     buf["game_id"] = torch.zeros(steps, batch, dtype=torch.int64)
     return buf
 

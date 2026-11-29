@@ -33,6 +33,7 @@ def test_shaping_cancels_over_a_game():
         "learner": torch.tensor([[True], [False], [True]]),
         "ended": torch.tensor([[False], [False], [True]]),
         "reward": reward,
+        "truncated": torch.zeros(T, B, MAX_SEATS, dtype=torch.bool),
         "value": torch.zeros(T, B),
     }
     env = SimpleNamespace(buf=buf, cfg=SimpleNamespace(horizon=T, batch=B),
