@@ -43,6 +43,16 @@ export const MAX_SLOPE = (50 * Math.PI) / 180;
 export const SNAP = 0.25;
 /** The gap the controller keeps between a body and what it touches, so a touch is never an overlap. */
 export const SKIN = 0.01;
+/**
+ * The highest lip a walk carries a body up onto without a jump: what the
+ * capsule's round foot, the skin the controller keeps round it and the press
+ * onto the ground ride over together, at the walk and the game's frame rate,
+ * wherever the walk meets it (held by `physics.test.ts`). The round foot alone
+ * rides `BODY_RADIUS` × (1 − cos `MAX_SLOPE`); the skin and the press carry it
+ * higher, the more so the further a frame's move goes. A step this low is one
+ * a walker never notices, so ways whose surfaces meet within it join.
+ */
+export const LIP = 0.06;
 /** How far a body on the ground is pressed down onto it each move, so it rests on it rather than a little above. */
 const PRESS = 0.005;
 /** How near level a face is to be level ground. */

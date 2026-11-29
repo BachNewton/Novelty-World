@@ -257,6 +257,13 @@ export interface Reading {
   top: Float32Array;
   /** Solid columns a body's middle can stand over: where its own width fits on the top. */
   stand: Uint8Array;
+  /**
+   * Where a body walks over the edge of where it stands: gaps filled beside
+   * it, level with it (nothing drawn in them, too narrow to pass), and the
+   * surface beside them as level. Each is held to its own top within a bump, so
+   * a deck's end is not walled up to the posts that stand a little past it.
+   */
+  filled: Uint8Array;
   /** Open columns within a bump of something solid: a stand-in may cover them, as a hedge's box covers the dips in its leaves. */
   near: Uint8Array;
   /** How far a stand-in's top may lie from each column's drawn top: the fitting's tolerance, or its steps' near a drawn step. */
@@ -290,11 +297,13 @@ export function readGrid(grid: Grid, walker: Walker, fitting: Fitting): Reading 
   }
   const over = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (open[i] === 1 && !Number.isNaN(grid.top[i])) over[i] = 1;
-  // Filled columns take their highest neighbour's top, spread until every solid column has one.
+  // A filled column takes the top of what bounds it nearest: ring by ring in from the solid round the gap, each the highest of the ring
+  // before it beside it. So a slot between boards is filled at the boards, and the strip between a deck's end and the posts that stand a
+  // little past it is filled at the deck, never at the posts along it.
   const top = new Float32Array(n);
   for (let i = 0; i < n; i++) top[i] = open[i] === 1 || empty[i] === 1 ? NaN : grid.top[i];
-  for (let spread = true; spread; ) {
-    spread = false;
+  for (;;) {
+    const ring: [number, number][] = [];
     for (let k = 0; k < nz; k++) {
       for (let i = 0; i < nx; i++) {
         const at = k * nx + i;
@@ -306,12 +315,11 @@ export function readGrid(grid: Grid, walker: Walker, fitting: Fitting): Reading 
           const t = top[kk * nx + ii];
           if (!(t <= high)) high = Number.isNaN(high) || t > high ? t : high;
         }
-        if (!Number.isNaN(high)) {
-          top[at] = high;
-          spread = true;
-        }
+        if (!Number.isNaN(high)) ring.push([at, high]);
       }
     }
+    if (ring.length === 0) break;
+    for (const [at, high] of ring) top[at] = high;
   }
   // A column nothing solid ever reached (a filled gap wholly surrounded by open ground) stands at the foot.
   for (let i = 0; i < n; i++) if (open[i] === 0 && Number.isNaN(top[i])) top[i] = grid.base;
@@ -335,6 +343,43 @@ export function readGrid(grid: Grid, walker: Walker, fitting: Fitting): Reading 
         }
       }
       if (all) stand[k * nx + i] = 1;
+    }
+  }
+  // Where a body walks over the edge of where it stands: a gap filled beside it (a deck's end between the posts past it), and the surface
+  // beside that gap level with where it stands. Each is held to its own top, as what bounds a gap is.
+  const levelBeside = (i: number, k: number): boolean =>
+    disc.some(([di, dk]) => {
+      const [ii, kk] = [i + di, k + dk];
+      return ii >= 0 && kk >= 0 && ii < nx && kk < nz && stand[kk * nx + ii] === 1 && Math.abs(top[kk * nx + ii] - top[k * nx + i]) <= slope * Math.hypot(di, dk) * step + lip;
+    });
+  // A gap a body walks over is a run as long as a body is wide: the strip along a deck's end, not a crack in a rock.
+  const gap = new Uint8Array(n);
+  const seen = new Uint8Array(n);
+  const isGap = (at: number): boolean => open[at] === 0 && Number.isNaN(grid.top[at]);
+  for (let start = 0; start < n; start++) {
+    if (seen[start] === 1 || !isGap(start)) continue;
+    const run = [start];
+    seen[start] = 1;
+    for (let r = 0; r < run.length; r++) {
+      const [i, k] = [run[r] % nx, Math.floor(run[r] / nx)];
+      for (const [di, dk] of NEIGHBOURS) {
+        const [ii, kk] = [i + di, k + dk];
+        if (ii < 0 || kk < 0 || ii >= nx || kk >= nz || seen[kk * nx + ii] === 1 || !isGap(kk * nx + ii)) continue;
+        seen[kk * nx + ii] = 1;
+        run.push(kk * nx + ii);
+      }
+    }
+    const is = run.map((at) => at % nx);
+    const ks = run.map((at) => Math.floor(at / nx));
+    if ((Math.max(Math.max(...is) - Math.min(...is), Math.max(...ks) - Math.min(...ks)) + 1) * step < 2 * walker.passing) continue;
+    for (const at of run) if (levelBeside(at % nx, Math.floor(at / nx))) gap[at] = 1;
+  }
+  const filled = new Uint8Array(n);
+  for (let k = 0; k < nz; k++) {
+    for (let i = 0; i < nx; i++) {
+      const at = k * nx + i;
+      if (open[at] === 1 || stand[at] === 1) continue;
+      if (gap[at] === 1 || (disc.some(([di, dk]) => gap[(k + dk) * nx + i + di] === 1 && i + di >= 0 && k + dk >= 0 && i + di < nx && k + dk < nz) && levelBeside(i, k))) filled[at] = 1;
     }
   }
   const bump = Math.ceil(BUMP / step);
@@ -386,7 +431,7 @@ export function readGrid(grid: Grid, walker: Walker, fitting: Fitting): Reading 
       }
     }
   }
-  return { grid, open, over, top, stand, near, tol, walker };
+  return { grid, open, over, top, stand, filled, near, tol, walker };
 }
 
 /** How far a stand-in may stand out past what it stands for, where a body only bumps into it: the dips in a hedge's leaves, the sag of an arc between two hulls along it. */
@@ -427,11 +472,16 @@ const TREAD = 0.2;
  * on its own, so it stays walked under.
  */
 export function fitStandIns(meshes: Meshes, walker: Walker, fitting: Fitting, step: number): Shape[] {
+  const reading = readGrid(gridOf(meshes, step), walker, fitting);
+  const { grid } = reading;
+  // A roof on posts: its posts, and over them the roof from its underside up, so whatever floor it stands over is walked under it.
+  if (!fitting.climbed) {
+    const onPosts = postsOf(reading, walker);
+    if (onPosts !== null && keeps(meshes, onPosts, walker, fitting, step)) return joined(onPosts);
+  }
   // One hull of the whole model, where it keeps the rule: a roof, a rock, a bridge's arch.
   const whole = [hullOf(meshes)];
   if (!fitting.climbed && keeps(meshes, whole, walker, fitting, step)) return whole;
-  const reading = readGrid(gridOf(meshes, step), walker, fitting);
-  const { grid } = reading;
   const shapes: Shape[] = [];
   // What stands no higher than a lip the body rides over needs no shape: the ground holds it, and its drawn surface still lifts the feet.
   const lip = lipOf(walker);
@@ -454,6 +504,57 @@ export function fitStandIns(meshes: Meshes, walker: Walker, fitting: Fitting, st
   fitPatch(reading, walker, fitting, 0, 0, grid.nx - 1, grid.nz - 1, solid, false, shapes);
   overhead(shapes);
   return joined(shapes);
+}
+
+/**
+ * A model standing on posts, as its stand-ins, or null where it doesn't: what
+ * reaches down to its foot is two or more posts, each narrower than a body
+ * passes, and everything else hangs above its foot by more than a lip. So the
+ * posts are boxes, and the rest is the hull of the model's points from its
+ * underside up: a roof on posts stands over whatever floor its posts stand
+ * on, and a body walks under it between them wherever that floor leaves room.
+ */
+function postsOf(r: Reading, walker: Walker): Shape[] | null {
+  const { grid } = r;
+  const { nx, nz, step } = grid;
+  const lip = lipOf(walker);
+  const footed = (at: number): boolean => !Number.isNaN(grid.top[at]) && grid.bottom[at] - grid.base <= lip;
+  const seen = new Uint8Array(nx * nz);
+  const posts: Box[] = [];
+  let underside = Infinity;
+  for (let at = 0; at < nx * nz; at++) {
+    if (Number.isNaN(grid.top[at]) || footed(at)) continue;
+    underside = Math.min(underside, grid.bottom[at]);
+  }
+  if (!(underside - grid.base > lip)) return null;
+  for (let start = 0; start < nx * nz; start++) {
+    if (seen[start] === 1 || !footed(start)) continue;
+    const post = [start];
+    seen[start] = 1;
+    for (let p = 0; p < post.length; p++) {
+      const [i, k] = [post[p] % nx, Math.floor(post[p] / nx)];
+      for (const [di, dk] of NEIGHBOURS) {
+        const [ii, kk] = [i + di, k + dk];
+        if (ii < 0 || kk < 0 || ii >= nx || kk >= nz || seen[kk * nx + ii] === 1 || !footed(kk * nx + ii)) continue;
+        seen[kk * nx + ii] = 1;
+        post.push(kk * nx + ii);
+      }
+    }
+    const is = post.map((at) => at % nx);
+    const ks = post.map((at) => Math.floor(at / nx));
+    const [i0, i1, k0, k1] = [Math.min(...is), Math.max(...is), Math.min(...ks), Math.max(...ks)];
+    if (Math.max(i1 - i0 + 1, k1 - k0 + 1) * step >= 2 * walker.passing) return null;
+    posts.push(box([grid.x0 + i0 * step, grid.base, grid.z0 + k0 * step], [grid.x0 + (i1 + 1) * step, NaN, grid.z0 + (k1 + 1) * step]));
+  }
+  if (posts.length < 2) return null;
+  const points: number[] = [];
+  for (let i = 0; i < grid.points.length; i += 3) if (grid.points[i + 1] >= underside - 1e-6) points.push(grid.points[i], grid.points[i + 1], grid.points[i + 2]);
+  // Each post up into the roof's underside.
+  let [roof, ridge] = [Infinity, -Infinity];
+  for (let i = 1; i < points.length; i += 3) [roof, ridge] = [Math.min(roof, points[i]), Math.max(ridge, points[i])];
+  // What hangs from the posts is a sheet, not a roof: nothing to stand under.
+  if (ridge - roof < step) return null;
+  return [...posts.map((p) => box(p.min, [p.max[0], roof, p.max[2]])), { kind: "hull", points }];
 }
 
 /** Shapes with their boxes of one height that touch joined. */
@@ -577,7 +678,7 @@ function fitPatch(r: Reading, walker: Walker, fitting: Fitting, i0: number, k0: 
       for (let i = a0; i <= a1; i++) {
         const at = k * nx + i;
         if (!belongs(at)) continue;
-        if (r.stand[at] === 1 ? top - r.top[at] > r.tol[at] : fitting.climbed && top - r.top[at] > Math.max(BUMP, r.tol[at])) level = false;
+        if (r.stand[at] === 1 ? top - r.top[at] > r.tol[at] : (fitting.climbed || filled(r, at)) && top - r.top[at] > Math.max(BUMP, r.tol[at])) level = false;
       }
     }
     if (overhead || level) {
@@ -634,7 +735,7 @@ function hullOver(r: Reading, fitting: Fitting, a0: number, b0: number, a1: numb
     for (let i = a0; i <= a1; i++) {
       const at = k * nx + i;
       if (!belongs(at)) continue;
-      if (r.stand[at] === 1 && high - r.top[at] > r.tol[at]) return null;
+      if ((r.stand[at] === 1 || filled(r, at)) && high - r.top[at] > Math.max(r.stand[at] === 1 ? 0 : BUMP, r.tol[at])) return null;
       for (const [di, dk] of CORNERS) corners.push(new THREE.Vector2(grid.x0 + (i + di) * step, grid.z0 + (k + dk) * step));
     }
   }
@@ -730,7 +831,7 @@ function hullOfPatch(r: Reading, walker: Walker, fitting: Fitting, a0: number, b
         continue;
       }
       if (Number.isNaN(t)) return null;
-      if (r.stand[at] === 1 ? Math.abs(t - r.top[at]) > r.tol[at] : fitting.climbed && t - r.top[at] > Math.max(BUMP, r.tol[at])) return null;
+      if (r.stand[at] === 1 ? Math.abs(t - r.top[at]) > r.tol[at] : (fitting.climbed || filled(r, at)) && t - r.top[at] > Math.max(BUMP, r.tol[at])) return null;
     }
   }
   return hull;
@@ -780,6 +881,8 @@ function footOf(r: Reading, walker: Walker, a0: number, b0: number, a1: number, 
   }
   return points;
 }
+
+const filled = (r: Reading, at: number): boolean => r.filled[at] === 1;
 
 /** Whether a solid column left out of a fit is someone else's surface, standing above a lip: what another shape stands for. */
 function others(r: Reading, at: number): boolean {
@@ -860,8 +963,8 @@ function wedgeOf(r: Reading, walker: Walker, fitting: Fitting, a0: number, b0: n
   // Raised to lie over every top a body stands on, and every other but a bump.
   let lift = 0;
   for (const [x, z, t, at] of samples) lift = Math.max(lift, t - (p * x + q * z + c) - (r.stand[at] === 1 ? 0 : BUMP));
-  // On a climbed piece, nowhere over what is walked onto by more than a bump.
-  if (fitting.climbed) for (const [x, z, t, at] of samples) if (r.stand[at] === 0 && p * x + q * z + c + lift - t > Math.max(BUMP, r.tol[at])) return null;
+  // On a climbed piece, nowhere over what is walked onto by more than a bump, nor anywhere over a gap filled.
+  for (const [x, z, t, at] of samples) if (r.stand[at] === 0 && (fitting.climbed || filled(r, at)) && p * x + q * z + c + lift - t > Math.max(BUMP, r.tol[at])) return null;
   let error = 0;
   for (let k = b0; k <= b1; k++) {
     for (let i = a0; i <= a1; i++) {

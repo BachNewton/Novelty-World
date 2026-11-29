@@ -7,7 +7,7 @@ import { FAMILIES } from "./characters";
 import { chunkShapes, COLUMN, descsOf, fittingOf, groundShapes, WALKER } from "./colliders";
 import { flatGround, painted, raised } from "./ground";
 import type { KitPiece } from "./kit";
-import { BODY_RADIUS, emptyBoxes, Physics, playerBody, playerGroup, SNAP, standingBodies } from "./physics";
+import { BODY_RADIUS, emptyBoxes, LIP, Physics, playerBody, playerGroup, SNAP, standingBodies } from "./physics";
 import { pushOf, STANDING, stepPlayer, type Move, type Player } from "./player";
 import type { Placement } from "./town";
 
@@ -136,6 +136,65 @@ describe("a lip", () => {
     expect(last(states).x).toBeGreaterThan(2);
     expect(last(states).y).toBeCloseTo(0.05, 2);
     expectNatural(states, move);
+  });
+});
+
+describe("the walker's lip", () => {
+  it("is walked up onto at the walk at the game's frame rate, wherever the walk meets it", () => {
+    const step = 1 / 100;
+    for (let from = 0; from < 0.7; from += 0.05) {
+      const physics = world([box([1, 0, -2], [3, LIP, 2])]);
+      const mover = physics.mover(0);
+      let p = at(from, 0);
+      for (let frame = 0; frame < 500 && p.x <= 2; frame++) {
+        p = stepPlayer(p, { ...STILL, x: 1 }, step, mover, SPEED);
+        physics.settle();
+      }
+      expect(p.x, `from ${from}`).toBeGreaterThan(2);
+    }
+  });
+});
+
+describe("a bridge between landings", () => {
+  /**
+   * A rope bridge as the Mini Forest makes one, in cell (0, 0) along x: a
+   * deck, its rails along both sides, and the rails' posts standing a little
+   * past the deck's ends, so a strip at each end between the posts is a gap
+   * too narrow to pass, between the deck and the landing it reaches.
+   */
+  const bridge = [
+    { min: [-0.47, 0.15, -0.25], max: [0.47, 0.2, 0.25] },
+    ...[-1, 1].map((side) => ({ min: [-0.52, 0, side * 0.3 - 0.03], max: [0.52, 0.47, side * 0.3 + 0.03] })),
+  ].map(({ min, max }) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(max[0] - min[0], max[1] - min[1], max[2] - min[2]));
+    mesh.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+    mesh.updateMatrixWorld(true);
+    return mesh;
+  });
+  const placed = fitStandIns(bridge, WALKER, fittingOf("forest/bridge"), COLUMN);
+  /** Landings either side, level with the deck's ends. */
+  const landings = [box([-2, 0, -1], [-0.48, 0.2, 1]), box([0.48, 0, -1], [2, 0.2, 1])];
+
+  it("is walked across end to end and off onto both landings, at a walk and a sprint", () => {
+    for (const [dir, sprint] of [
+      [1, false],
+      [-1, false],
+      [1, true],
+    ] as const) {
+      const start = { ...STANDING, x: -dir * 1.2, y: 0.2 };
+      const move = { ...STILL, x: dir, sprint };
+      const states = walk(world([...placed, ...landings], [start]), start, () => move, (p) => dir * p.x > 1.2);
+      expect(dir * last(states).x).toBeGreaterThan(1.2);
+      expect(states.every((p) => !p.airborne)).toBe(true);
+    }
+  });
+
+  it("keeps a player walking off its sides on it", () => {
+    for (const dir of [1, -1]) {
+      const start = { ...STANDING, y: 0.2 };
+      const end = last(walk(world([...placed, ...landings], [start]), start, () => ({ ...STILL, z: dir })));
+      expect(Math.abs(end.z)).toBeLessThan(0.3);
+    }
   });
 });
 
