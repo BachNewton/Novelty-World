@@ -287,7 +287,9 @@ def test_each_run_of_a_session_is_fetched_by_its_own_name(gpu, monkeypatch):
 # --- play sessions -----------------------------------------------------------------------------
 
 PLAY = ["play", "j1", "--play", "bench --ckpt runs/selfplay/b1/snap-100.pt --batch 4096",
-        "--play", "pair --ckpt runs/selfplay/b1/snap-100.pt --anchor runs/selfplay/d4/snap-500.pt --games 64"]
+        "--play", "pair --ckpt runs/selfplay/b1/snap-100.pt --anchor runs/selfplay/d4/snap-500.pt --games 64",
+        "--play", "search --ckpt runs/selfplay/b1/snap-100.pt --raw-ckpt runs/selfplay/d4/snap-500.pt --games 64",
+        "--play", "record --ckpt runs/selfplay/b1/snap-100.pt --games 64"]
 
 
 def test_a_play_session_uploads_the_table_and_its_checkpoints_and_plays_on_the_tpu(gpu, monkeypatch):
@@ -303,8 +305,12 @@ def test_a_play_session_uploads_the_table_and_its_checkpoints_and_plays_on_the_t
     (root / "runs" / "selfplay" / "d4" / "snap-500.pt").write_bytes(b"d")
     with pytest.raises(AssertionError, match="the launcher's"):
         launch.main([*PLAY, "--play", "mirror --ckpt runs/selfplay/b1/snap-100.pt --out x.json"])
+    with pytest.raises(AssertionError, match="the launcher's"):
+        launch.main([*PLAY, "--play", "record --ckpt runs/selfplay/b1/snap-100.pt --dir rec"])
     with pytest.raises(SystemExit):
         launch.main([*PLAY, "--play", "pair --ckpt runs/selfplay/b1/snap-100.pt"])  # play.py's parser: no anchor
+    with pytest.raises(SystemExit):
+        launch.main([*PLAY, "--play", "search --games 64"])  # the search's parser: no checkpoint
     assert launch.main(PLAY) == 0
     staged = root / "runs" / "kaggle" / "tpu-j1"
     manifest = json.loads((staged / "bundle" / "MANIFEST.json").read_text())
@@ -313,20 +319,26 @@ def test_a_play_session_uploads_the_table_and_its_checkpoints_and_plays_on_the_t
     meta = json.loads((staged / "kernel" / "kernel-metadata.json").read_text())
     assert meta["id"] == "someone/risk-tpu-play-j1" and meta["enable_tpu"]
     job = json.loads((staged / "kernel" / "run.py").read_text().split("\n", 1)[0][len("JOB = "):])
-    assert job["kind"] == "play" and [c[0] for c in job["commands"]] == ["bench", "pair"]
+    assert job["kind"] == "play" and [c[0] for c in job["commands"]] == ["bench", "pair", "search", "record"]
 
     from riskgpu.tpu import session
     monkeypatch.setattr(session, "WORKING", "/w")
     ran = []
 
     def step(name, cmd, cwd, log, env):
-        ran.append((name, cmd[cmd.index("riskgpu.jaxengine.play") + 1:], env["JAX_PLATFORMS"]))
+        ran.append((name, cmd[cmd.index("-m") + 1:], env["JAX_PLATFORMS"]))
         if name == "play-0":
             raise SystemExit("play-0 failed (1)")
     with pytest.raises(SystemExit, match=r"\[0\]"):
         session.play(job, "gpu", step_=step)
-    assert [r[0] for r in ran] == ["play-0", "play-1"] and {r[2] for r in ran} == {"tpu"}
-    assert ran[1][1][-4:] == ["--tables", "data/blitz-256", "--out", os.path.join("/w", "j1", "play-1.json")]
+    assert [r[0] for r in ran] == ["play-0", "play-1", "play-2", "play-3"] and {r[2] for r in ran} == {"tpu"}
+    def out(i: int) -> list[str]:
+        return ["--tables", "data/blitz-256", "--out", os.path.join("/w", "j1", f"play-{i}.json")]
+    assert ran[1][1][0] == "riskgpu.jaxengine.play" and ran[1][1][-4:] == out(1)
+    assert ran[2][1] == ["riskgpu.jaxengine.search", "--ckpt", "runs/selfplay/b1/snap-100.pt", "--raw-ckpt",
+                         "runs/selfplay/d4/snap-500.pt", "--games", "64", *out(2)]
+    assert ran[3][1] == ["riskgpu.jaxengine.record", "--ckpt", "runs/selfplay/b1/snap-100.pt", "--games", "64",
+                         "--dir", os.path.join("/w", "j1", "record-3"), *out(3)]
 
 
 # --- PPO sessions -------------------------------------------------------------------------------

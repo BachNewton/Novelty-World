@@ -36,9 +36,11 @@ cancelled on its Kaggle page first. Every argument is checked by the tools' own 
 and the quota asked, before anything is uploaded; `--dry-run` stops there.
 
 **A play session** (`play`) uploads the blitz table and the checkpoints its commands name, and
-runs each command of `jaxengine/play.py` in turn (a throughput bench, a pair or mirror reading) on
-every chip of the session's TPU, its games split over them, each writing `play-<i>.json` into
-`runs/tpu/<name>/`, which `fetch` brings back.
+runs its commands in turn on every chip of the session's TPU, its games split over them: each a
+command of `jaxengine/play.py` (a throughput bench, a pair or mirror reading), or, named by its
+first word, the search's reading (`search ...`, `jaxengine/search.py`) or a recording of it
+(`record ...`, `jaxengine/record.py`, its shards in `record-<i>/`). Each writes `play-<i>.json`
+into `runs/tpu/<name>/`, which `fetch` brings back.
 
 **A PPO session** (`ppo`) uploads the blitz table, every checkpoint the trainer's arguments name
 (`--init`, `--league-fixed`, `--league-pool`), the panel's anchor and the run's own folder (its
@@ -389,8 +391,9 @@ PLAY_TABLES = ("data/blitz-256.bin", "data/blitz-256.json")
 def check_play(args: argparse.Namespace) -> tuple[list[list[str]], list[str]]:
     """Each `--play` command's arguments, checked by `jaxengine/play.py`'s own parser, and the
     checkpoints they read."""
+    from importlib import import_module
     from ..kaggle.launch import CHECKPOINT
-    from ..jaxengine.play import parser as play_parser
+    from .session import PLAY_TOOLS
     assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name), f"{args.name!r}: a session's name is lower-case letters, digits and '-'"
     own = os.path.join(RUNS, args.name)
     assert not (os.path.isdir(own) and os.listdir(own)), f"runs/tpu/{args.name} already holds a session: name a new one"
@@ -398,10 +401,12 @@ def check_play(args: argparse.Namespace) -> tuple[list[list[str]], list[str]]:
     commands, checkpoints = [], []
     for text in args.play:
         argv = shlex.split(text)
-        for flag in ("--out", "--tables"):
+        tool = PLAY_TOOLS.get(argv[0])
+        for flag in ("--out", "--tables", "--dir"):
             assert flag not in argv, f"{flag} is the launcher's"
-        ns = play_parser().parse_args(argv)
-        for path in (getattr(ns, "ckpt", ""), getattr(ns, "anchor", "")):
+        own = ["--dir", "record"] if argv[0] == "record" else []
+        ns = import_module(tool or "riskgpu.jaxengine.play").parser().parse_args([*argv[1:], *own] if tool else argv)
+        for path in (getattr(ns, "ckpt", ""), getattr(ns, "anchor", ""), getattr(ns, "raw_ckpt", "")):
             if path:
                 assert CHECKPOINT.fullmatch(path), f"give {path} as a path under runs/, relative to the GPU folder, with '/'"
                 checkpoints.append(path)
@@ -488,6 +493,9 @@ def summarize_play(folder: str) -> None:
     for name in sorted(f for f in os.listdir(folder) if f.startswith("play-") and f.endswith(".json")):
         with open(os.path.join(folder, name)) as f:
             doc = json.load(f)
+        if "what" not in doc:
+            print(f"{name}: {json.dumps(doc, indent=1)}")
+            continue
         print(f"{name}: {doc['what']} on {doc['devices']} x {doc['device']}")
         for rate in doc.get("rates", []):
             print(f"  batch {rate['batch']:>6} ({rate['batch_per_device']} a device): {rate['decisions_per_s']:>12,} "

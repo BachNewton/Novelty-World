@@ -1,6 +1,6 @@
 """The script a Kaggle TPU session runs to train or to play (`launch.py train`, `launch.py play` and
 `launch.py ppo` push it with its job prepended as `JOB`): standard library only, since it starts
-before the repo is there. A play session runs its `jaxengine/play.py` commands in turn once the repo
+before the repo is there. A play session runs its commands (`play_command`) in turn once the repo
 and its files are in place (`play`); a PPO session runs `ppo.py` on every chip, resuming its run,
 until `FINISH_H` before the session's end (`ppo`); a training session takes the steps below.
 
@@ -145,16 +145,29 @@ def train_runs(job: dict, gpu_dir: str, prepared: str, deadline: float, step_=No
     return failed
 
 
+PLAY_TOOLS = {"search": "riskgpu.jaxengine.search", "record": "riskgpu.jaxengine.record"}
+
+
+def play_command(argv: list[str], folder: str, i: int) -> list[str]:
+    """A play session's i-th command: a `jaxengine/play.py` command, or one of `PLAY_TOOLS` named
+    by its first word, writing `play-<i>.json` (and a recording's shards in `record-<i>/`)."""
+    out = ["--tables", "data/blitz-256", "--out", os.path.join(folder, f"play-{i}.json")]
+    tool = PLAY_TOOLS.get(argv[0])
+    if tool is None:
+        return ["-m", "riskgpu.jaxengine.play", *argv, *out]
+    own = ["--dir", os.path.join(folder, f"record-{i}")] if argv[0] == "record" else []
+    return ["-m", tool, *argv[1:], *own, *out]
+
+
 def play(job: dict, gpu_dir: str, step_=None) -> int:
-    """A play session's commands (`jaxengine/play.py`) in turn on the TPU, each writing its
-    `play-<i>.json`; one that fails is reported and the next one runs."""
+    """A play session's commands in turn on the TPU (`play_command`); one that fails is reported
+    and the next one runs."""
     step_ = step_ or step
     name = job["session"]
     failed = []
     for i, argv in enumerate(job["commands"]):
         try:
-            step_(f"play-{i}", [sys.executable, "-u", "-m", "riskgpu.jaxengine.play", *argv, "--tables", "data/blitz-256",
-                                "--out", os.path.join(WORKING, name, f"play-{i}.json")],
+            step_(f"play-{i}", [sys.executable, "-u", *play_command(argv, os.path.join(WORKING, name), i)],
                   gpu_dir, os.path.join(WORKING, name, "out.txt"), {**os.environ, "JAX_PLATFORMS": "tpu"})
         except SystemExit as e:
             print(f"[play-{i}] {e}", flush=True)
