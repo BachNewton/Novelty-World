@@ -3,7 +3,7 @@ import type { Move } from "../../contract";
 import type { Bot, BotInput } from "../bot";
 import { argmax, mainLogits, sampleIndex, trunk, values, type NetWeights } from "../net-v1/network";
 import { observe, type Observation } from "../net-v1/observe";
-import type { Pick } from "../net-v1/play";
+import type { PlainPick } from "../net-v1/play";
 import { candidates, legalMainExact } from "./actions";
 import { argLogits, loadNet, type Net } from "./network";
 
@@ -26,7 +26,7 @@ export interface Decision {
   move: Move;
 }
 
-export function decide(net: Net, input: BotInput, pick: Pick): Decision {
+export function decide(net: Net, input: BotInput, pick: PlainPick): Decision {
   const rng = pick === "sample" ? createRng(input.seed) : null;
   const choose = (z: ArrayLike<number>, allowed: Uint8Array): number => (rng ? sampleIndex(z, rng.next(), allowed) : argmax(z, allowed));
   const obs = observe(input, net.clock, net.graph);
@@ -43,7 +43,7 @@ export function decide(net: Net, input: BotInput, pick: Pick): Decision {
 }
 
 /** net-v2 with a weight set, its tensors read on its first decision. */
-export function netBot(weights: NetWeights, pick: Pick = "sample"): Bot {
+export function netBot(weights: NetWeights, pick: PlainPick = "sample"): Bot {
   let net: Net | null = null;
   return (input): Move => {
     net ??= loadNet(weights);

@@ -13,6 +13,8 @@ TypeScript bot to every digest and every move.
         --prefix net-parity-graph --games 4 --turns 30
     python -m riskgpu.selfplay.parity --out ../bots/net-v1/__fixtures__/parity-m1a-25.json.gz \\
         --ckpt latest-copy.pt --weights m1a-25
+    python -m riskgpu.selfplay.parity --out ../bots/net-v1/__fixtures__/parity-d4-500-weigh-ends.json.gz \\
+        --ckpt runs/selfplay/d4/snap-500.pt --weights d4-500 --weigh-ends --prefix net-parity-weigh-ends --turns 30
 
 run from `src/projects/risk/gpu/`. `--random width,layers,heads,ff_mult` makes a random network
 whose every parameter is perturbed off its initial value (a zero border bias would leave the
@@ -22,6 +24,9 @@ names the exported weight set (`--weights`) the test loads instead. A net that r
 (`--cap`, 600, `bots/turn-cap.ts`) whatever cap the fixture's short games stop at, as the
 TypeScript bot does; the fixture keeps that cap, and the test holds it to the TypeScript's. A net
 that reads the graph inputs (`--graph` for a random one) observes them, as its weights declare.
+`--weigh-ends` has the main choice weigh a phase's end against acting at all (`net.choose_main`),
+the TypeScript pick `weigh-ends`; the fixture names its pick, and the run says how many decisions
+the weighing moved off the plain most likely choice.
 
 A digest is the decision's index in its game, the five highest legal main logits (index and value,
 highest first, ties to the lower index), the value vector, the chosen main choice and amount, the
@@ -47,7 +52,7 @@ from ..options import Options
 from ..runner import Decision, play_games
 from .actions import SLOTS, decode, decode_exact, legal_main, spread
 from .export import load_state_dict, weights_object
-from .net import Net, amount_choice, masked, shape_of
+from .net import Net, amount_choice, choose_main, masked, shape_of
 from .obs import observe
 
 SEATINGS = [
@@ -93,7 +98,8 @@ def random_net(width: int, layers: int, heads: int, ff_mult: int, board: Board, 
     return net
 
 
-def net_bot(net: Net, board: Board, digests: dict, obs_every: int, cap: int):
+def net_bot(net: Net, board: Board, digests: dict, obs_every: int, cap: int, weigh_ends: bool, weighed: list[int]):
+    """`weighed` gathers how many decisions the weighing moved off the plain most likely choice."""
     count = [0]
 
     def bot(d: Decision, mask: torch.Tensor) -> torch.Tensor:
@@ -111,7 +117,8 @@ def net_bot(net: Net, board: Board, digests: dict, obs_every: int, cap: int):
             logits, value, _ = net.heads_main(x)
             legal = legal_main(o, net.exact)
             z = masked(logits, legal)
-            main = z.argmax(1)
+            main = choose_main(z, greedy=True, weigh_ends=weigh_ends)
+            weighed.append(int((main != z.argmax(1)).sum()))
             za, amount_legal, c = amount_choice(net, x, main, s, o, board)
             amount = za.argmax(1)
         moves[idx] = decode_exact(main, amount, s, o, board, c) if net.exact else decode(main, amount, s, o, board)
@@ -151,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cap", type=int, default=600, help="the turn cap a clock net's observation counts down to")
     p.add_argument("--ckpt", help="a checkpoint to play")
     p.add_argument("--weights", help="the exported weight set of --ckpt")
+    p.add_argument("--weigh-ends", action="store_true", help="the main choice weighs a phase's end against acting")
     p.add_argument("--prefix", default="net-parity")
     p.add_argument("--games", type=int, default=4, help="games, one per seating in turn (3 to 6 players)")
     p.add_argument("--turns", type=int, default=40)
@@ -158,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
     if (args.random is None) == (args.ckpt is None):
         p.error("give one of --random and --ckpt")
+    if args.weigh_ends and args.actions == "exact":
+        p.error("--weigh-ends reads the bucket space's end choices")
     if args.ckpt is not None and args.weights is None:
         p.error("--ckpt needs --weights, the weight set it was exported as")
     torch.set_num_threads(1)
@@ -178,13 +188,16 @@ def main(argv: list[str] | None = None) -> int:
     digests: dict[int, list] = {}
     seatings = [SEATINGS[i % len(SEATINGS)] for i in range(args.games)]
     seeds = [f"{args.prefix}-{i}" for i in range(args.games)]
-    bots = {"net": net_bot(net, board, digests, args.obs_every, args.cap), "greedy": greedy_bot}
+    weighed: list[int] = []
+    bots = {"net": net_bot(net, board, digests, args.obs_every, args.cap, args.weigh_ends, weighed), "greedy": greedy_bot}
     results, records = play_games(seeds, seatings, bots=bots, board=board, tables=tables, max_turns=args.turns,
                                   device=device, record=True)
     for g, record in enumerate(records):
         record["net"] = digests.get(g, [])
         record.pop("provenance", None)
     fixture = {"net": net_spec, "records": records}
+    if args.weigh_ends:
+        fixture["pick"] = "weigh-ends"
     if net.clock:
         fixture["cap"] = args.cap
     if net.exact:
@@ -201,7 +214,8 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(fixture, f, separators=(",", ":"))
     n = sum(len(v) for v in digests.values())
     print(f"{len(records)} games ({sum(r.capped for r in results)} capped), {sum(r.decisions for r in results)} moves, "
-          f"{n} network decisions -> {args.out} ({os.path.getsize(args.out):,} bytes)")
+          f"{n} network decisions ({sum(weighed)} moved off the plain most likely choice) -> {args.out} "
+          f"({os.path.getsize(args.out):,} bytes)")
     return 0
 
 

@@ -1,5 +1,5 @@
 import type { Bot } from "../bot";
-import type { Pick } from "../net-v1/play";
+import type { PlainPick } from "../net-v1/play";
 import { netBot } from "./play";
 import { WEIGHT_SETS } from "./weights";
 
@@ -13,7 +13,7 @@ export { decide, netBot, type Decision } from "./play";
 // set earns a seat.
 
 /** net-v2 with a named weight set. */
-export function netV2(weights: string, pick: Pick = "sample"): Bot {
+export function netV2(weights: string, pick: PlainPick = "sample"): Bot {
   if (!Object.hasOwn(WEIGHT_SETS, weights)) throw new Error(`no net-v2 weight set "${weights}" (known: ${Object.keys(WEIGHT_SETS).join(", ")})`);
   return netBot(WEIGHT_SETS[weights], pick);
 }

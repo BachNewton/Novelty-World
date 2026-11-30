@@ -8,7 +8,8 @@ import { checkRecord, type GpuGameRecord } from "../../eval/gpu-record";
 import { playGame } from "../../eval/runner";
 import type { BotInput } from "../bot";
 import { TURN_CAP } from "../turn-cap";
-import { decide } from "./index";
+import { END_ATTACK, END_TURN } from "./actions";
+import { decide, type Pick } from "./index";
 import { loadNet, type Net, type NetWeights } from "./network";
 import { WEIGHT_SETS } from "./weights";
 
@@ -19,7 +20,10 @@ import { WEIGHT_SETS } from "./weights";
 // same logits, values and amount logits (within `TOLERANCE`: the trainer's pass is float32, this
 // one float64 over the float32 weights) and play the recorded move. Each game is checked a slice of
 // decisions at a time. A net that reads the clock counts down to the cap its fixture was observed
-// with, which must be the harness's; one that reads the graph inputs says so in its weights.
+// with, which must be the harness's; one that reads the graph inputs says so in its weights. A
+// fixture names its pick (the most likely move unless it says otherwise); a `weigh-ends` fixture
+// checks the decisions the weighing reads, those whose likeliest choice ends a phase, and must hold
+// some it moved off that choice and some it kept.
 
 /** How far a logit or value may sit from the trainer's float32 pass: absolute, or relative past 1. It
  *  bounds the trainer's own rounding, not this pass's: the trainer's network run in float64 agrees with
@@ -29,7 +33,13 @@ import { WEIGHT_SETS } from "./weights";
  *  weights and narrows a token's spread before a layer norm, so the bound is three times b1-100's. */
 const TOLERANCE = 5e-5;
 /** Network decisions a test checks: a slice must stay well under a second alone. */
-const SLICE: Record<string, number> = { "parity-tiny.json.gz": 20, "parity-tiny-clock.json.gz": 20, "parity-tiny-graph.json.gz": 20, "parity-m1a-25.json.gz": 3 };
+const SLICE: Record<string, number> = {
+  "parity-tiny.json.gz": 20,
+  "parity-tiny-clock.json.gz": 20,
+  "parity-tiny-graph.json.gz": 20,
+  "parity-m1a-25.json.gz": 3,
+  "parity-d4-500-weigh-ends.json.gz": 3,
+};
 
 interface Digest {
   decision: number;
@@ -46,6 +56,7 @@ interface Fixture {
   net: { inline: NetWeights } | { weights: string };
   /** The turn cap a clock net's observation counted down to. */
   cap?: number;
+  pick?: Pick;
   records: (GpuGameRecord & { net: Digest[] })[];
 }
 
@@ -84,8 +95,13 @@ function replay(record: GpuGameRecord, wanted: ReadonlySet<number>, at: (input: 
   if (next !== record.moves.length) throw new Error(`the replay made ${next.toString()} decisions, the record has ${record.moves.length.toString()}`);
 }
 
+/** Whether a decision's likeliest legal choice ends a phase: the decisions `weigh-ends` reads. */
+const endsFirst = (d: Digest): boolean => d.top[0][0] === END_ATTACK || d.top[0][0] === END_TURN;
+
 for (const file of Object.keys(SLICE)) {
   const fixture = read(file);
+  const pick = fixture.pick ?? "argmax";
+  const checked = (digests: Digest[]): Digest[] => (pick === "weigh-ends" ? digests.filter(endsFirst) : digests);
   let net: Net | null = null;
   const theNet = (): Net => (net ??= loadNet("inline" in fixture.net ? fixture.net.inline : WEIGHT_SETS[fixture.net.weights]));
 
@@ -93,13 +109,21 @@ for (const file of Object.keys(SLICE)) {
     it("reads the clock exactly when the trainer's network did, with the harness's cap", () => {
       expect(theNet().clock ? TURN_CAP : undefined).toBe(fixture.cap);
     });
+    if (pick === "weigh-ends") {
+      it("weighs ends both ways: some likeliest ends kept, some passed over for acting", () => {
+        const weighed = fixture.records.flatMap((r) => r.net.filter(endsFirst));
+        expect(weighed.some((d) => d.main === d.top[0][0])).toBe(true);
+        expect(weighed.some((d) => d.main !== d.top[0][0])).toBe(true);
+      });
+    }
     fixture.records.forEach((record, g) => {
       const seats = record.bots ?? [];
       it(`game ${g.toString()} replays exactly on the reference engine`, () => {
         expect(checkRecord(record)).toEqual({ seed: record.seed, decisions: record.moves.length, failure: null });
       });
-      for (let start = 0; start < record.net.length; start += SLICE[file]) {
-        const slice = record.net.slice(start, start + SLICE[file]);
+      const digests = checked(record.net);
+      for (let start = 0; start < digests.length; start += SLICE[file]) {
+        const slice = digests.slice(start, start + SLICE[file]);
         it(`game ${g.toString()} (${record.players.toString()} players), network decisions ${start.toString()} to ${(start + slice.length - 1).toString()}`, () => {
           const byDecision = new Map(slice.map((d) => [d.decision, d]));
           let checked = 0;
@@ -107,7 +131,7 @@ for (const file of Object.keys(SLICE)) {
             const digest = byDecision.get(decision);
             if (!digest) throw new Error(`no digest for decision ${decision.toString()}`);
             expect(seats[input.seat]).not.toBe("greedy");
-            const d = decide(theNet(), input, "argmax");
+            const d = decide(theNet(), input, pick);
             const flat = [...d.obs.node, ...d.obs.slot, ...d.obs.glob];
             if (digest.obs) expect(flat).toEqual(digest.obs.map(Math.fround));
             expect(close(checksum(flat), digest.checksum), `decision ${decision.toString()}: observation checksum`).toBe(true);
