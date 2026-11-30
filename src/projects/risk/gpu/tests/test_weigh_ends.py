@@ -29,3 +29,19 @@ def test_a_sharp_net_ends_a_phase_only_when_ending_outweighs_acting():
     assert z.argmax(1)[0] == END_ATTACK
     assert choose_main(z, greedy=True, weigh_ends=True).tolist() == [ATTACK + 2, END_ATTACK, FORTIFY + 3, END_TURN, ATTACK + 4]
     assert torch.equal(choose_main(z, greedy=True), z.argmax(1))
+
+
+def test_the_jax_loop_weighs_ends_as_pytorch_does():
+    import jax.numpy as jnp
+
+    from riskgpu.jaxengine.loop import choose_main as jax_choose_main
+
+    g = torch.Generator().manual_seed(0)
+    z = torch.randn(512, MAIN, generator=g) * 3
+    z[torch.rand(512, MAIN, generator=g) < 0.97] = NEG  # a few legal choices a row, the ends among them
+    z[:128, END_ATTACK] = torch.randn(128, generator=g) + 7  # ends either side of the weighing's line
+    z[128:256, END_TURN] = torch.randn(128, generator=g) + 7
+    z[256:260] = NEG
+    z[256:260, END_TURN] = 0.0  # only the end legal
+    got = jax_choose_main(jnp.asarray(z.numpy()), None, True, True)
+    assert got.tolist() == choose_main(z, greedy=True, weigh_ends=True).tolist()

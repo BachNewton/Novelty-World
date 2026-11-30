@@ -42,7 +42,7 @@ from jax.sharding import PartitionSpec as P
 
 from ..board import MAX_SEATS, Board
 from ..tpu.net import NEG, Forward, constants
-from .actions import amount_group, decode, legal_amount, legal_main
+from .actions import END_ATTACK, END_TURN, amount_group, decode, legal_amount, legal_main
 from .engine import Options, Rules
 from .obs import TurnLog, clock, observe
 from .state import I32, State, new_games, seed_states, take
@@ -54,6 +54,7 @@ class Net(NamedTuple):
     clock: bool  # reads the turns left before its game's cap
     greedy: bool  # plays its most likely move rather than a sample
     cap: float | None = None  # the most rows it runs on a tick, a share of each device's batch
+    weigh_ends: bool = False  # greedy: ends a phase only when ending outweighs acting (`choose_main`)
 
 
 class Uniform(NamedTuple):
@@ -151,6 +152,23 @@ def sample(z, keys, greedy: bool):
     return jnp.argmax(z + noise, 1)
 
 
+def choose_main(z, keys, greedy: bool, weigh_ends: bool):
+    """The main choice, `net.choose_main`: with `weigh_ends`, a most likely move ends its phase only
+    when ending is likelier than every other legal choice summed, and otherwise plays the most likely
+    of those."""
+    if not (greedy and weigh_ends):
+        return sample(z, keys, greedy)
+    z = z.astype(F32)
+    total = jax.nn.logsumexp(z, 1)
+    ending = jnp.zeros(z.shape[0], bool)
+    acting = z
+    for end in (END_ATTACK, END_TURN):
+        ending |= (z[:, end] > NEG / 2) & (z[:, end] - total >= -math.log(2))
+        acting = acting.at[:, end].set(NEG)
+    any_act = acting.max(1) > NEG / 2
+    return jnp.where(ending | ~any_act, jnp.argmax(z, 1), jnp.argmax(acting, 1))
+
+
 def decide(forward: Forward, c: Net | Uniform, params, node, slot, glob, legal, k_main, k_amount):
     """`(main, amount, logp, value)` of a network (`net.act`) or of `Uniform`; `glob` carries the
     clock for a net that reads it."""
@@ -163,7 +181,7 @@ def decide(forward: Forward, c: Net | Uniform, params, node, slot, glob, legal, 
         x = forward.trunk(params, node, slot, glob)
         logits, v = forward.heads_main(params, x)
         z = jnp.where(legal, logits, NEG)
-        main = sample(z, k_main, c.greedy)
+        main = choose_main(z, k_main, c.greedy, c.weigh_ends)
         za = jnp.where(legal_amount(amount_group(main)), forward.amount_buckets(params, x, main), NEG)
         value, greedy = v[:, 0], c.greedy
     amount = sample(za, k_amount, greedy)

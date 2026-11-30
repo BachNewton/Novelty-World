@@ -38,9 +38,9 @@ from .loop import Loop, Net, Uniform
 PAIR_CAP = 0.6
 
 
-def net_of(path: str, greedy: bool, cap: float | None = None) -> tuple[Net, dict]:
+def net_of(path: str, greedy: bool, cap: float | None = None, weigh_ends: bool = False) -> tuple[Net, dict]:
     params = load(path)
-    return (Net(clock=params["glob_in.weight"].shape[1] > GLOBAL, greedy=greedy, cap=cap),
+    return (Net(clock=params["glob_in.weight"].shape[1] > GLOBAL, greedy=greedy, cap=cap, weigh_ends=weigh_ends),
             {k: jnp.asarray(v) for k, v in params.items()})
 
 
@@ -67,8 +67,8 @@ def service(totals: dict) -> dict:
 
 
 def pair_reading(board, tables, ckpt: str, anchor: str, games: int, greedy: bool, cap: float | None = PAIR_CAP,
-                 players: int = 5, seed: int = 0, dtype=jnp.bfloat16, devices=None) -> dict:
-    me, p_me = net_of(ckpt, greedy, cap)
+                 players: int = 5, seed: int = 0, dtype=jnp.bfloat16, devices=None, weigh_ends: bool = False) -> dict:
+    me, p_me = net_of(ckpt, greedy, cap, weigh_ends)
     them, p_them = net_of(anchor, False, cap)
     loop = Loop(board, tables, [me, them], dtype, devices)
     game, mine, controller = pair_seats(games, players)
@@ -87,8 +87,8 @@ def pair_reading(board, tables, ckpt: str, anchor: str, games: int, greedy: bool
 
 
 def mirror_reading(board, tables, ckpt: str, games: int, players: int = 5, seed: int = 0, dtype=jnp.bfloat16,
-                   devices=None) -> dict:
-    me, params = net_of(ckpt, True)
+                   devices=None, weigh_ends: bool = False) -> dict:
+    me, params = net_of(ckpt, True, weigh_ends=weigh_ends)
     loop = Loop(board, tables, [me], dtype, devices)
     g = loop.start([f"mirror-2-{i}" for i in range(games)], players, np.zeros((games, MAX_SEATS), np.int32), 600, seed)
     g, _ = loop.play_out([params], g)
@@ -162,6 +162,8 @@ def parser() -> argparse.ArgumentParser:
                        help="each network's rows a tick, a share of each device's games ('none': every row, in place)")
     for q in (pair, mirror):
         q.add_argument("--games", type=int, default=1024)
+        q.add_argument("--weigh-ends", action="store_true",
+                       help="the network's most likely move ends a phase only when ending outweighs acting (`loop.choose_main`)")
     for q in (pair, mirror, b):
         q.add_argument("--tables", default=None)
         q.add_argument("--f32", action="store_true", help="the network in float32 (default bfloat16)")
@@ -180,11 +182,13 @@ def main(argv: list[str] | None = None) -> int:
     devices = devices[:args.chips or None]
     result = {"device": str(devices[0]), "devices": len(devices), "what": args.what}
     if args.what == "pair":
-        result |= {"ckpt": args.ckpt, "anchor": args.anchor, "argmax": args.argmax,
+        result |= {"ckpt": args.ckpt, "anchor": args.anchor, "argmax": args.argmax, "weigh_ends": args.weigh_ends,
                    **pair_reading(board, tables, args.ckpt, args.anchor, args.games, args.argmax, args.cap, dtype=dtype,
-                                  devices=devices)}
+                                  devices=devices, weigh_ends=args.weigh_ends)}
     elif args.what == "mirror":
-        result |= {"ckpt": args.ckpt, **mirror_reading(board, tables, args.ckpt, args.games, dtype=dtype, devices=devices)}
+        result |= {"ckpt": args.ckpt, "weigh_ends": args.weigh_ends,
+                   **mirror_reading(board, tables, args.ckpt, args.games, dtype=dtype, devices=devices,
+                                    weigh_ends=args.weigh_ends)}
     else:
         result |= {"ckpt": args.ckpt or None, "anchor": args.anchor or None,
                    "rates": bench(board, tables, args.ckpt or None, args.anchor or None, args.batch, args.ticks,
