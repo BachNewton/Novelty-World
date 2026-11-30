@@ -52,9 +52,10 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
+| t2, then t0 from 50 | the eGPU, one night | Whether a cut game scored a loss ends the stall among the net's own kind without costing strength ("t2 and t0", below) | local: `runs/selfplay/t2`, `runs/selfplay/t0` |
 | t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
-**Not yet run.** t0 from 50 to 200, the clock's removal with a cut game unfinished ("The seated net won't finish a won game", below, where t1 and t0's first 50 are read), most of a night of the eGPU: it resumes from `runs/selfplay/t0` with `t.ps1 -Names t0`. S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
+**Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
 
 ## The brief
 
@@ -1253,6 +1254,20 @@ d4-500 weighing the end is level with itself (par 20% and 80%), and its mirror c
   | sampled alone among four d4-500 | 11.1% (7.1–16.9) | 20.8% (15.5–27.2) |
 
   Without the discount, every sharp mirror game ran to the cap. A folded start with a cut game unscored stalls harder than with the discount, so the stall belongs to the reward, and the recommendation stands. t0 resumes from its iteration-50 checkpoint as the fork's control.
+
+  **Ruled: the first, t2.** The owner chose a cut game scored a loss.
+
+**t2 and t0, on the eGPU in one night.** t2 is t0's recipe with one change, `--cap-score loss` in place of `--cap-score truncate`: a game cut at its cap, which the net can't see and is drawn from 150 to 600 player-turns, scores −1 for every seat still in it. t0 runs on from 50 to 200 beside it as its control. Both use `runs/selfplay/t.ps1` (`-Names t2,t0`), t2 first, and stop checkpointed before the machine is the owner's again, resuming if rerun. A smoke of t2's arguments at a tiny batch trained, checkpointed and read its panel. Each is read first on the trainer's panel (512 games a check, at 50, 100, 150 and 200), then on its running average over 100 at 200, 4,096 games a pair, as t1 was.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 57 | t2's argmax mirror caps under 10% of its games at 200 on the trainer's panel (t0 at 50: 100%) | 60% |
+| 58 | t2's average reads no lower than t0's alone among four d4-500 by more than the two intervals' overlap | 55% |
+| 59 | t2's training games are cut at their cap no more often than t1's over iterations 100 to 200 (t1: about 5% by 175 to 200) | 55% |
+
+**Kill rule**: a non-finite loss, or KL over 0.05 for three iterations running: the run stops and is diagnosed before it resumes.
+
+What follows: 57 and 58 hold, a cut game scored a loss joins the base recipe, the TPU's runs included, and t1's discount is dropped from it. 57 holds and 58 fails: the loss teaches finishing at a cost in contested play, and the win discounted from now (the third option) is the next build. 57 fails: a hidden cap scored a loss does not reach a table of its own kind either, and the stall is read again by its games (`risk:trace`) before another reward is tried. Cost: about 5½ hours for t2 and 4 for t0, the card full (`cores:3+egpu:10.5`).
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
