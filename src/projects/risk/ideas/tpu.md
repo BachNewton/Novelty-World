@@ -18,6 +18,8 @@ A TPU is Google's chip for neural-network work: very fast at large batched matri
 
 Kaggle's accelerator list includes TPU v5e-8 and v6e-8 (`TpuV5E8`, `TpuV6E8` to the CLI). Reports put TPU sessions at up to 9 hours. The TPU quota is separate from the GPU quota: 20 hours a week, refreshed with it, which `kaggle quota` shows.
 
+**The queue, not the chip, sets a session's turnaround.** Every v5e-8 session this account has run waited 17 to 22 hours between its push and its start (big-tpu-1 22.2, big-tpu-2c 20.0, jax-play-1 20.3, jax-play-2 16.8), at every time of day, and Kaggle's forums report 11 to 24 hours and more, from demand. The batch queue shows no position, and a queued session holds the account's one TPU slot for its whole wait. So a session is pushed as long as its work allows (up to the 9 hours) with the runs meant for the same day in it, rather than as several short ones. The v6e-8 is untried here: the one public report found has a request for it queued with Kaggle's staff saying it had no v6e capacity, so its being stronger buys nothing until a session shows it can be had.
+
 ## What the code looks like today
 
 - The GPU engine (`gpu/`) is PyTorch, batched over thousands of games, and each step is captured as one CUDA graph. Capture already demands fixed shapes and no round trips to the CPU, which is also what XLA demands, so the engine is written in the style a TPU port would need.
