@@ -173,7 +173,24 @@ The rest of direction 1, built beside the PyTorch code as the engine was, and ru
 
 **The search and its recorder** (`jaxengine/search.py`, `record.py`): the PyTorch searcher's candidates, copies, streams, hidden cards and adaptive budget, in fixed shapes. A game whose searching seat decides sends its copies to a pool of slots on its own chip while the other games play on, so a game's play depends only on its own seed and searches, whatever the pool's size. The pieces that are integer arithmetic (the copies' streams, the hidden cards' deal, the paired gaps) equal PyTorch's bit for bit; a copy played by argmax is PyTorch's copy step for step; no copy's play depends on the cards its seat can't see or the real game's future dice; a JAX recording loads in `distil.py` and `prepare.py` as a PyTorch one does. On one Colab chip the search on b1-100 (K 3, R 6, its own value at the leaf) alone among four raw b1-100 at argmax read **37.8% [32.0, 43.9]** of 256 games, overruling 29.5% of its choices, where PyTorch read 40.8% [37.8, 43.9] of 1,024 and overruled 30%. The pool was 13% busy: a one-in reading searches one seat in five, and a fixed-shape step pays for every slot, so a reading's `--pool` is sized to its mixture. A play session runs the search's readings and recordings beside `play.py`'s (`search ...`, `record ...`).
 
-**jax-play-2**, the loop on all eight chips of a Kaggle session (the engine alone, the net in every seat and the pair seating, each beside one chip of the same session, and a 16,384-game pair reading), is queued.
+**On all eight chips of a Kaggle session (jax-play-2): each chip plays as Colab's lone chip does.** Rates at 5 players, each batch timed over 192 ticks (96 with a net) after a first run that compiles it, the batch split evenly over the chips:
+
+| Workload | A chip's batch | The session, decisions a second | A chip | Colab's one chip |
+|---|---|---|---|---|
+| The engine alone | 4,096 | 3,661,000 | 458,000 | 490,000 |
+| | 16,384 | 3,552,000 | 444,000 | 454,000 |
+| The 128x4 net in every seat, bf16 | 1,024 | 556,000 | 69,500 | 75,600 |
+| | 4,096 | 545,000 | 68,100 | 70,100 |
+| | 16,384 | 532,000 | 66,500 | 67,000 |
+| The pair seating, each net on its own rows (cap 0.6) | 1,024 | 458,000 | 57,200 | |
+| | 4,096 | 496,000 | 62,000 | 64,400 |
+| The pair seating, every net on every row | 1,024 | 321,000 | 40,100 | |
+| | 4,096 | 300,000 | 37,500 | 38,500 |
+
+- **The loop scales across the chips.** Nothing crosses between chips, and a chip of eight plays at 92% to 99% of Colab's lone chip at the same batch (another machine, so context rather than a measured ratio). The session plays 3.6 million engine decisions a second, and over half a million with the net in every seat.
+- **The pair seating's cap pays 1.65 times** over every net on every row, as on one chip.
+- **The pair reading over 16,384 games** (d4-500 sampling against b1-100) read 43.0% [42.0, 44.1] one-in over 7,842 decisive games and 97.6% [97.3, 98.0] one-out over 7,628, inside the PyTorch panel's 44.7% [42.5, 46.9] and 98.1% [97.3, 98.6]. It took 6.9 minutes, compiling included; four times Colab's games in two thirds of its time. A reading's wall time is set by its longest games: it ran 5,696 ticks, and 37% of the rows' ticks played a decision, the rest idle beside games already over.
+- **One chip used alone in that session was slow, and why is open.** The same commands with `--chips 1` read 102,000 decisions a second for the engine alone at 4,096 (a fifth of a chip's rate beside its seven neighbours) and 5,900 with the net at 1,024 (a twelfth). The same split on the CPU over eight simulated devices plays one device at its full rate, so `--chips` picks its device rightly and the slowness is the TPU session's. It touches no run here: the trainer and the readings use every chip. A one-chip reading in a Kaggle session is not trusted until it is explained.
 
 ### The first run: t1's recipe on the TPU
 
