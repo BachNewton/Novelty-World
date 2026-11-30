@@ -772,11 +772,12 @@ class PairEval:
     crushed a net that beat GD harder), so both are watched."""
 
     def __init__(self, board, tables, net, anchor_label: str, anchor_path: str, games: int, device: str,
-                 players: int = 5, greedy: bool = False, bf16: bool = True, anchor_greedy: bool = False):
+                 players: int = 5, greedy: bool = False, bf16: bool = True, anchor_greedy: bool = False,
+                 weigh_ends: bool = False):
         from .ladder import load_net
         cfg = EnvConfig(batch=games, sizes=(players,), size_weights=(1.0,), cap_low=600, cap_high=600, pool=8,
                         snapshots=0, record=False, reset=False, cap_learner=0.85, cap_snapshot=0.85, cap_greedy=0.01,
-                        learner_greedy=greedy, snapshot_greedy=anchor_greedy, bf16=bf16)
+                        learner_greedy=greedy, snapshot_greedy=anchor_greedy, bf16=bf16, weigh_ends=weigh_ends)
         env = self.env = Env(cfg, board, tables, net, device, seed_prefix="pair")
         env.snapshots = [load_net(anchor_path, board, device)]
         env.active_snapshots = 1
@@ -818,10 +819,10 @@ class MirrorEval:
     argmax copy of imit-1 capped 4 of 10 such games, its teacher none of 160)."""
 
     def __init__(self, board, tables, net, games: int, device: str, players: int = 5, greedy: bool = True,
-                 bf16: bool = True):
+                 bf16: bool = True, weigh_ends: bool = False):
         cfg = EnvConfig(batch=games, sizes=(players,), size_weights=(1.0,), cap_low=600, cap_high=600, pool=8,
                         snapshots=0, record=False, reset=False, learner_greedy=greedy, cap_learner=1.0, cap_greedy=0.01,
-                        bf16=bf16)
+                        bf16=bf16, weigh_ends=weigh_ends)
         env = self.env = Env(cfg, board, tables, net, device, seed_prefix="mirror")
         env.kind_probs.zero_()
         env.kind_probs[LEARNER] = 1.0

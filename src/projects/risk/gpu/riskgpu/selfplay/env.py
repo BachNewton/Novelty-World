@@ -91,6 +91,7 @@ class EnvConfig:
     reset: bool = True  # False: a finished game stays finished (evaluation)
     learner_greedy: bool = False  # the learner plays its most likely move instead of sampling
     snapshot_greedy: bool = False  # likewise the snapshots (evaluation)
+    weigh_ends: bool = False  # the learner's most likely move ends a phase only when ending outweighs acting (`net.choose_main`)
     bf16: bool = True  # the networks' forward pass in bfloat16 autocast
     # The most rows each controller is run on per step, as a share of the batch; a decision past it
     # waits a step (counted as `unserved`, by controller). Sized to the league's mix.
@@ -329,7 +330,7 @@ class Env:
                                        self.log.captured[idx], board, self.cap[idx] if net.clock else None, net.graph)
             with torch.autocast("cuda", dtype=torch.bfloat16, enabled=cfg.bf16):
                 m, a, lp, v, c = act(net, node, slot, glob, (exact_legal if net.exact else legal)[idx], greedy_pick,
-                                     sub, sub_o, board)
+                                     sub, sub_o, board, weigh_ends=cfg.weigh_ends and kind == LEARNER)
             if net.exact:
                 exact_move.index_copy_(0, idx, torch.where(ok[:, None], decode_exact(m, a, sub, sub_o, board, c), exact_move[idx]))
                 exact_rows.index_copy_(0, idx, exact_rows[idx] | ok)

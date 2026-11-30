@@ -42,8 +42,8 @@ from torch import nn
 from torch.nn import functional as F
 
 from ..board import MAX_SEATS, TERRITORIES
-from .actions import (AMOUNTS, ATTACK, ATTACK_AMOUNT, EDGES, FEATURES, FORTIFY, FORTIFY_AMOUNT, PAIRS,
-                      PLACE_AMOUNT, Candidates, amount_group, candidates, legal_amount)
+from .actions import (AMOUNTS, ATTACK, ATTACK_AMOUNT, EDGES, END_ATTACK, END_TURN, FEATURES, FORTIFY,
+                      FORTIFY_AMOUNT, PAIRS, PLACE_AMOUNT, Candidates, amount_group, candidates, legal_amount)
 from .obs import CLOCK, GLOBAL, GRAPH_GLOBAL, GRAPH_NODE, GRAPH_SLOT, NODE, SLOT
 
 TOKENS = TERRITORIES + MAX_SEATS + 1
@@ -272,6 +272,27 @@ def choose(z: torch.Tensor, greedy: bool) -> torch.Tensor:
     return (z - torch.empty_like(z).exponential_().log()).argmax(1)
 
 
+def choose_main(z: torch.Tensor, greedy: bool, weigh_ends: bool = False) -> torch.Tensor:
+    """The main choice. With `weigh_ends`, a most likely move ends its phase (the attack, the turn)
+    only when ending is likelier than every other legal choice summed, and otherwise plays the most
+    likely of those: ending is one choice and acting is spread over many, so the single likeliest
+    choice can be the end while the net, summed, would rather act, and a sharp net then passes turn
+    after turn in a game it has won."""
+    if not (greedy and weigh_ends):
+        return choose(z, greedy)
+    z = z.float()
+    total = torch.logsumexp(z, 1)
+    ending = torch.zeros(z.shape[0], dtype=torch.bool, device=z.device)
+    acting = z.clone()
+    for end in (END_ATTACK, END_TURN):
+        legal = z[:, end] > NEG / 2
+        ending |= legal & (z[:, end] - total >= -math.log(2))
+        acting[:, end] = NEG
+    act = acting.argmax(1)
+    any_act = acting.max(1).values > NEG / 2
+    return torch.where(ending | ~any_act, z.argmax(1), act)
+
+
 def amount_choice(net: Net, x: torch.Tensor, main: torch.Tensor, s=None, o=None, board=None):
     """`(masked logits, legal, candidates)` of the amount for each row's main choice: the buckets
     (candidates `None`), or in the exact space the main choice's candidates, which read the state,
@@ -284,14 +305,16 @@ def amount_choice(net: Net, x: torch.Tensor, main: torch.Tensor, s=None, o=None,
     return masked(net.arg_logits(x, c), c.legal), c.legal, c
 
 
-def act(net: Net, node, slot, glob, legal: torch.Tensor, greedy: bool = False, s=None, o=None, board=None):
+def act(net: Net, node, slot, glob, legal: torch.Tensor, greedy: bool = False, s=None, o=None, board=None,
+        weigh_ends: bool = False):
     """Samples a decision: `(main, amount, logp, value [B, 6], candidates)`. The move is
     `decode(main, amount, …)` in the bucket space (candidates `None`), `decode_exact(…, candidates)`
     in the exact one."""
     x = net.trunk(node, slot, glob)
     logits, value, _ = net.heads_main(x)
     z = masked(logits, legal)
-    main = choose(z, greedy)
+    assert not (weigh_ends and net.exact), "weigh_ends reads the bucket space's end choices"
+    main = choose_main(z, greedy, weigh_ends)
     logp = z.gather(1, main[:, None])[:, 0] - torch.logsumexp(z, 1)
     za, _, c = amount_choice(net, x, main, s, o, board)
     amount = choose(za, greedy)
