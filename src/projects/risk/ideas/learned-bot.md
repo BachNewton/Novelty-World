@@ -52,7 +52,7 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| none | | | |
+| t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
 **Not yet run.** t0 from 50 to 200, the clock's removal with a cut game unfinished ("The seated net won't finish a won game", below, where t1 and t0's first 50 are read), most of a night of the eGPU: it resumes from `runs/selfplay/t0` with `t.ps1 -Names t0`. S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
 
