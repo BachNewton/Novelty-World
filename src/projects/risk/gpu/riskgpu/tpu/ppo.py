@@ -609,6 +609,7 @@ def main(argv: list[str] | None = None) -> int:
             ended = rec.ended.any(0)
             g, kinds, game_id, opened = renew(g, kinds, game_id, opened, ended, key(200 + k),
                                               jnp.asarray(run.kind_probs, F32), run.kind_to_controller)
+            print(f"spread rollout {k + 1} of {args.deal_spread} at {time.time() - session_started:.0f}s", flush=True)
         fresh = np.asarray(ended)
 
     session_started = time.time()

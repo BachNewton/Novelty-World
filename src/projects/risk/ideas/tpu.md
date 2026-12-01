@@ -18,6 +18,8 @@ A TPU is Google's chip for neural-network work: very fast at large batched matri
 
 Kaggle's accelerator list includes TPU v5e-8 and v6e-8 (`TpuV5E8`, `TpuV6E8` to the CLI). Reports put TPU sessions at up to 9 hours. The TPU quota is separate from the GPU quota: 20 hours a week, refreshed with it, which `kaggle quota` shows.
 
+**The queue, not the chip, sets a session's turnaround.** Every v5e-8 session this account has run waited 17 to 22 hours between its push and its start (big-tpu-1 22.2, big-tpu-2c 20.0, jax-play-1 20.3, jax-play-2 16.8), at every time of day, and Kaggle's forums report 11 to 24 hours and more, from demand. The batch queue shows no position, and a queued session holds the account's one TPU slot for its whole wait. So a session is pushed as long as its work allows (up to the 9 hours) with the runs meant for the same day in it, rather than as several short ones. The v6e-8 is untried here: the one public report found has a request for it queued with Kaggle's staff saying it had no v6e capacity, so its being stronger buys nothing until a session shows it can be had.
+
 ## What the code looks like today
 
 - The GPU engine (`gpu/`) is PyTorch, batched over thousands of games, and each step is captured as one CUDA graph. Capture already demands fixed shapes and no round trips to the CPU, which is also what XLA demands, so the engine is written in the style a TPU port would need.
@@ -206,6 +208,8 @@ The question is the substrate's, not the recipe's: does the JAX trainer on a v5e
 **Kill rule**: a non-finite loss, KL over 0.05 for three iterations running, or the headline at 50 below t1's interval by more than its width: the run stops and is diagnosed before another session.
 
 What follows. 1 to 3 hold: the TPU is a trusted substrate for PPO, and the learned bot's next runs (t1's second seed, the league's arms) train in Kaggle's TPU sessions, a day's queue ahead. 2 or 3 fails with 1 holding: the trainers differ somewhere the parity tests didn't reach, and each listed difference is tested by a short run that removes it, the float32 personas first. 4 failing alone changes nothing but the plan's arithmetic.
+
+**The first session was killed before its first rollout ended: 1 failed.** It waited 15 hours in the queue, loaded d4-500 44 seconds in, and 480 seconds later the trainer was killed by signal 9 (exit −9), inside its 30 warm-up rollouts (`--deal-spread`) and before any of them reported. A kill with no Python error is the kernel's or the container's, most often for host memory; a TPU out of its own memory raises an error instead. The trainer's memory doesn't grow with the batch on the CPU: over eight simulated devices with t1-tpu's arguments it peaks at 5.4 GiB at a batch of 512 and 5.7 GiB at 2,048, against the session's 378 GB, so the cause is in the TPU session and not in the arrays' size. No TPU had run the trainer before: its tests ran on the CPU, Kaggle's sessions before it played nets only, and the league's bots had run on Colab's one chip, never beside the nets on eight. The session now records what it lacked (the container's memory limit, each GiB the trainer's memory climbs, the last sample and the kernel's log on a failure, and JAX's compiles), the trainer prints each warm-up rollout, and t1-tpu is pushed again, unchanged, at that commit. The first session's files are in `runs/tpu/t1-tpu-killed-1`.
 
 ## Questions a first look would answer
 

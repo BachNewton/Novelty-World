@@ -52,9 +52,9 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| none | | | |
+| t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
-**Not yet run.** t0 from 50 to 200, the clock's removal with a cut game unfinished ("The seated net won't finish a won game", below, where t1 and t0's first 50 are read), most of a night of the eGPU: it resumes from `runs/selfplay/t0` with `t.ps1 -Names t0`. S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
+**Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
 
 ## The brief
 
@@ -1253,6 +1253,45 @@ d4-500 weighing the end is level with itself (par 20% and 80%), and its mirror c
   | sampled alone among four d4-500 | 11.1% (7.1–16.9) | 20.8% (15.5–27.2) |
 
   Without the discount, every sharp mirror game ran to the cap. A folded start with a cut game unscored stalls harder than with the discount, so the stall belongs to the reward, and the recommendation stands. t0 resumes from its iteration-50 checkpoint as the fork's control.
+
+  **Ruled: the first, t2.** The owner chose a cut game scored a loss.
+
+**t2 and t0, on the eGPU in one night.** t2 is t0's recipe with one change, `--cap-score loss` in place of `--cap-score truncate`: a game cut at its cap, which the net can't see and is drawn from 150 to 600 player-turns, scores −1 for every seat still in it. t0 runs on from 50 to 200 beside it as its control. Both use `runs/selfplay/t.ps1` (`-Names t2,t0`), t2 first, and stop checkpointed before the machine is the owner's again, resuming if rerun. A smoke of t2's arguments at a tiny batch trained, checkpointed and read its panel. Each is read first on the trainer's panel (512 games a check, at 50, 100, 150 and 200), then on its running average over 100 at 200, 4,096 games a pair, as t1 was.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 57 | t2's argmax mirror caps under 10% of its games at 200 on the trainer's panel (t0 at 50: 100%) | 60% |
+| 58 | t2's average reads no lower than t0's alone among four d4-500 by more than the two intervals' overlap | 55% |
+| 59 | t2's training games are cut at their cap no more often than t1's over iterations 100 to 200 (t1: about 5% by 175 to 200) | 55% |
+
+**Kill rule**: a non-finite loss, or KL over 0.05 for three iterations running: the run stops and is diagnosed before it resumes.
+
+What follows: 57 and 58 hold, a cut game scored a loss joins the base recipe, the TPU's runs included, and t1's discount is dropped from it. 57 holds and 58 fails: the loss teaches finishing at a cost in contested play, and the win discounted from now (the third option) is the next build. 57 fails: a hidden cap scored a loss does not reach a table of its own kind either, and the stall is read again by its games (`risk:trace`) before another reward is tried. Cost: about 5½ hours for t2 and 4 for t0, the card full (`cores:3+egpu:10.5`).
+
+**Read, on the trainer's panel: a cut game scored a loss ends the stall from the first check, at no cost on the panel.** t2 took 7 hours for its 200 iterations, not 5½ (its updates ran 83 seconds where t1's ran 47, on about as many samples), so t0 ran its last 43 the next morning. Neither came near the kill rule: KL held at 0.005 throughout, and t2's explained variance read 0.97 over 100 to 200, t1's 0.96. Each net at its most likely move, without weighing the end:
+
+| | 50 | 100 | 150 | 200 |
+|---|---|---|---|---|
+| t2, alone among four d4-500 | 20.6% [15.9, 26.2] | 18.0% [13.6, 23.4] | 17.6% [13.2, 23.0] | 26.1% [20.8, 32.1] |
+| t0 | 0.0% [0.0, 2.5] | 2.5% [1.0, 6.2] | 3.9% [2.0, 7.6] | 12.0% [8.3, 16.8] |
+| t1 | 14.6% [9.7, 21.3] | 13.8% [9.9, 19.0] | 13.8% [9.8, 19.0] | 2.5% [1.1, 5.7] |
+| t2's mirror, games capped | 0.2% | 2.9% | 2.2% | 2.0% [1.1, 3.6] |
+| t0's | 100% | 92% | 84% | 40% [36, 45] |
+| t1's | 77% | 60% | 18% | 28% |
+
+- 57 **held** at every check: t2's mirror capped 2.0% at 200, its games 208 player-turns long, where the discount (t1) shortened the stall and then lost its play to it.
+- 59 **held**: t2's training games were cut 1.8% of the time over 100 to 200, t1's 6.8% (5.2% over 158 to 200), at about the same length (104 player-turns a game, t1's 98).
+- 58 **held**, by far more than the overlap. The running averages over 100 to 200, each at its most likely move against a d4-500 at its own, 4,096 games a pair:
+
+  | | Alone among four d4-500 (par 20%) | Four against one (par 80%) | Its mirror, games capped |
+  |---|---|---|---|
+  | t2, a cut game a loss | 23.6% [21.7, 25.5] of 1,855 | 84.3% [82.6, 85.9] of 1,811 | 10.8% [9.1, 12.9], 265 player-turns |
+  | t0, a cut game unscored | 2.0% [1.4, 2.9] of 1,327 | 34.8% [30.6, 39.2] of 463 | 89.3% [87.2, 91.0], 564 |
+  | t1, the win discounted | 24.5% [22.5, 26.5] of 1,849 | 80.3% [78.2, 82.3] of 1,451 | 36.3% [33.4, 39.3], 407 |
+
+  t0 is the stall itself: four of it against one d4-500 finish under a quarter of their games and win a third of those. Against t1, the other way out of the stall, t2 is level alone among four and better four against one, with no overlap, and its own table caps a third as often. The average caps more than any of t2's snapshots from 100 on did on the panel (2 to 3%): an average of weights is a net of its own, and this one finishes less sharply, as t1's did (36% against its snapshot's 28%). Beside m1, whose recipe had the clock (27.8% alone among four d4-500 at 200 on a sharp reading), t2's average is 4 points short: the loss ends the stall, and does not by itself make up what the clock gave.
+
+**What follows: a cut game scored a loss joins the base recipe, and the discount leaves it.** Every run from here, the TPU's included, scores a cut game a loss (`--cap-score loss`) and drops `--time-discount`. t1-tpu stays as pushed: it is a parity run of t1's recipe, read against t1. No t-line average is a candidate for the seat, since none clears m1.
 
 **learned-v3's pick, read.** The TypeScript `net-v1` plays it as its pick `weigh-ends` (`net-v1~{"weights":"d4-500","pick":"weigh-ends"}`), held to `choose_main` by `parity-d4-500-weigh-ends.json.gz`: 4 games, 122 decisions whose likeliest move ends a phase, 69 of them moved to an act. From the logged won games (`npm run risk:closeout`, learned-v3 in every other seat) it ends VWAC from 66 in 12 of its turns and V5DH from 128 in 7, where learned-v3 takes 28 and 20, as the Python read. The second prediction **held**. learned-v1 and learned-v2, whose nets have no clock, end the same positions in 1 and 1 of their turns and 2 and 4 (each in every seat), so holding a won game is the clock's, and the fix is learned-v3's alone.
 
