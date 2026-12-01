@@ -52,7 +52,6 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| t3 | the eGPU, about 8 hours, then its average on 4,096 games | Predictions 60 to 62: whether the graph inputs make the small net stronger ("t3, the graph inputs on the new base", below) | local: runs/selfplay/t3 |
 | t2s3 and t3s3, after t3 | the eGPU, a night and a morning, each read on 4,096 games | The base recipe's spread between seeds, and predictions 60 to 62 on a second seed ("t3, the graph inputs on the new base", below) | local: runs/selfplay/t2s3 and t3s3 |
 | t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
@@ -1319,6 +1318,19 @@ Level at seven of the eight and better at the eighth, its copies against one at 
 **Kill rule**: a non-finite loss, or KL over 0.05 for three iterations running: the run stops and is diagnosed before it resumes.
 
 What follows: 60 holds, the graph inputs join the base recipe, a gain of under three points read again on a second seed first since the t-line's spread between seeds is not yet known, and the JAX paths are given them before the TPU's runs take the base. 60 fails with 61 holding: the small net gets from the inputs nothing it didn't already have, and the larger net is the line's next lever. 61 fails: the inputs cost strength, and their weights at 200 are read before anything else is tried. Cost: about a night, the card full (`cores:3+egpu:10.5`), read on the panel at 50, 100, 150 and 200 and on its average over 100 to 200 at 4,096 games a pair, as t2 was. t2 and t3 on seed 3 (`t2s3`, `t3s3`) follow it on the card, so the base's spread between seeds is known when t3 is read, and 60 to 62 are read on both seeds.
+
+**t3 read, seed 2: the graph inputs finish games, and win no more of them.** Training was healthy throughout (KL 0.0055 and explained variance 0.97 over 100 to 200, its games cut 2.1% of the time). The averages over 100 to 200, each at its most likely move against a d4-500 at its own, 4,096 games a pair:
+
+| | Alone among four d4-500 (par 20%) | Four against one (par 80%) | Its mirror, games capped |
+|---|---|---|---|
+| t3, the graph inputs | 20.9% [19.1, 22.8] of 1,914 | 81.5% [79.7, 83.1] of 2,043 | 0.1% [0.0, 0.6], 192 player-turns |
+| t2 | 23.6% [21.7, 25.5] of 1,855 | 84.3% [82.6, 85.9] of 1,811 | 10.8% [9.1, 12.9], 265 |
+
+- 60 **failed**: t3 reads 2.7 points under t2 alone among four, the two intervals overlapping by a point.
+- 61 **held** on its letter, by half a point of overlap: 2.8 points under t2 four against one.
+- 62 **held**: t3's own table finishes all but one game in a thousand, where t2's caps one in nine.
+
+The shares are of decisive games, and the two differ in how many they leave undecided. Four against one, t2's side leaves 237 of 2,048 games capped and t3's 5, so as a share of every game played t3's side wins 81.3% and t2's 74.6%; alone among four, 19.5% and 21.3%. So the inputs did reach the play: a net given what the map says along its borders ends the games it is winning. What they don't show is the strength the plan asked for. The trainer's panel read the same way, t3 level with t2 at 100 (18.9% and 18.0%) and under it at 150 and 200 (13.8% and 14.9%, against 17.6% and 26.1%). Whether three points either way is the inputs or the seed waits on seed 3, already on the card.
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
