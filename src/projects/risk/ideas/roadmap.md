@@ -2,13 +2,11 @@
 
 A map across the lines of bot work, for picking the next step. It holds no measurements of its own: each line's doc and `bot-log.md` have the numbers, and this says what they add up to. The goal throughout is a bot that masters the game: one whose strength keeps rising with the training it is given, until it beats any person (`learned-bot.md`). The rule bots are its floor, its teachers and its yardsticks, and the seated best is the bot players feel meanwhile.
 
-## learned-v3 seated: the strongest bot, and the first that reads the clock
+## learned-v3.1 seated: the strongest bot, and the first that reads the clock
 
-learned-v3 (`bots/learned-v3/`) is net-v1's network with the weight set d4-500, playing its most likely move: a net that reads the clock, the player-turns left before the harness's cap (`learned-bot.md`). An online game has no cap; past it the clock reads zero and the bot plays as on the cap's own turn. It is better than learned-v2 in both mixtures at 5 players on train and holdout seeds and than rule-v7.1 at every table of 3 to 6, and its provisional Elo, 2152, puts it first of the seatable bots until the seatable ladder measures it (`bot-log.md`, "learned-v3 seated"). It is the lobby's default and the bot to beat.
+learned-v3.1 (`bots/learned-v3.1/`) is net-v1's network with the weight set d4-500, a net that reads the clock, the player-turns left before the harness's cap (`learned-bot.md`). An online game has no cap; past it the clock reads zero and the bot plays as on the cap's own turn. It ends a phase only when ending is likelier than every other legal choice together, and otherwise plays its likeliest act, so it finishes a won game: under the most likely move alone, ending is one choice while attacking is split over many, and the same net (learned-v3, retired) held won games for dozens of turns. It is a fix, level with learned-v3 at every table of 3 to 6 in both mixtures, and holds learned-v3's 1968 until the seatable ladder measures it (`bot-log.md`, "learned-v3.1 seated"). It is the lobby's default and the bot to beat.
 
-It holds a won game rather than finish it. Under its most-likely-move pick, ending the attack or the turn is one choice while attacking is split over many, so it often ends even though attacking is likelier in total. A pick that ends only when ending outweighs every other choice combined plays as strongly and closes out the logged won games in about a third of the turns (`learned-bot.md`, "t1 read"). That pick in the online bot, as a fix that replaces learned-v3 once seated, is the cheap next step.
-
-## learned-v2: seated below learned-v3
+## learned-v2: seated below learned-v3.1
 
 learned-v2 (`bots/learned-v2/`) is net-v1's network with the weight set b1-100, playing its most likely move: s2-2-150 trained on by PPO with the carried bootstrap, the fix for the defect that had flattened stage 2 (`learned-bot.md`). It is better than learned-v1 and rule-v7.1 at every table by the gauntlet, and rates 1964 on the seatable ladder, 252 above learned-v1 and 330 above v7.1 (`bot-log.md`, "learned-v2 seated"). Its open fault is the stall: tables of several learned-v2s sometimes run to the turn cap.
 

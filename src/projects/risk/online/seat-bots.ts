@@ -36,10 +36,12 @@ const FILE: RatingsFile = RATINGS;
 
 /** The bots' measured strength (`bots/ratings.json`, written by `risk:ratings -- --seatable`):
  *  each seatable bot's win Elo from one ratings run over all of them, greedy anchored at 1000,
- *  and a bot seated since on its gauntlets at its provisional Elo (`eval/provisional.ts`), shown
- *  as any other until the next ladder measures it. */
+ *  a bot seated since on its gauntlets at its provisional Elo (`eval/provisional.ts`), and a fix
+ *  seated since at the Elo of the bot it replaced, each shown as any other until the next ladder
+ *  measures it. A bot retired since the ladder ran is rated from `RETIRED_BOTS` instead. */
 export const ELO: Readonly<Partial<Record<BotId, number>>> = {
-  ...FILE.elo,
+  ...Object.fromEntries(Object.entries(SEAT_BOTS).flatMap(([bot, { fixes }]) => (fixes ? [[bot, RETIRED_BOTS[fixes].elo]] : []))),
+  ...Object.fromEntries(Object.entries(FILE.elo).filter(([bot]) => isBotId(bot))),
   ...Object.fromEntries(Object.entries(FILE.provisional ?? {}).map(([bot, entry]) => [bot, entry.elo])),
 };
 
