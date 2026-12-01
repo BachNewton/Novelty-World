@@ -4,7 +4,7 @@ The design of the GPU engine. Phases 0 to 2 (foundations, the engine, the simple
 
 ## What it is for
 
-A second Risk engine, in PyTorch, that plays thousands of games at once as tensors on the GPU (or on the CPU, the same code, for tests), **bit-identical to the reference engine** (`engine/`) at every move. It exists for one thing: a learning bot that reads the raw board (nothing of v6) needs 10^9 to 10^10 engine steps, which the reference engine on the worker pool can't give and a GPU can. Everything that measures the seated bots stays on the reference engine and the harness: nothing measured on the GPU ever decides a seating.
+A second Risk engine, in PyTorch, that plays thousands of games at once as tensors on the GPU (or on the CPU, the same code, for tests), **bit-identical to the reference engine** (`engine/`) at every move. It exists for one thing: a learning bot that reads the raw board (nothing of v6) needs 10^9 to 10^10 engine steps, which the reference engine on the worker pool can't give and a GPU can. Everything that measures the seated bots against the rule bots stays on the reference engine and the harness; a bar among nets and the ported bots is read on the GPU at full precision (the Risk `CLAUDE.md`, "A bar read on the GPU").
 
 The exactness is not decoration. Because the random stream, the blitz odds and every rule are the reference engine's, any GPU game is a seed and a move log that the reference engine replays to the identical state, and any reference game replays on the GPU. That makes correctness continuous (a sampled replay on every run) rather than argued once.
 

@@ -11,7 +11,8 @@ pair at the same number of games; `--anchor-argmax` has the anchor play its most
 the table two seated bots make, which the panel doesn't read. For when a question needs two or three pairs of one checkpoint
 and not the panel's twenty-three checks. `--mirror` adds the stall's reading on that many games, and
 `--weigh-ends` has the checkpoint's most likely move weigh a phase's end against acting at all, as
-`net.choose_main` says.
+`net.choose_main` says. `--players` seats the tables at another size (5 by default), each reading
+against its own par: 1/n alone among the anchor, (n-1)/n the reverse.
 A reading is written to `--out` as it finishes, so a stopped run keeps the ones it made.
 """
 
@@ -36,6 +37,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--ckpt", required=True)
     p.add_argument("--anchor", action="append", default=[], help="label=checkpoint, once for each network read against")
     p.add_argument("--games", type=int, default=4096)
+    p.add_argument("--players", type=int, default=5, choices=range(3, 7))
     p.add_argument("--modes", default="argmax", help="comma-separated: sample, argmax")
     p.add_argument("--mirror", type=int, default=0, help="games of the argmax mirror (0: not read)")
     p.add_argument("--anchor-argmax", action="store_true",
@@ -58,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     tables = BlitzTables.load(os.path.join(DATA, "blitz-256"), device)
     tables.scaled_oversize = True
     net = load_net(args.ckpt, board, device)
-    out: dict = {"ckpt": args.ckpt, "games": args.games, "anchors": "argmax" if args.anchor_argmax else "sample",
+    out: dict = {"ckpt": args.ckpt, "games": args.games, "players": args.players, "anchors": "argmax" if args.anchor_argmax else "sample",
                  "weigh_ends": args.weigh_ends}
 
     def keep() -> None:
@@ -69,17 +71,19 @@ def main(argv: list[str] | None = None) -> int:
     half = args.games // 2
     # Every check built before any runs, as the panel builds its own: the captured steps share one
     # memory pool, and a step captured after another's graph is freed fails in the allocator.
-    checks = [(mode, PairEval(board, tables, net, *spec.split("=", 1), args.games, device, greedy=mode == "argmax",
+    checks = [(mode, PairEval(board, tables, net, *spec.split("=", 1), args.games, device, players=args.players, greedy=mode == "argmax",
                               bf16=args.bf16, anchor_greedy=args.anchor_argmax, weigh_ends=args.weigh_ends))
               for mode in modes for spec in args.anchor]
-    mirror_check = MirrorEval(board, tables, net, args.mirror, device, bf16=args.bf16,
+    mirror_check = MirrorEval(board, tables, net, args.mirror, device, players=args.players, bf16=args.bf16,
                                                 weigh_ends=args.weigh_ends) if args.mirror else None
     for mode, check in checks:
         started = time.time()
         pair = check.run()
         label = pair["anchor"]
-        out[f"{mode} {label} one-in"] = reading(pair["one_in"], half - pair["one_in_capped"], 0.2)
-        out[f"{mode} {label} one-out"] = reading(pair["one_out"], (args.games - half) - pair["one_out_capped"], 0.8)
+        n = args.players
+        out[f"{mode} {label} one-in"] = reading(pair["one_in"], half - pair["one_in_capped"], round(1 / n, 4)) | {"capped": pair["one_in_capped"]}
+        out[f"{mode} {label} one-out"] = reading(pair["one_out"], (args.games - half) - pair["one_out_capped"],
+                                                 round((n - 1) / n, 4)) | {"capped": pair["one_out_capped"]}
         print(f"{mode} {label}: one-in {out[f'{mode} {label} one-in']}, one-out {out[f'{mode} {label} one-out']}, "
               f"{time.time() - started:.0f}s", flush=True)
         keep()
