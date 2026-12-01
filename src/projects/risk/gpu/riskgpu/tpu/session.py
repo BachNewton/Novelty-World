@@ -31,6 +31,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 REPO = "https://github.com/BachNewton/Novelty-World"
@@ -57,7 +58,7 @@ def host() -> dict:
                 if key in ("MemTotal", "MemAvailable"):
                     mem[key] = round(int(value.split()[0]) / 2 ** 20, 1)
     os.makedirs(PREPARED, exist_ok=True)
-    return {"cpus": os.cpu_count(), "memory_gib": mem, "prepared_disk_free_gib": round(shutil.disk_usage(PREPARED).free / 2 ** 30, 1),
+    return {"cpus": os.cpu_count(), "memory_gib": mem, "cgroup_limit_gib": cgroup_limit_gib(), "prepared_disk_free_gib": round(shutil.disk_usage(PREPARED).free / 2 ** 30, 1),
             "working_disk_free_gib": round(shutil.disk_usage(WORKING).free / 2 ** 30, 1) if os.path.isdir(WORKING) else None}
 
 
@@ -103,17 +104,80 @@ def restore(job: dict, input_dir: str, gpu_dir: str, working: str) -> int:
     return placed
 
 
+GIB = 2 ** 30
+CGROUP_FILES = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")
+CGROUP_USE = ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes")
+
+
+def read_first(paths: tuple[str, ...]) -> str | None:
+    for path in paths:
+        if os.path.exists(path):
+            with open(path) as f:
+                return f.read().strip()
+    return None
+
+
+def cgroup_limit_gib() -> float | str | None:
+    """The container's memory limit, which `/proc/meminfo` doesn't show: None with no cgroup file."""
+    text = read_first(CGROUP_FILES)
+    return text if text is None or not text.isdigit() else round(int(text) / GIB, 1)
+
+
+def memory(pid: int) -> dict:
+    """The step's process tree's resident memory, the host's available memory and the container's use, in GiB."""
+    rss = 0
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            if int(entry) != pid and int(fields[1]) != pid:
+                continue
+            with open(f"/proc/{entry}/status") as f:
+                rss += next(int(line.split()[1]) for line in f if line.startswith("VmRSS:")) * 1024
+        except (FileNotFoundError, ProcessLookupError, StopIteration):
+            continue  # a process that ended between the listing and the read
+    available = None
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable:"):
+                available = int(line.split()[1]) * 1024
+    used = read_first(CGROUP_USE)
+    return {"rss": round(rss / GIB, 1), "available": round(available / GIB, 1) if available else None,
+            "cgroup": round(int(used) / GIB, 1) if used and used.isdigit() else None}
+
+
+def watch_memory(name: str, proc: subprocess.Popen, last: dict) -> None:
+    """Samples the step's memory until it ends, printing each new peak a GiB above the last printed and
+    keeping the latest sample in `last`, so a process killed for memory leaves its climb in the log."""
+    started = time.time()
+    shown = 0.0
+    while proc.poll() is None:
+        last.update(memory(proc.pid), at_s=round(time.time() - started))
+        if last["rss"] >= shown + 1:
+            shown = last["rss"]
+            print(f"[{name}] [memory] {json.dumps(last)}", flush=True)
+        time.sleep(5)  # the sampling interval is the record's resolution, not a wait on anything
+
+
 def step(name: str, cmd: list[str], cwd: str, log: str, env: dict) -> None:
-    """A step's process, its output to the session's log (Kaggle's page shows it live) and to `log`."""
+    """A step's process, its output to the session's log (Kaggle's page shows it live) and to `log`,
+    its memory's climb beside it, and on a failure its last memory sample and the kernel's last words."""
     print(f"$ [{name}]", " ".join(cmd), flush=True)
+    last: dict = {}
     with open(log, "a") as out:
         proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        threading.Thread(target=watch_memory, args=(name, proc, last), daemon=True).start()
         for line in proc.stdout:
             out.write(line)
             out.flush()
             print(f"[{name}] {line}", end="", flush=True)
         code = proc.wait()
     if code != 0:
+        print(f"[{name}] [memory] last sample before it ended: {json.dumps(last)}", flush=True)
+        kernel = subprocess.run(["dmesg", "--ctime"], capture_output=True, text=True)
+        print(f"[{name}] dmesg (exit {kernel.returncode}): {(kernel.stdout or kernel.stderr)[-3000:]}", flush=True)
         raise SystemExit(f"{name} failed ({code}); its output is in {log}")
 
 
@@ -187,7 +251,7 @@ def ppo(job: dict, gpu_dir: str, deadline: float, step_=None) -> int:
     step_(name, [sys.executable, "-u", "-m", "riskgpu.tpu.ppo", "--name", name, "--dir", f"runs/tpu/{name}",
                  *run["train_args"], "--resume", "--session-hours", f"{hours:.3f}", "--require", "tpu",
                  "--tables", "data/blitz-256"],
-          gpu_dir, os.path.join(WORKING, name, "out.txt"), {**os.environ, "JAX_PLATFORMS": "tpu"})
+          gpu_dir, os.path.join(WORKING, name, "out.txt"), {**os.environ, "JAX_PLATFORMS": "tpu", "JAX_LOG_COMPILES": "1"})
     return 0
 
 
