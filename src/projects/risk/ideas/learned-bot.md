@@ -52,7 +52,7 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| t2, then t0 from 50 | the eGPU, one night | Whether a cut game scored a loss ends the stall among the net's own kind without costing strength ("t2 and t0", below) | local: `runs/selfplay/t2`, `runs/selfplay/t0` |
+| t0, 157 to 200, then t2's and t0's averages on 4,096 games | the eGPU, about 1½ hours, then the readings | Prediction 58: whether a cut game scored a loss costs strength ("t2 and t0", below) | local: `runs/selfplay/t0`; t2 is done, in `runs/selfplay/t2` |
 | t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
 **Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
@@ -1268,6 +1268,21 @@ d4-500 weighing the end is level with itself (par 20% and 80%), and its mirror c
 **Kill rule**: a non-finite loss, or KL over 0.05 for three iterations running: the run stops and is diagnosed before it resumes.
 
 What follows: 57 and 58 hold, a cut game scored a loss joins the base recipe, the TPU's runs included, and t1's discount is dropped from it. 57 holds and 58 fails: the loss teaches finishing at a cost in contested play, and the win discounted from now (the third option) is the next build. 57 fails: a hidden cap scored a loss does not reach a table of its own kind either, and the stall is read again by its games (`risk:trace`) before another reward is tried. Cost: about 5½ hours for t2 and 4 for t0, the card full (`cores:3+egpu:10.5`).
+
+**Read, on the trainer's panel: a cut game scored a loss ends the stall from the first check, at no cost on the panel.** t2 took 7 hours for its 200 iterations, not 5½ (its updates ran 83 seconds where t1's ran 47, on about as many samples), so t0 stopped checkpointed at 157. Neither came near the kill rule: KL held at 0.005 throughout, and t2's explained variance read 0.97 over 100 to 200, t1's 0.96. Each net at its most likely move, without weighing the end:
+
+| | 50 | 100 | 150 | 200 |
+|---|---|---|---|---|
+| t2, alone among four d4-500 | 20.6% [15.9, 26.2] | 18.0% [13.6, 23.4] | 17.6% [13.2, 23.0] | 26.1% [20.8, 32.1] |
+| t0 | 0.0% [0.0, 2.5] | 2.5% [1.0, 6.2] | 3.9% [2.0, 7.6] | |
+| t1 | 14.6% [9.7, 21.3] | 13.8% [9.9, 19.0] | 13.8% [9.8, 19.0] | 2.5% [1.1, 5.7] |
+| t2's mirror, games capped | 0.2% | 2.9% | 2.2% | 2.0% [1.1, 3.6] |
+| t0's | 100% | 92% | 84% | |
+| t1's | 77% | 60% | 18% | 28% |
+
+- 57 **held** at every check: t2's mirror capped 2.0% at 200, its games 208 player-turns long, where the discount (t1) shortened the stall and then lost its play to it.
+- 59 **held**: t2's training games were cut 1.8% of the time over 100 to 200, t1's 6.8% (5.2% over 158 to 200), at about the same length (104 player-turns a game, t1's 98).
+- 58 **waits** on its own reading, the two averages over 4,096 games at 200, so t0 runs on from 157 first. On the panel at the iterations both reached, t2 is 14 and 15 points clear of t0 with no overlap: against a control the stall has taken, the loss costs nothing. The reading that matters for the base is beside m1's, whose recipe had the clock (27.8% alone among four d4-500 at 200 on a sharp reading). t2-200 reads 26.1% there on the panel's 230 decisive games, and four against one 83.2% [78.0, 87.4] where par is 80%, above par in both mixtures as m1 was.
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
