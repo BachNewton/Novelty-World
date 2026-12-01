@@ -52,6 +52,7 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
+| t3 | the eGPU, about 8 hours, then its average on 4,096 games | Predictions 60 to 62: whether the graph inputs make the small net stronger ("t3, the graph inputs on the new base", below) | local: runs/selfplay/t3 |
 | t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
 **Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
@@ -1305,6 +1306,18 @@ The bar, read on the GPU (the Risk `CLAUDE.md`, "A bar read on the GPU"): `pairs
 | 6 | 17.4% [15.7, 19.2] (16.7; 14.4–19.2): level | 85.1% [83.4, 86.6] (83.3; 80.8–85.6): better | 5.5% / 16.4% (433 / 481) |
 
 Level at seven of the eight and better at the eighth, its copies against one at 6. So the first prediction **held**: level in both mixtures at 5. Its mirror caps a third as often as learned-v3's or less at 4 to 6 players, and its games are shorter at every size, so its own games are capped no more: on the GPU the bar is cleared. The Actions gauntlets (train run 46491043166, holdout 46491050048) read the same bar in the harness, set beside this reading. **Seated by the owner as learned-v3.1** (`bots/learned-v3.1/`), in learned-v3's place: learned-v3 retires, and learned-v3.1 holds its 1968 until the seatable ladder measures it (`bot-log.md`, "learned-v3.1 seated").
+
+**t3, the graph inputs on the new base, on the eGPU.** t2's recipe with one change, `--obs-graph`: the net is given what the map says along its borders ("Built, smoke-tested, not yet run: the graph inputs", above), the inputs starting at zero weight so it starts playing as d4-500 does. Its control is t2 itself, the same seed and recipe but for the inputs, so one run reads it. The choice between more information and a larger net is settled by measurement, the cheaper first: the larger net's only reading so far is a copy, 2.1 points above its control at 256x6 and 0.4 more at the size after, and it waits on the TPU, while the inputs are built, keep the small net's speed in the browser, and go at what the probes found missing.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 60 | t3's average reads above t2's alone among four d4-500 by more than the two intervals' overlap (t2: 23.6% [21.7, 25.5]) | 35% |
+| 61 | t3's average reads no lower than t2's four against one d4-500 by more than the overlap (t2: 84.3% [82.6, 85.9]) | 75% |
+| 62 | t3's average's argmax mirror caps no more of its games than t2's by more than the overlap (t2: 10.8% [9.1, 12.9]) | 70% |
+
+**Kill rule**: a non-finite loss, or KL over 0.05 for three iterations running: the run stops and is diagnosed before it resumes.
+
+What follows: 60 holds, the graph inputs join the base recipe, a gain of under three points read again on a second seed first since the t-line's spread between seeds is not yet known, and the JAX paths are given them before the TPU's runs take the base. 60 fails with 61 holding: the small net gets from the inputs nothing it didn't already have, and the larger net is the line's next lever. 61 fails: the inputs cost strength, and their weights at 200 are read before anything else is tried. Cost: about a night, the card full (`cores:3+egpu:10.5`), read on the panel at 50, 100, 150 and 200 and on its average over 100 to 200 at 4,096 games a pair, as t2 was.
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
