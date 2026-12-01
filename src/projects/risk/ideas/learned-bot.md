@@ -1256,16 +1256,16 @@ d4-500 weighing the end is level with itself (par 20% and 80%), and its mirror c
 
 **learned-v3's pick, read.** The TypeScript `net-v1` plays it as its pick `weigh-ends` (`net-v1~{"weights":"d4-500","pick":"weigh-ends"}`), held to `choose_main` by `parity-d4-500-weigh-ends.json.gz`: 4 games, 122 decisions whose likeliest move ends a phase, 69 of them moved to an act. From the logged won games (`npm run risk:closeout`, learned-v3 in every other seat) it ends VWAC from 66 in 12 of its turns and V5DH from 128 in 7, where learned-v3 takes 28 and 20, as the Python read. The second prediction **held**.
 
-The bar, read on the GPU (the Risk `CLAUDE.md`, "A bar read on the GPU"): `pairs.py --weigh-ends --anchor-argmax --no-bf16`, 4,096 games a table against d4-500 at its most likely move, and each mirror 1,024 games. Each share is the candidate side's, beside its par and the shares ±30 Elo a seat gives:
+The bar, read on the GPU (the Risk `CLAUDE.md`, "A bar read on the GPU"): `pairs.py --weigh-ends --anchor-argmax --no-bf16`, 4,096 games a table against d4-500 at its most likely move (8,192 at 5 players, where 4,096 left its copies against one undecided at 78.4% [76.5, 80.1]), and each mirror 1,024 games. Each share is the candidate side's, beside its par and the shares ±30 Elo a seat gives:
 
 | Players | Alone among learned-v3 | Its copies against one learned-v3 | Mirror capped, weighing / plain (player-turns) |
 |---|---|---|---|
 | 3 | 31.8% [29.8, 33.8] (33.3; 29.6–37.3): level | 66.8% [64.7, 68.8] (66.7; 62.7–70.4): level | 0% / 0% (112 / 144) |
 | 4 | 25.4% [23.5, 27.4] (25.0; 21.9–28.4): level | 75.3% [73.4, 77.1] (75.0; 71.6–78.1): level | 0.6% / 9.6% (338 / 397) |
-| 5 | 19.9% [18.2, 21.8] (20.0; 17.4–22.9): level | 78.4% [76.5, 80.1] (80.0; 77.1–82.6): undecided | 2.3% / 7.2% (395 / 440) |
+| 5 | 19.7% [18.5, 21.0] (20.0; 17.4–22.9): level | 80.9% [79.6, 82.0] (80.0; 77.1–82.6): level | 2.3% / 7.2% (395 / 440) |
 | 6 | 17.4% [15.7, 19.2] (16.7; 14.4–19.2): level | 85.1% [83.4, 86.6] (83.3; 80.8–85.6): better | 5.5% / 16.4% (433 / 481) |
 
-Level at six of the eight, better with its copies against one at 6, and undecided with its copies against one at 5, whose interval reaches 0.6 points under the margin's share. So the first prediction is **unread**: level alone among four at 5, the other mixture not yet. Its mirror caps a third as often as learned-v3's or less at 4 to 6 players, and its games are shorter at every size, so its own games are capped no more. The same 5-player pair in reduced precision (above) read 81.5% with its copies against one where full precision reads 78.4%: the precision moves a sharp pair's reading by more than its interval, which is why the rule reads it at full precision. Next, the 5-player pair at 8,192 games settles the undecided reading, and the Actions gauntlets (train run 46491043166, holdout 46491050048) read the same bar in the harness, which the GPU's reading is set beside.
+Level at seven of the eight and better at the eighth, its copies against one at 6. So the first prediction **held**: level in both mixtures at 5. Its mirror caps a third as often as learned-v3's or less at 4 to 6 players, and its games are shorter at every size, so its own games are capped no more: on the GPU the bar is cleared. The Actions gauntlets (train run 46491043166, holdout 46491050048) read the same bar in the harness, set beside this reading.
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
