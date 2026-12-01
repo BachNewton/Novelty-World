@@ -209,7 +209,7 @@ def train_runs(job: dict, gpu_dir: str, prepared: str, deadline: float, step_=No
     return failed
 
 
-PLAY_TOOLS = {"search": "riskgpu.jaxengine.search", "record": "riskgpu.jaxengine.record"}
+PLAY_TOOLS = {"search": "riskgpu.jaxengine.search", "record": "riskgpu.jaxengine.record", "compile": "riskgpu.tpu.compile_probe"}
 
 
 def play_command(argv: list[str], folder: str, i: int) -> list[str]:
