@@ -52,7 +52,6 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| t2's and t0's averages on 4,096 games | the eGPU, about 25 minutes | Prediction 58: whether a cut game scored a loss costs strength ("t2 and t0", below) | local: runs/selfplay/t2 and t0, both at 200 |
 | t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
 
 **Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
@@ -1282,7 +1281,17 @@ What follows: 57 and 58 hold, a cut game scored a loss joins the base recipe, th
 
 - 57 **held** at every check: t2's mirror capped 2.0% at 200, its games 208 player-turns long, where the discount (t1) shortened the stall and then lost its play to it.
 - 59 **held**: t2's training games were cut 1.8% of the time over 100 to 200, t1's 6.8% (5.2% over 158 to 200), at about the same length (104 player-turns a game, t1's 98).
-- 58 **waits** on its own reading, the two averages over 4,096 games at 200, which wait for the eGPU. On the panel t2 is 14 to 21 points clear of t0 at every check, with no overlap, and t0's mirror still caps 40% of its games at 200 (372 player-turns a game): against a control the stall has taken, the loss costs nothing. The reading that matters for the base is beside m1's, whose recipe had the clock (27.8% alone among four d4-500 at 200 on a sharp reading). t2-200 reads 26.1% there on the panel's 230 decisive games, and four against one 83.2% [78.0, 87.4] where par is 80%, above par in both mixtures as m1 was.
+- 58 **held**, by far more than the overlap. The running averages over 100 to 200, each at its most likely move against a d4-500 at its own, 4,096 games a pair:
+
+  | | Alone among four d4-500 (par 20%) | Four against one (par 80%) | Its mirror, games capped |
+  |---|---|---|---|
+  | t2, a cut game a loss | 23.6% [21.7, 25.5] of 1,855 | 84.3% [82.6, 85.9] of 1,811 | 10.8% [9.1, 12.9], 265 player-turns |
+  | t0, a cut game unscored | 2.0% [1.4, 2.9] of 1,327 | 34.8% [30.6, 39.2] of 463 | 89.3% [87.2, 91.0], 564 |
+  | t1, the win discounted | 24.5% [22.5, 26.5] of 1,849 | 80.3% [78.2, 82.3] of 1,451 | 36.3% [33.4, 39.3], 407 |
+
+  t0 is the stall itself: four of it against one d4-500 finish under a quarter of their games and win a third of those. Against t1, the other way out of the stall, t2 is level alone among four and better four against one, with no overlap, and its own table caps a third as often. The average caps more than any of t2's snapshots from 100 on did on the panel (2 to 3%): an average of weights is a net of its own, and this one finishes less sharply, as t1's did (36% against its snapshot's 28%). Beside m1, whose recipe had the clock (27.8% alone among four d4-500 at 200 on a sharp reading), t2's average is 4 points short: the loss ends the stall, and does not by itself make up what the clock gave.
+
+**What follows: a cut game scored a loss joins the base recipe, and the discount leaves it.** Every run from here, the TPU's included, scores a cut game a loss (`--cap-score loss`) and drops `--time-discount`. t1-tpu stays as pushed: it is a parity run of t1's recipe, read against t1. No t-line average is a candidate for the seat, since none clears m1.
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
