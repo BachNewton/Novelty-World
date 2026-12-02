@@ -102,7 +102,7 @@ export function ensureRecorder(ledger) {
       console.warn(`[slot] the machine's recorder couldn't be reached (${error.message}).`);
       return;
     }
-    const script = fileURLToPath(new URL("./machine-recorder.mjs", import.meta.url));
-    spawn(process.execPath, [script, ledger], { cwd: path.dirname(ledger), detached: true, stdio: "ignore", windowsHide: true }).unref();
+    const launcher = fileURLToPath(new URL("./machine-recorder-launch.mjs", import.meta.url));
+    spawn(process.execPath, [launcher, ledger], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   });
 }
