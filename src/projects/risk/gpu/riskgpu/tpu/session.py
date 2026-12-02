@@ -44,10 +44,11 @@ PREPARED = "/tmp/prepared"
 FINISH_H = 0.25  # a run's last read over every held-out sample, and its saves
 TORCH_CPU = ["torch", "--index-url", "https://download.pytorch.org/whl/cpu"]
 # Kaggle's TPU image pins libtpu, the TPU's compiler, at 0.0.17 for its PyTorch, whatever JAX it has.
-# Under 0.0.17 the trainer's rollout compiles past 64 GB of host memory on one chip; under 0.0.50,
-# the one JAX 0.11.2 is built for, the whole league's compiles in 8 GB (`ideas/tpu.md`).
+# Under 0.0.17 the trainer's rollout compiles past 64 GB of host memory on one chip; under the
+# 0.0.48 line, the only one `jax[tpu]` 0.11.2 installs with (pip refuses any other beside it), a
+# session's eight chips compile the whole league in 16 GB (`ideas/tpu.md`).
 JAX = "0.11.2"
-LIBTPU = "0.0.50"
+LIBTPU = "0.0.48.1"
 JAX_TPU = [f"jax[tpu]=={JAX}", f"libtpu=={LIBTPU}"]
 VERSIONS = "import jax, importlib.metadata as m; print(jax.__version__, m.version('libtpu'))"
 
