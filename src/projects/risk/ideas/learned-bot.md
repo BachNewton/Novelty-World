@@ -1370,7 +1370,7 @@ Kill rule: t4 stops at 100 if its sharp panel alone among four d4-500 reads unde
 | 66 | t4 reads above t4c alone among four d4-500, by more than the two intervals' overlap | 30% |
 | 67 | t4c reads within 3 points of t2 alone among four d4-500 (t2: 23.6% and 23.2% on two seeds): the copy start costs nothing by 200 | 55% |
 | 68 | t4 alone among four t4c reads above par, its interval clear of 20% | 35% |
-| 69 | xd0 alone among four big-tpu-2 reads 4 or more points under its 41.2% among four d4-500: an exploiter's edge is in the exact weights it met | 65% |
+| 69 | xd0 alone among four big-tpu-2 reads 4 or more points under xd0 alone among four d4-500, read on the same deals in the same run (2,048 games each, every seat at its most likely move): an exploiter's edge is in the exact weights it met | 65% |
 
 Kill rule: t4c's own is t4's (non-finite loss, or KL over 0.05 for three iterations). What follows: 66 and 68 hold, size is the lever, a second seed of t4 reads it, and the exploiter league is then run at 256 × 6 with exploiters trained against the large net itself, read on averages against nets it never met and rule-v7.1. t4 and t4c read level with t2, size is not this recipe's constraint and the nights go to the search. t4 and t4c read level with each other and under t2, the copy start is the cost, and a larger net is grown from d4-500 itself instead (layers added with zeroed outputs start as d4-500 plays). Cost: at most $15.60 of Modal's monthly credit, and an hour of pair readings.
 
