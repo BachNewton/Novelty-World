@@ -1,21 +1,21 @@
 {
-  "measured": "risk:ratings -- --seatable --margin 30 --alpha 0.05, 2026-11-22: 26532 games at 3, 4, 5, 6 players, each bot alone among each other",
+  "measured": "risk:ratings -- --seatable --margin 30 --alpha 0.05, 2026-12-02: 25236 games at 3, 4, 5, 6 players, each bot alone among each other",
   "anchor": "greedy = 1000",
   "elo": {
     "greedy": 1000,
-    "rule-v1": 1287.1,
-    "rule-v2": 1391.5,
-    "rule-v3": 1380.4,
-    "rule-v4.1": 1447.6,
-    "rule-v5.1": 1459.7,
-    "rule-v6.1": 1495.2,
-    "rule-v7.1": 1607.7,
-    "learned-v1": 1677.9,
-    "learned-v2": 1898.8,
-    "learned-v3": 1968,
-    "gd-defensive": 1007.3,
-    "gd-continental": 1062,
-    "gd-aggressive": 1014.8,
-    "gd-stacker": 1072.9
+    "rule-v1": 1291.5,
+    "rule-v2": 1401.1,
+    "rule-v3": 1386.9,
+    "rule-v4.1": 1452.3,
+    "rule-v5.1": 1464.1,
+    "rule-v6.1": 1503.8,
+    "rule-v7.1": 1617.5,
+    "learned-v1": 1687,
+    "learned-v2": 1910.3,
+    "learned-v3.1": 1967.3,
+    "gd-defensive": 1014.4,
+    "gd-continental": 1068.8,
+    "gd-aggressive": 1020.2,
+    "gd-stacker": 1080.3
   }
 }

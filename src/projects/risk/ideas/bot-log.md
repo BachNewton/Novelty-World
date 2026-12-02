@@ -1635,3 +1635,29 @@ learned-v3.1 (`bots/learned-v3.1/`) is the same network and weights, d4-500, wit
 
 - **The owner seated it in learned-v3's place.** learned-v3 retires: off the lobby's list, registered in `bots/index.ts` and frozen as the fix's yardstick, its finished games drawn and rated at its last Elo, 1968, from the list of retired bots.
 - **It holds learned-v3's 1968 until the seatable ladder measures it.** A bar read on the GPU gives no provisional Elo; a fix plays level with the bot it replaces, so it takes that bot's Elo. It is first of the seatable bots and the lobby's default.
+
+## learned-v3.1 measured: 1967 on the seatable ladder, learned-v3's 1968 to a point (2026-12-02)
+
+`risk:ratings -- --seatable` with learned-v3.1 in learned-v3's place, on GitHub Actions (run 46694728298, from `main`), 25,236 games in 5,608 seed groups, 3,928 of them from the cache. It finished in its fourteenth round with every pair inside the ladder's precision. Its two seating gauntlets (runs 46491043166 and 46491050048, learned-v3.1 against learned-v3) were cancelled unfinished after two days: near-identical bots take the SPRT over a thousand games to call level, their 600-turn games of two nets ran jobs into Actions' six-hour limit round after round, and the ladder they were holding up measures the seat directly.
+
+| Rank | Bot | Elo (greedy = 1000) | Last ladder |
+|---|---|---|---|
+| Colonel | **learned-v3.1** | **1967.3** | learned-v3's 1968.0 |
+| Lieutenant Colonel | learned-v2 | 1910.3 | 1898.8 |
+| Major | learned-v1 | 1687.0 | 1677.9 |
+| Captain | rule-v7.1 | 1617.5 | 1607.7 |
+| First Lieutenant | rule-v6.1 | 1503.8 | 1495.2 |
+| Second Lieutenant | rule-v5.1 | 1464.1 | 1459.7 |
+| Warrant Officer | rule-v4.1 | 1452.3 | 1447.6 |
+| Sergeant Major | rule-v2 | 1401.1 | 1391.5 |
+| Master Sergeant | rule-v3 | 1386.9 | 1380.4 |
+| Sergeant First Class | rule-v1 | 1291.5 | 1287.1 |
+| Staff Sergeant | gd-stacker | 1080.3 | 1072.9 |
+| Sergeant | gd-continental | 1068.8 | 1062.0 |
+| Corporal | gd-aggressive | 1020.2 | 1014.8 |
+| Private | gd-defensive | 1014.4 | 1007.3 |
+| Recruit | greedy | 1000 | 1000 |
+
+- **learned-v3.1 plays at learned-v3's strength**, as its GPU bar read: 1967.3 against 1968.0, so finishing won games cost nothing on the ladder. It stays first and the lobby's default, 57 above learned-v2 and 350 above rule-v7.1.
+- **Against learned-v2 and rule-v7.1 directly**, alone among four learned-v2 it won 55.6%, 54.2%, 27.6% and 35.3% at 3 to 6 players (par 33.3, 25, 20, 16.7%), and alone among rule-v7.1 83.3%, 79.2%, 83.3% and 61.1%: the edges learned-v3 showed.
+- **The rest moved together by 5 to 12**, inside the ladder's precision, with the order unchanged.
