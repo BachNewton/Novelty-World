@@ -211,11 +211,11 @@ What follows. 1 to 3 hold: the TPU is a trusted substrate for PPO, and the learn
 
 **The first session was killed before its first rollout ended: 1 failed.** It waited 15 hours in the queue, loaded d4-500 44 seconds in, and 480 seconds later the trainer was killed by signal 9 (exit −9), inside its 30 warm-up rollouts (`--deal-spread`) and before any of them reported. A kill with no Python error is the kernel's or the container's, most often for host memory; a TPU out of its own memory raises an error instead. The trainer's memory doesn't grow with the batch on the CPU: over eight simulated devices with t1-tpu's arguments it peaks at 5.4 GiB at a batch of 512 and 5.7 GiB at 2,048, against the session's 378 GB, so the cause is in the TPU session and not in the arrays' size. No TPU had run the trainer before: its tests ran on the CPU, Kaggle's sessions before it played nets only, and the league's bots had run on Colab's one chip, never beside the nets on eight. The session now records what it lacked (the container's memory limit, each GiB the trainer's memory climbs, the last sample and the kernel's log on a failure, and JAX's compiles), the trainer prints each warm-up rollout, and t1-tpu is pushed again, unchanged, at that commit. The first session's files are in `runs/tpu/t1-tpu-killed-1`.
 
-**The second session was killed compiling its rollout, by the host's memory.** Its recorders named the cause. The trainer staged its tables and compiled the game's small steps in its first seconds, then began compiling the rollout itself (`jit(_run)`, every chip's games advanced a tick at a time under `lax.scan`, with the league's nets and bots as its controllers). That compile never finished: from 20 seconds in, the trainer's resident memory climbed at an even 1.1 GB a second, from 7.6 GB to 373 GB, the whole host, and at 460 seconds the container killed it. The first session died at the same point, 480 seconds in. So the rollout's compile is what fails, in the TPU's compiler and not in the arrays: the same program compiles over eight simulated chips on the CPU within 6 GB. What separates it from the programs that did compile on TPUs is its controllers: Kaggle's eight chips have compiled the play loop with nets only, and Colab's one chip the league's bots, but no TPU has compiled the bots beside the nets, on one chip or eight. The files are in `runs/tpu/t1-tpu-killed-2`.
+**The second session was killed compiling its rollout, by the host's memory.** Its recorders named the cause. The trainer staged its tables and compiled the game's small steps in its first seconds, then began compiling the rollout itself (`jit(_run)`, every chip's games advanced a tick at a time under `lax.scan`, with the league's nets and bots as its controllers). That compile never finished: from 20 seconds in, the trainer's resident memory climbed at an even 1.1 GB a second, from 7.6 GB to 373 GB, the whole host, and at 460 seconds the container killed it. The first session died at the same point, 480 seconds in. So the rollout's compile is what fails, in the TPU's compiler and not in the arrays: the same program compiles over eight simulated chips on the CPU within 6 GB. The files are in `runs/tpu/t1-tpu-killed-2`.
 
-**The compile fails on Kaggle's software, not on the controllers or the eight chips.** `compile_probe.py` compiled the rollout of t1's recipe at 2,048 games a chip with each set of controllers in turn, on a v5e chip in each place:
+**The compile fails on Kaggle's libtpu, the TPU's compiler, not on the controllers, the eight chips or JAX.** Kaggle's TPU image pins libtpu at 0.0.17 for its PyTorch, under whatever JAX it carries (its Dockerfile in Kaggle/docker-python says so, and `runs/tpu/probe-3` recorded JAX 0.11.0 with libtpu 0.0.17 there); Colab's TPU runtime has JAX 0.11.2 with the libtpu it is built for, 0.0.50. `compile_probe.py` compiled the rollout of t1's recipe at 2,048 games a chip with each set of controllers in turn, on a v5e chip in each place:
 
-| Controllers | Program (characters) | Colab, JAX 0.11.2 | Kaggle, JAX 0.11.0 |
+| Controllers | Program (characters) | Colab, libtpu 0.0.50 | Kaggle, libtpu 0.0.17 |
 |---|---|---|---|
 | the learner | 0.89M | 24 s, 3.1 GB | 53 s, 21.4 GB |
 | with the six snapshot slots | 2.13M | 37 s, 3.8 GB | past 64 GB at 58 s, stopped |
@@ -223,7 +223,16 @@ What follows. 1 to 3 hold: the TPU is a trusted substrate for PPO, and the learn
 | all of them, the trainer's league | 6.74M | 113 s, 8.2 GB | past 64 GB at 146 s, stopped |
 | all of them, on eight chips | 6.81M | (one chip only) | past 64 GB at 146 s, stopped |
 
-The same program on the same kind of chip compiles on Colab within 9 GB, growing steadily with the program, and on Kaggle climbs at about 1.5 GB a second until it is stopped, one chip or eight. Colab's TPU runtime has JAX 0.11.2 with libtpu 0.0.50; Kaggle's image has JAX 0.11.0. So a Kaggle session installs Colab's JAX (`session.py`), and `compile-probe-2` repeats the snapshots, the league and the league on eight chips on it.
+Swapping the versions on one Colab chip, in one session, names libtpu: the blowup follows libtpu 0.0.17 under either JAX, and neither JAX blows up with a later libtpu. Each compile was stopped at 30 GB of the host's 47.
+
+| JAX | libtpu | The learner | With the six snapshot slots | The league |
+|---|---|---|---|---|
+| 0.11.2 | 0.0.50 | 24 s, 3.1 GB | 36 s, 3.7 GB | 113 s, 8.2 GB |
+| 0.11.2 | 0.0.17 | 49 s, 15.1 GB (held to 4 CPUs) | past 30 GB at 61 s, stopped | |
+| 0.11.0 | 0.0.17 (Kaggle's pair) | 59 s, 15.3 GB | past 30 GB at 61 s, stopped | |
+| 0.11.0 | 0.0.44.1 (the one it is built for) | | 42 s, 7.9 GB | 129 s, 12.2 GB |
+
+Under 0.0.17 the compile runs level near 3 GB for most of a minute and then climbs by gigabytes a second, the shape of Kaggle's climb. The host's CPUs don't cause it: the compiler's threads follow them (about 270 on Colab's 24 CPUs, 150 held to 4), but held to 4 CPUs the snapshots' compile peaked at 3.2 GB under 0.0.50 and still passed 30 GB, at 46 s, under 0.0.17. So a Kaggle session installs JAX 0.11.2 with libtpu 0.0.50 wherever the image has another pair (`session.py`); the image's own PyTorch on the TPU is lost to that, which nothing here uses. `compile-probe-2` repeats the snapshots, the league and the league on eight chips on Kaggle with that pair.
 
 ## Questions a first look would answer
 

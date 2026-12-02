@@ -23,8 +23,8 @@ session keeps. A set too large to upload again may come from another dataset alr
    last always has its share. A run that fails is reported and the next one starts; the session
    fails at the end if any did.
 
-The host's CPUs, memory and disk are printed first: what the prepare step has to work with. JAX is
-installed at `JAX` first wherever the image has another version.
+The host's CPUs, memory and disk are printed first: what the prepare step has to work with. JAX and libtpu
+are installed at `JAX` and `LIBTPU` first wherever the image has other versions.
 """
 
 import json
@@ -43,11 +43,13 @@ CLONE = "/tmp/novelty-world"
 PREPARED = "/tmp/prepared"
 FINISH_H = 0.25  # a run's last read over every held-out sample, and its saves
 TORCH_CPU = ["torch", "--index-url", "https://download.pytorch.org/whl/cpu"]
-# Kaggle's TPU image ships JAX 0.11.0, under which the trainer's rollout compiled past 64 GB of host
-# memory on one chip, where Colab's JAX 0.11.2 with libtpu 0.0.50 compiled the whole league's in
-# 8 GB (`ideas/tpu.md`).
+# Kaggle's TPU image pins libtpu, the TPU's compiler, at 0.0.17 for its PyTorch, whatever JAX it has.
+# Under 0.0.17 the trainer's rollout compiles past 64 GB of host memory on one chip; under 0.0.50,
+# the one JAX 0.11.2 is built for, the whole league's compiles in 8 GB (`ideas/tpu.md`).
 JAX = "0.11.2"
-JAX_TPU = [f"jax[tpu]=={JAX}"]
+LIBTPU = "0.0.50"
+JAX_TPU = [f"jax[tpu]=={JAX}", f"libtpu=={LIBTPU}"]
+VERSIONS = "import jax, importlib.metadata as m; print(jax.__version__, m.version('libtpu'))"
 
 
 def run(cmd: list[str], **kw) -> None:
@@ -267,8 +269,9 @@ def main(job: dict) -> int:
     print(json.dumps({"host": host()}), flush=True)
     if subprocess.run([sys.executable, "-c", "import torch"]).returncode != 0:
         run([sys.executable, "-m", "pip", "install", "-q", *TORCH_CPU])
-    found = subprocess.run([sys.executable, "-c", "import jax; print(jax.__version__)"], capture_output=True, text=True)
-    if found.stdout.strip() != JAX:
+    found = subprocess.run([sys.executable, "-c", VERSIONS], capture_output=True, text=True).stdout.strip()
+    print(f"the image's jax and libtpu: {found}", flush=True)
+    if found != f"{JAX} {LIBTPU}":
         run([sys.executable, "-m", "pip", "install", "-q", *JAX_TPU])
     run([sys.executable, "-c", "import jax, torch, numpy, importlib.metadata as m; print('jax', jax.__version__, "
                                "'libtpu', m.version('libtpu'), 'torch', torch.__version__, 'numpy', numpy.__version__)"])
