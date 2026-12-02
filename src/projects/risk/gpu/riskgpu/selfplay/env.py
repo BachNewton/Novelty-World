@@ -482,17 +482,22 @@ class Env:
         self.t.add_(1)
 
     def capture(self) -> None:
-        """Warms the step up on a side stream, then captures it."""
+        """Captures the step, warming it up on a side stream the first time. A recapture (the league's
+        snapshots changing) drops the old graph first and skips the warm-up: the old graph's blocks
+        are then free in the shared pool for the new one, and an eager warm-up beside them would need
+        as much memory again outside the pool, which a large net's run doesn't have."""
         assert self.device.startswith("cuda")
         saved = self._save()
-        side = torch.cuda.Stream()
-        side.wait_stream(torch.cuda.current_stream())
-        with torch.cuda.stream(side), torch.no_grad():
-            for _ in range(3):
-                self.t.zero_()
-                self._step()
-        torch.cuda.current_stream().wait_stream(side)
-        self._restore(saved)
+        if self.graph is None:
+            side = torch.cuda.Stream()
+            side.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(side), torch.no_grad():
+                for _ in range(3):
+                    self.t.zero_()
+                    self._step()
+            torch.cuda.current_stream().wait_stream(side)
+            self._restore(saved)
+        self.graph = None
         self.graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(self.graph, pool=shared_pool()), torch.no_grad():
             self._step()
