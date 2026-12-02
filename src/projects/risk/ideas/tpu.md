@@ -213,16 +213,17 @@ What follows. 1 to 3 hold: the TPU is a trusted substrate for PPO, and the learn
 
 **The second session was killed compiling its rollout, by the host's memory.** Its recorders named the cause. The trainer staged its tables and compiled the game's small steps in its first seconds, then began compiling the rollout itself (`jit(_run)`, every chip's games advanced a tick at a time under `lax.scan`, with the league's nets and bots as its controllers). That compile never finished: from 20 seconds in, the trainer's resident memory climbed at an even 1.1 GB a second, from 7.6 GB to 373 GB, the whole host, and at 460 seconds the container killed it. The first session died at the same point, 480 seconds in. So the rollout's compile is what fails, in the TPU's compiler and not in the arrays: the same program compiles over eight simulated chips on the CPU within 6 GB. What separates it from the programs that did compile on TPUs is its controllers: Kaggle's eight chips have compiled the play loop with nets only, and Colab's one chip the league's bots, but no TPU has compiled the bots beside the nets, on one chip or eight. The files are in `runs/tpu/t1-tpu-killed-2`.
 
-**On one chip the whole league compiles: the controllers are not the cause.** `compile_probe.py` on Colab's v5e chip, t1's recipe at 2,048 games, compiling the rollout with each set of controllers in turn:
+**The compile fails on Kaggle's software, not on the controllers or the eight chips.** `compile_probe.py` compiled the rollout of t1's recipe at 2,048 games a chip with each set of controllers in turn, on a v5e chip in each place:
 
-| Controllers | Program (characters) | Compile | Peak memory |
+| Controllers | Program (characters) | Colab, JAX 0.11.2 | Kaggle, JAX 0.11.0 |
 |---|---|---|---|
-| the learner | 0.89M | 24 s | 3.1 GB |
-| with the six snapshot slots | 2.13M | 37 s | 3.8 GB |
-| with greedy and GD's four personas | 5.50M | 96 s | 7.4 GB |
-| all of them, the trainer's league | 6.74M | 113 s | 8.2 GB |
+| the learner | 0.89M | 24 s, 3.1 GB | 53 s, 21.4 GB |
+| with the six snapshot slots | 2.13M | 37 s, 3.8 GB | past 64 GB at 58 s, stopped |
+| with greedy and GD's four personas | 5.50M | 96 s, 7.4 GB | past 64 GB at 130 s, stopped |
+| all of them, the trainer's league | 6.74M | 113 s, 8.2 GB | past 64 GB at 146 s, stopped |
+| all of them, on eight chips | 6.81M | (one chip only) | past 64 GB at 146 s, stopped |
 
-The TPU's compiler takes four to five times the CPU's memory for the same program, and grows with the program as the CPU's does, steadily and not past 9 GB. So what separates the killed sessions from a compile that finishes is the eight chips: the same league under `shard_map` over a v5e-8, which only Kaggle has. Kaggle's `compile-probe-1` session asks exactly that (the league on eight chips at 16,384 games, stopped at 64 GB), and waits in Kaggle's queue.
+The same program on the same kind of chip compiles on Colab within 9 GB, growing steadily with the program, and on Kaggle climbs at about 1.5 GB a second until it is stopped, one chip or eight. Colab's TPU runtime has JAX 0.11.2 with libtpu 0.0.50; Kaggle's image has JAX 0.11.0. So a Kaggle session installs Colab's JAX (`session.py`), and `compile-probe-2` repeats the snapshots, the league and the league on eight chips on it.
 
 ## Questions a first look would answer
 
