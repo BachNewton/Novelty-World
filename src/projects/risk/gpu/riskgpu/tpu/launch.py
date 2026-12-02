@@ -7,7 +7,8 @@ and PPO in a league on it (`ppo.py`):
         [--run-args <name>="<its train.py args>"] [--run-share <name>=<w>] [--session-name <name>]
         [--data-dataset owner/slug] [--session-hours 8.5] [--dry-run] -- <shared train.py args>
     python -m riskgpu.tpu.launch play <name> --play "<play.py args>" [--play ...] [--session-hours 2] [--dry-run]
-    python -m riskgpu.tpu.launch ppo <name> [--session-hours 8.5] [--dry-run] -- <ppo.py args>
+    python -m riskgpu.tpu.launch ppo <name> [<name> ...] [--run-args NAME="..."] [--session-hours 8.5] [--dry-run]
+        -- <shared ppo.py args>
     python -m riskgpu.tpu.launch status <name>
     python -m riskgpu.tpu.launch fetch <name>
 
@@ -43,12 +44,15 @@ first word, the search's reading (`search ...`, `jaxengine/search.py`) or a reco
 into `runs/tpu/<name>/`, which `fetch` brings back.
 
 **A PPO session** (`ppo`) uploads the blitz table, every checkpoint the trainer's arguments name
-(`--init`, `--league-fixed`, `--league-pool`), the panel's anchor and the run's own folder (its
+(`--init`, `--league-fixed`, `--league-pool`), the panel's anchor and each run's own folder (its
 snapshots, which its league seats, and `latest.pt`), and runs `ppo.py` on every chip until its hours
-are nearly spent, when the trainer stops and saves. The run lives in `runs/tpu/<name>/`; pushing the
-same name again resumes it from `latest.pt` with its league, and `fetch` brings the folder back
-(the log, the snapshots, the averages, `latest.pt` and `out.txt`), refusing if `latest.pt` or the log
-changed here since the push, and prints the panel's readings with their verdicts.
+are nearly spent, when the trainer stops and saves. Several names are several runs of one session,
+as a training session's are: trained in turn, each with the shared arguments and then its own
+(`--run-args`, a seed say) and an equal share of the hours left when it starts. A run lives in
+`runs/tpu/<name>/`; pushing the same name again resumes it from `latest.pt` with its league, and
+`fetch` brings the folder back (the log, the snapshots, the averages, `latest.pt` and `out.txt`),
+refusing if `latest.pt` or the log changed here since the push, and prints the panel's readings with
+their verdicts.
 
 **The probe** (`push`) sends `bench.py` alone as a private script,
 with no dataset and no repo checkout: the probe needs nothing but JAX, which the TPU image ships. A
@@ -440,52 +444,61 @@ def push_play(args: argparse.Namespace) -> int:
 PPO_LAUNCHERS = ("--name", "--dir", "--resume", "--session-hours", "--require", "--tables", "--chips")
 
 
-def check_ppo(args: argparse.Namespace) -> tuple[list[str], list[str]]:
-    """The trainer's arguments, checked by `ppo.py`'s own parser, and every file the session reads
-    that the repo doesn't carry; refused here, before the quota is asked, wherever the session would
+def check_ppo(args: argparse.Namespace) -> tuple[list[dict], list[str]]:
+    """Each run's name and trainer arguments (the shared ones, then its own `--run-args`, which win
+    where they repeat one), checked by `ppo.py`'s own parser, and every file the session reads that
+    the repo doesn't carry; refused here, before the quota is asked, wherever the session would
     refuse them."""
     from ..kaggle.launch import CHECKPOINT, LOCAL_ONLY
     from .ppo import parser as ppo_parser
-    assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", args.name), f"{args.name!r}: a run's name is lower-case letters, digits and '-'"
-    own = os.path.join(RUNS, args.name)
-    assert not os.path.exists(os.path.join(own, "kaggle-push.json")), f"runs/tpu/{args.name} has a push not fetched yet: fetch it first"
-    for flag in PPO_LAUNCHERS:
-        assert flag not in args.trainer, f"{flag} is the launcher's"
-    ns = ppo_parser().parse_args(["--name", args.name, *args.trainer])
+    names = args.names
+    assert len(set(names)) == len(names), f"a run named twice: {names}"
+    own_args = named(args.run_args, names, "--run-args")
     chips = CHIPS[args.accelerator]
-    assert ns.batch % chips == 0 and ns.chunk % chips == 0, \
-        f"--batch {ns.batch} and --chunk {ns.chunk} split over the session's {chips} chips"
-    files = list(PLAY_TABLES)
-    for arg in [*args.trainer, *([ns.panel_anchor] if ns.panel else [])]:
-        files += CHECKPOINT.findall(arg.replace("\\", "/"))
-    if os.path.isdir(own):
-        files += [f"runs/tpu/{args.name}/{f}" for f in sorted(os.listdir(own))
-                  if os.path.isfile(os.path.join(own, f)) and f not in LOCAL_ONLY]
-        latest = os.path.join(own, "latest.pt")
-        if os.path.exists(latest):
-            import torch
-            files += [p.replace("\\", "/") for p in torch.load(latest, map_location="cpu", weights_only=False)["league"]]
+    runs, files = [], list(PLAY_TABLES)
+    for name in names:
+        assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", name), f"{name!r}: a run's name is lower-case letters, digits and '-'"
+        own = os.path.join(RUNS, name)
+        assert not os.path.exists(os.path.join(own, "kaggle-push.json")), f"runs/tpu/{name} has a push not fetched yet: fetch it first"
+        train_args = [*args.trainer, *shlex.split(own_args.get(name, ""))]
+        for flag in PPO_LAUNCHERS:
+            assert flag not in train_args, f"{flag} is the launcher's"
+        ns = ppo_parser().parse_args(["--name", name, *train_args])
+        assert ns.batch % chips == 0 and ns.chunk % chips == 0, \
+            f"--batch {ns.batch} and --chunk {ns.chunk} split over the session's {chips} chips"
+        for arg in [*train_args, *([ns.panel_anchor] if ns.panel else [])]:
+            files += CHECKPOINT.findall(arg.replace("\\", "/"))
+        if os.path.isdir(own):
+            files += [f"runs/tpu/{name}/{f}" for f in sorted(os.listdir(own))
+                      if os.path.isfile(os.path.join(own, f)) and f not in LOCAL_ONLY]
+            latest = os.path.join(own, "latest.pt")
+            if os.path.exists(latest):
+                import torch
+                files += [p.replace("\\", "/") for p in torch.load(latest, map_location="cpu", weights_only=False)["league"]]
+        runs.append({"name": name, "train_args": train_args})
     files = list(dict.fromkeys(files))
     missing = [f for f in files if not os.path.exists(os.path.join(GPU, f))]
     assert not missing, f"the session would need files this checkout lacks: {missing}"
-    return args.trainer, files
+    return runs, files
 
 
 def push_ppo(args: argparse.Namespace) -> int:
-    train_args, files = check_ppo(args)
+    runs, files = check_ppo(args)
+    session = args.session_name or args.names[0]
+    assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", session), f"{session!r}: a session's name is lower-case letters, digits and '-'"
     size = sum(os.path.getsize(os.path.join(GPU, f)) for f in files)
-    resuming = os.path.exists(os.path.join(RUNS, args.name, "latest.pt"))
-    print(f"runs/tpu/{args.name}: {'resumes its run' if resuming else 'a new run'}; upload {len(files)} files, "
-          f"{size / 1e6:,.0f} MB; ppo {shlex.join(train_args)}")
+    print(f"session {session}: upload {len(files)} files, {size / 1e6:,.0f} MB")
+    for r in runs:
+        resuming = os.path.exists(os.path.join(RUNS, r["name"], "latest.pt"))
+        print(f"  runs/tpu/{r['name']}: {'resumes its run' if resuming else 'a new run'}; ppo {shlex.join(r['train_args'])}")
     row = quota_row(kaggle("quota", "--format", "json").stdout, "TPU")
     print(f"kaggle quota, TPU: used {row['used']}, remaining {row['remaining']} of {row['total']}, refreshes {row['refreshAt']}")
     check_session(args.accelerator, args.session_hours, row)
     if args.dry_run:
         print("dry run: nothing uploaded or pushed")
         return 0
-    job = {"kind": "ppo", "session": args.name, "runs": [{"name": args.name, "train_args": train_args}],
-           "session_hours": args.session_hours}
-    push_session(job, files, [], args.accelerator, None, {args.name: {"train_args": train_args}})
+    job = {"kind": "ppo", "session": session, "runs": runs, "session_hours": args.session_hours}
+    push_session(job, files, [], args.accelerator, None, {r["name"]: {"train_args": r["train_args"]} for r in runs})
     return 0
 
 
@@ -647,7 +660,11 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--session-hours", type=float, default=2.0)
     g.add_argument("--dry-run", action="store_true", help="check everything and print the upload, push nothing")
     r = sub.add_parser("ppo", help="a session of PPO in a league on the JAX engine (`ppo.py`), resumed when pushed again")
-    r.add_argument("name", help="the run, in runs/tpu/<name>/")
+    r.add_argument("names", nargs="+", metavar="name",
+                   help="the runs, trained in turn with an equal share of the hours, each in runs/tpu/<name>/")
+    r.add_argument("--run-args", action="append", default=[], metavar="NAME=ARGS",
+                   help="a run's own trainer arguments, after the shared ones after `--` (they win where they repeat one)")
+    r.add_argument("--session-name", default=None, help="the session's kernel and bundle name (default: the first run's)")
     r.add_argument("--accelerator", choices=sorted(CHIPS), default="TpuV5E8")
     r.add_argument("--session-hours", type=float, default=8.5)
     r.add_argument("--dry-run", action="store_true", help="check everything and print the upload, push nothing")

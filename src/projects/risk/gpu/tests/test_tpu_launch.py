@@ -389,3 +389,35 @@ def test_a_ppo_session_uploads_what_its_run_reads_and_resumes_it(gpu, monkeypatc
     assert platform == "tpu" and tail[:4] == ["--name", "t0", "--dir", "runs/tpu/t0"] and tail[4:4 + len(PPO[5:])] == PPO[5:]
     assert tail[-7:] == ["--resume", "--session-hours", f"{8 - session.FINISH_H:.3f}", "--require", "tpu", "--tables",
                          "data/blitz-256"]
+
+
+def test_a_ppo_session_trains_its_runs_in_turn_each_with_its_own_arguments(gpu, monkeypatch):
+    root, _, _ = gpu
+    for rel in ("data/blitz-256.bin", "data/blitz-256.json", "runs/selfplay/b1/snap-100.pt", "runs/imitate/fx/a.pt",
+                "runs/selfplay/d4/snap-500.pt"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_bytes(b"t")
+    with pytest.raises(AssertionError, match="one of the session's runs"):
+        launch.main(["ppo", "s3", "s4", "--run-args", "s5=--seed 5", *PPO[2:]])
+    assert launch.main(["ppo", "s3", "s4", "--session-name", "pair", "--run-args", "s3=--seed 3", "--run-args",
+                        "s4=--seed 4", *PPO[2:]]) == 0
+    job = json.loads((root / "runs" / "kaggle" / "tpu-pair" / "kernel" / "run.py").read_text().split("\n", 1)[0][len("JOB = "):])
+    assert [(r["name"], r["train_args"][-2:]) for r in job["runs"]] == [("s3", ["--seed", "3"]), ("s4", ["--seed", "4"])]
+    assert all((root / "runs" / "tpu" / name / "kaggle-push.json").exists() for name in ("s3", "s4"))
+
+    # Each run gets half the hours left when it starts, less its own and its successors' finish; a
+    # failed run doesn't stop the next, and fails the session at its end.
+    from riskgpu.tpu import session
+    monkeypatch.setattr(session, "WORKING", "/w")
+    now = [0.0]
+    monkeypatch.setattr(session.time, "time", lambda: now[0])
+    ran = []
+
+    def step(name, cmd, cwd, log, env):
+        ran.append((name, cmd[cmd.index("--session-hours") + 1]))
+        now[0] += 3600
+        if name == "s3":
+            raise SystemExit("s3 failed")
+    with pytest.raises(SystemExit, match=r"\['s3'\]"):
+        session.ppo(job, "gpu", deadline=8 * 3600, step_=step)
+    assert ran == [("s3", f"{(8 - 2 * session.FINISH_H) / 2:.3f}"), ("s4", f"{7 - session.FINISH_H:.3f}")]
