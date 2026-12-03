@@ -52,11 +52,9 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| t4 | eGPU, `runs/selfplay/t.ps1 -Names t4` | Whether a larger net gains under t2's recipe (predictions 63 to 65, "The larger net on the eGPU: t4") | Local: `runs/selfplay/t4/`, its kill rule read at 50 and 100 |
-| t4c | Modal, A10 | Whether t4's difference from t2 is its size or its copy start (predictions 66 to 69) | `python -m riskgpu.modalgpu.launch fetch t4c` |
-| t1-tpu | Kaggle, TPU v5e-8 | Whether the JAX trainer on a TPU trains as PyTorch on the eGPU does (`tpu.md`, "The first run: t1's recipe on the TPU") | `python -m riskgpu.tpu.launch fetch t1-tpu` |
+| t4-tpu | Kaggle, TPU v5e-8 | t4's recipe on the TPU, seed 2 (t4's own, so it also reads the JAX trainer against PyTorch) and seed 3 (t4's second seed), 8 hours between them (`tpu.md`, "t4-tpu") | `python -m riskgpu.tpu.launch fetch t4-tpu-s2`, then `t4-tpu-s3` |
 
-**Not yet run.** S1's last 146 games: stopped at its saved place after 12 hours, it goes on with `node scripts/slot.mjs cores:2+egpu:3 -- python -m riskgpu.selfplay.search --ckpt runs/selfplay/d4/snap-500.pt --k 3 --r 6 --mixtures one-in --games 256 --progress --out runs/readings3/s1-k3r6-256.json --resume` from `gpu/`, and its games still playing are past turn 600, so it is most of another night. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
+**Not yet run.** S1 (prediction 25) can't go on from its saved place: the place was saved before the search kept its rollouts and took a budget that follows the noise, so the search the resume would run is not the one that played its first 110 games. It is run again from the start, at a commit and settings it will finish on: most of a night on the eGPU alone. S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest.
 
 ## The brief
 
@@ -1363,6 +1361,19 @@ On seed 2 the two are level; on seed 3 t3 is weaker in both mixtures. Against th
 
 Kill rule: t4 stops at 100 if its sharp panel alone among four d4-500 reads under 12% at both 50 and 100, a drift like t3s3's from a start at d4-500's own level. What follows: 63 or 64 holds, a second seed reads it before the larger net is the base, and its turn time is measured to say where it plays, on the server or the player's device. Both fail with 65 holding: a larger net from a copy gains nothing under this recipe in 200 iterations, and the shape read and a longer run are weighed against the search. Cost: about a night, read as t2 was.
 
+**Read.** t4's running average at 200 (`ema100-200`), 4,096 games a pair, every seat at its most likely move:
+
+| | Alone among four (par 20%) | Four against one (par 80%) | Mirror capped |
+|---|---|---|---|
+| t4 among d4-500 | 24.4% [22.5, 26.4] | 83.6% [81.9, 85.2] | 1.0% [0.5, 1.8] of 1,024 |
+| t4 among t2 | 23.2% [21.4, 25.1] | 83.1% [81.4, 84.7] | |
+
+- 63 **failed**: 0.8 points above t2's 23.6% [21.7, 25.5], the intervals overlapping.
+- 64 **held**: t4 alone among four t2 reads 23.2%, its interval clear of 20%.
+- 65 **held**, at its edge: KL averaged 0.0078 over 100 to 200 and touched 0.0100 once (iteration 195, of 101), and explained variance read 0.96 to 0.97 throughout.
+
+The kill rule's panel read 17.7% and 10.8% at 50 and 100 and didn't trigger. The re-capture's memory (a league snapshot's arrival re-captured the rollout beside the old graph and ran out of the card's memory at iteration 25) is fixed in `Env.capture`, and t4 resumed from its last checkpoint to finish. So 64 holding is the larger net's gain read head to head, which by "What follows" a second seed reads before the larger net is the base: t4-tpu-s3, queued on Kaggle.
+
 **t4c, t4's control at the small size, on Modal.** t4 differs from t2 in two ways: its size, and its start from a copy (big-tpu-2 makes d4-500's most likely move 83.7% of the time, and its policy starts far sharper: entropy 0.95 against t2's 2.08). So t4 against t2 can't say which of the two a difference comes from. t4c is t4 exactly but at 128 × 4, started from big-tpu-2c, the copy of d4-500 at the small size, on a Modal A10 in bf16 beside t4 on the eGPU. Then size is the one change between t4 and t4c, and the copy start the one change between t4c and t2. It is the skill's test of a net's size as the plateau's cause: a sweep at matched samples and a matched start. The exploiter league (hx) is no reading of capacity: a full net would trade a gain on the exploiter for a loss elsewhere, and hx showed no gain to trade, on single snapshots at 70 iterations that wander more than the gap.
 
 | # | Prediction (averages over 100 to 200, 4,096 games a pair, every seat at its most likely move) | Confidence |
@@ -1373,6 +1384,22 @@ Kill rule: t4 stops at 100 if its sharp panel alone among four d4-500 reads unde
 | 69 | xd0 alone among four big-tpu-2 reads 4 or more points under xd0 alone among four d4-500, read on the same deals in the same run (2,048 games each, every seat at its most likely move): an exploiter's edge is in the exact weights it met | 65% |
 
 Kill rule: t4c's own is t4's (non-finite loss, or KL over 0.05 for three iterations). What follows: 66 and 68 hold, size is the lever, a second seed of t4 reads it, and the exploiter league is then run at 256 × 6 with exploiters trained against the large net itself, read on averages against nets it never met and rule-v7.1. t4 and t4c read level with t2, size is not this recipe's constraint and the nights go to the search. t4 and t4c read level with each other and under t2, the copy start is the cost, and a larger net is grown from d4-500 itself instead (layers added with zeroed outputs start as d4-500 plays). Cost: at most $15.60 of Modal's monthly credit, and an hour of pair readings.
+
+**Read.** t4c ran its 200 iterations on the A10 within the credit. Its running average at 200, and the pairs between the averages, 4,096 games each (xd0's 2,048), every seat at its most likely move:
+
+| | Alone among four (par 20%) | Four against one (par 80%) | Mirror capped |
+|---|---|---|---|
+| t4c among d4-500 | 26.5% [24.6, 28.6] | 84.6% [82.9, 86.1] | 0.7% [0.3, 1.4] of 1,024 |
+| t4 among t4c | 22.1% [20.4, 24.0] | 84.6% [82.9, 86.1] | |
+| xd0 at 75 among d4-500 | 41.3% [38.3, 44.5] | 63.8% [60.8, 66.7] | |
+| xd0 at 75 among big-tpu-2 | 39.2% [36.2, 42.4] | 63.5% [60.5, 66.4] | |
+
+- 66 **failed**: t4 reads 2.1 points under t4c alone among four d4-500, the intervals overlapping.
+- 67 **held**: t4c reads 2.9 points above its own seed's t2 (23.6%), the copy start costing nothing and, if anything, helping. It is the highest of any average against d4-500 at its most likely move.
+- 68 **held**, at its edge: t4 alone among four t4c reads 22.1%, its interval's floor at 20.4%.
+- 69 **failed**: xd0 reads 2.1 points lower among big-tpu-2 than among d4-500 on the same deals. The exploiter's edge carries over to a net of another size that copies d4-500's play, so it is in how d4-500 plays, not in its exact weights.
+
+So the two rulers disagree about size. Head to head, the larger net beats both small nets by 2 to 3 points (64, 68); against d4-500, outside every league here, the small net from the copy reads best and the large one no better than t2. None of the outcomes "What follows" named is this one. What follows from it: the larger net's gain is real only where it met its rival's kind in its league, so it is read on a second seed (t4-tpu-s3) before it is the base, and t4c's average, the line's best against d4-500, is weighed for the seat against m1's bar. 69 failing says the exploiters find a weakness d4-500's copies share; a league that trains against exploiters of the learner itself, at either size, is how a net would lose it.
 
 **lk0 and lk1, the credit, one Kaggle session.** Both from d4-500 on g0's recipe in full precision, seed 2, 60 iterations (what a T4 session's training hours hold of the longer rollouts): lk0 the control, lk1 with the same decisions an iteration taken as fewer games for longer (`--batch 4096 --horizon 256`) and `--lam 0.99`, so a placement's return runs through its turn's end and the opponents' replies to its seat's next turn. Each is read on the trainer's panel and sharply at 60.
 
