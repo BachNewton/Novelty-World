@@ -43,8 +43,8 @@ CLI_LOG = os.path.expanduser("~/.config/colab-cli/colab.log")
 ALLOWANCE_MCCU = 6000
 RATES = {"V5E1": 3.26, "T4": 1.24}
 WINDOW = timedelta(hours=24)
-RETRY_AFTER_NO_CHIP = timedelta(minutes=30)
-# How long a refusal with the allowance left says anything: the chips' demand moves within hours.
+RETRY_AFTER_LIMITED = timedelta(minutes=30)
+# How long a refusal with the allowance left says anything: such spells have lasted an hour or two.
 REFUSAL_HOLDS = timedelta(hours=2)
 TPUS = {"V5E1", "V6E1"}
 GPUS = {"T4", "L4", "G4", "A100", "H100"}
@@ -145,8 +145,9 @@ def verdict(records: list[dict], accelerator: str, now: datetime) -> dict:
     """Which state the account is in for `accelerator` and when asking is worth it.
 
     `entitled-not`: the tier can't have it. `assigned`: one is held now. `spent`: the allowance
-    can't run it six minutes, so ask after the refill and read it then. `no-chip`: refused with the allowance there,
-    so the chips are taken: ask again in half an hour. `ask`: nothing says no."""
+    can't run it six minutes, so ask after the refill and read it then. `limited`: refused with the allowance there,
+    by a usage limit Colab doesn't report (its own page calls `outcome` 2 "usage limits", not a chip
+    short): ask again in half an hour. `ask`: nothing says no."""
     accounts = [r for r in records if r["kind"] == "account"]
     if accounts and accelerator in accounts[-1]["ineligible"]:
         return {"state": "entitled-not", "next_ask": None,
@@ -162,7 +163,7 @@ def verdict(records: list[dict], accelerator: str, now: datetime) -> dict:
     asks = [r for r in records if r["kind"] == "ask" and r["accelerator"] == accelerator]
     if asks and asks[-1]["answer"] == "refused" and now - parse_time(asks[-1]["at"]) < REFUSAL_HOLDS:
         last = parse_time(asks[-1]["at"])
-        return {"state": "no-chip", "next_ask": iso(max(now, last + RETRY_AFTER_NO_CHIP)), "allowance": left,
+        return {"state": "limited", "next_ask": iso(max(now, last + RETRY_AFTER_LIMITED)), "allowance": left,
                 "why": f"refused at {asks[-1]['at']} with " + (f"about {left['remaining_mccu']} milli-CU of allowance left"
                                                                 if left["remaining_mccu"] is not None else
                                                                 "the allowance unread since its refill (status --quota reads it)")}
