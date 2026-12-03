@@ -163,3 +163,9 @@
 {"at": "2026-12-03T20:43:34Z", "kind": "ask", "accelerator": "NONE", "via": "probe", "seconds": 3.0, "answer": "granted", "endpoint": "m-s-usw1c3-1jb6vi3ctcry2"}
 {"at": "2026-12-03T20:43:38Z", "kind": "account", "rate": 0.08, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 246, "refill_at": "2026-12-03T21:31:12Z", "via": "probe"}
 {"at": "2026-12-03T20:43:39Z", "kind": "end", "how": "stopped", "endpoint": "m-s-usw1c3-1jb6vi3ctcry2", "via": "probe"}
+{"at": "2026-12-03T21:16:27Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T21:32:48Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.9, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T21:51:58Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "probe"}
+{"at": "2026-12-03T21:52:00Z", "kind": "ask", "accelerator": "NONE", "via": "probe", "seconds": 3.0, "answer": "granted", "endpoint": "m-s-usw3b4-q0sxts8anrzn"}
+{"at": "2026-12-03T21:52:04Z", "kind": "account", "rate": 0.08, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 2446, "refill_at": "2026-12-04T21:31:12Z", "via": "probe"}
+{"at": "2026-12-03T21:52:04Z", "kind": "end", "how": "stopped", "endpoint": "m-s-usw3b4-q0sxts8anrzn", "via": "probe"}

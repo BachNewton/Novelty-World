@@ -37,9 +37,9 @@ from datetime import datetime, timedelta, timezone
 
 RECORD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attempts.jsonl")
 CLI_LOG = os.path.expanduser("~/.config/colab-cli/colab.log")
-# The free allowance a refill gives, in milli-compute-units (`freeCcuQuotaInfo.remainingTokens` at a
-# window's start), and each runtime's usage rate in compute units an hour, as `ccu-info` reported
-# them with that runtime alone assigned.
+# The free allowance when full, in milli-compute-units (`freeCcuQuotaInfo.remainingTokens` after days
+# unused), and each runtime's usage rate in compute units an hour, as `ccu-info` reported them with
+# that runtime alone assigned.
 ALLOWANCE_MCCU = 6000
 RATES = {"V5E1": 3.26, "T4": 1.24}
 WINDOW = timedelta(hours=24)
@@ -123,13 +123,13 @@ def sessions(records: list[dict], now: datetime) -> list[dict]:
 
 
 def allowance(records: list[dict], now: datetime) -> dict:
-    """The allowance's window and an estimate of what is left of it: the last reading inside the
-    current window less the runtimes' use since, at their measured rates. No reading in a current
-    window means a fresh one: the window opens at the next use."""
+    """What is left of the allowance until its next refill: the last reading before that refill,
+    less the runtimes' use since at their measured rates. Past the last reading's refill it is
+    unknown (`remaining_mccu` None): a refill gives back some of what was spent, not always all of it."""
     readings = [r for r in records if r["kind"] == "account" and "refill_at" in r]
     current = [r for r in readings if parse_time(r["refill_at"]) > now]
     if not current:
-        return {"window": None, "remaining_mccu": ALLOWANCE_MCCU, "estimated": False}
+        return {"window": None, "remaining_mccu": None, "estimated": False}
     last = current[-1]
     read_at, refill = parse_time(last["at"]), parse_time(last["refill_at"])
     used = 0.0
@@ -145,7 +145,7 @@ def verdict(records: list[dict], accelerator: str, now: datetime) -> dict:
     """Which state the account is in for `accelerator` and when asking is worth it.
 
     `entitled-not`: the tier can't have it. `assigned`: one is held now. `spent`: the allowance
-    can't run it six minutes, so ask after the refill. `no-chip`: refused with the allowance there,
+    can't run it six minutes, so ask after the refill and read it then. `no-chip`: refused with the allowance there,
     so the chips are taken: ask again in half an hour. `ask`: nothing says no."""
     accounts = [r for r in records if r["kind"] == "account"]
     if accounts and accelerator in accounts[-1]["ineligible"]:
@@ -156,15 +156,19 @@ def verdict(records: list[dict], accelerator: str, now: datetime) -> dict:
         return {"state": "assigned", "next_ask": None, "why": f"a {accelerator} runtime is assigned since {iso(open_[-1]['start'])}"}
     left = allowance(records, now)
     rate = RATES.get(accelerator, 0)
-    if rate and left["remaining_mccu"] < rate * 1000 / 10:
+    if rate and left["remaining_mccu"] is not None and left["remaining_mccu"] < rate * 1000 / 10:
         return {"state": "spent", "next_ask": left["refill_at"], "allowance": left,
                 "why": f"about {left['remaining_mccu']} of {ALLOWANCE_MCCU} milli-CU left, under six minutes of {accelerator}"}
     asks = [r for r in records if r["kind"] == "ask" and r["accelerator"] == accelerator]
     if asks and asks[-1]["answer"] == "refused" and now - parse_time(asks[-1]["at"]) < REFUSAL_HOLDS:
         last = parse_time(asks[-1]["at"])
         return {"state": "no-chip", "next_ask": iso(max(now, last + RETRY_AFTER_NO_CHIP)), "allowance": left,
-                "why": f"refused at {asks[-1]['at']} with about {left['remaining_mccu']} milli-CU of allowance left"}
-    return {"state": "ask", "next_ask": iso(now), "allowance": left, "why": "nothing in the record says no"}
+                "why": f"refused at {asks[-1]['at']} with " + (f"about {left['remaining_mccu']} milli-CU of allowance left"
+                                                                if left["remaining_mccu"] is not None else
+                                                                "the allowance unread since its refill (status --quota reads it)")}
+    return {"state": "ask", "next_ask": iso(now), "allowance": left,
+            "why": "nothing in the record says no" + ("" if left["remaining_mccu"] is not None else
+                                                       "; the allowance is unread since its refill (status --quota reads it)")}
 
 
 # --- Colab, through the CLI's client ------------------------------------------------------------

@@ -1,6 +1,6 @@
 # Rehearsing on Colab's free TPU
 
-Google Colab gives this account, free of charge, one TPU v5e chip (`V5E1`: 16 GB on the chip, a 24-core host with 47 GB) or a T4, each started in seconds. It is where a TPU job is rehearsed before it goes to Kaggle's queue of a day (`ideas/tpu.md`), and where a one-chip reading is taken. Whether a chip is given, and for how long, follows rules that can be read and planned on: a daily allowance this account spends, which Colab reports when asked, and a shortage of chips at some hours. `gpu/riskgpu/colab/` drives it from here, run in WSL from `src/projects/risk/gpu/`: `probe.py` says which state the account is in and keeps the record of every ask (`attempts.jsonl`, committed), and `run.py` runs a session's jobs.
+Google Colab gives this account, free of charge, one TPU v5e chip (`V5E1`: 16 GB on the chip, a 24-core host with 47 GB) or a T4, each started in seconds. It is where a TPU job is rehearsed before it goes to Kaggle's queue of a day (`ideas/tpu.md`), and where a one-chip reading is taken. Whether a chip is given, and for how long, follows rules that can be read and planned on: a daily allowance this account spends, which Colab reports when asked, and refusals around US midday with allowance left. `gpu/riskgpu/colab/` drives it from here, run in WSL from `src/projects/risk/gpu/`: `probe.py` says which state the account is in and keeps the record of every ask (`attempts.jsonl`, committed), and `run.py` runs a session's jobs.
 
 Every claim below is marked: **measured**, with the asks in `attempts.jsonl` or the reading it rests on; **documented**, with the Google page or code it comes from; or **inferred**, with the step from the measurements spelled out.
 
@@ -19,7 +19,7 @@ Colab's FAQ lists what is restricted (research.google.com/colaboratory/faq.html,
 - **On free runtimes**, which "may be terminated at any time without warning": "remote control such as SSH shells, remote desktops", "bypassing the notebook UI to interact primarily via a web UI", "chess training" and "running distributed computing workers". These apply only without a positive compute-unit balance.
 - **"Colab prioritizes users who are actively programming in a notebook."** Whether a scripted client is ranked lower is not said.
 
-What we do, and so what the tools do: one account; Google's own client; `exec`, `upload` and `download`, never `colab ssh` (a remote shell) on the free tier; no activity faked to hold a runtime; one request an ask, no faster than the record says is worth it (below). **One clause is the owner's to rule on: "chess training".** Our jobs train and search a Risk bot by self-play, which is not chess but is the kind of work Google singled out, and Google says no more than the two words. Until the owner rules, free-tier use stays what it has been: short rehearsals and readings, not training runs. The clause binds only free runtimes, and the budget has no paid one.
+What we do, and so what the tools do: one account; Google's own client; `exec`, `upload` and `download`, never `colab ssh` (a remote shell) on the free tier; no activity faked to hold a runtime; one request an ask, no faster than the record says is worth it (below). **The owner's ruling on "chess training": rehearsals and training are both fine on the free tier.** Its cost, said once: Google's terms name chess and say no more, so if Google reads self-play training of another game the same way, the account's free tier is at Google's discretion. In practice the allowance keeps it small whatever the terms allow: at most about 1 hour 50 minutes of one chip a day, and less in the days after a spend, is a rehearsal's or a reading's worth, not a training run's.
 
 ## What decides an answer
 
@@ -35,9 +35,9 @@ Measured over every ask since the CLI was installed on 25 November (`attempts.js
 ### The daily allowance
 
 - **Colab keeps a free allowance and reports it.** `ccu-info` carries `freeCcuQuotaInfo`: `remainingTokens`, "remaining free usage allowance in milli-CCUs", and `nextRefillTimestampSec`, "Next free quota refill timestamp (epoch) in seconds" (documented: Google's VS Code extension, `src/colab/client/v1/api.ts`, whose status bar turns them into "your server(s) may last up to Xh Ym"). It is in the answer only while a runtime is assigned. The CLI's `colab usage` drops it; `probe.py` keeps it.
-- **A window holds 6 compute units** (measured: 6,000 milli-CU read at the start of the 25 and 29 November windows). The runtimes draw on it at the rates `ccu-info` reported with each assigned alone (measured): **the chip 3.26 compute units an hour, a T4 1.24, a CPU runtime 0.08**. So a whole window is about **1 hour 50 minutes of the chip**, or 4 hours 50 minutes of a T4, or a mix: the chip and the T4 draw on the same allowance. A CPU runtime costs next to nothing.
-- **The window refills 24 hours after it opens.** Colab gives the refill time, and each one read so far fell 24 hours after a runtime was granted at the window's start (measured): 09:15 on 26 November after a T4 at 09:13 on the 25th, 21:16 on 30 November after the chip at 21:15 on the 29th, and 21:31 on 3 December after a runtime that landed at about 21:31 on the 2nd. Inferred from those three: a window opens with the first runtime granted after the last refill, and lasts 24 hours. Whether the whole allowance comes back at once at the refill (one refill time suggests so) is not yet measured: no ask has ever been made at a refill time.
-- **When the allowance runs out, Colab takes the runtime and refuses accelerators until the refill.** Measured on 2 December: the chip's connection dropped at 23:19 and its runtime was gone; the next morning's reading, with nothing used since, put the window at 246 of 6,000 milli-CU left, about four minutes of the chip. On 25 November a T4 was dropped after about 4 hours, its window's use by then about 6.9 compute units at the rates above. A CPU runtime is still granted with the allowance spent (measured at 246 left).
+- **A full allowance is 6 compute units** (measured: 6,000 milli-CU read as use began on 25 and 29 November, each after days unused). The runtimes draw on it at the rates `ccu-info` reported with each assigned alone (measured): **the chip 3.26 compute units an hour, a T4 1.24, a CPU runtime 0.08**. So a full allowance is about **1 hour 50 minutes of the chip**, or 4 hours 50 minutes of a T4, or a mix: the chip and the T4 draw on the same allowance. A CPU runtime costs next to nothing.
+- **It refills on a 24-hour clock, and a refill need not give it all back.** Colab gives the next refill time (measured). The clock has each time been set 24 hours after a runtime was granted: 09:15 on 26 November after a T4 at 09:13 on the 25th, 21:16 on 30 November after the chip at 21:15 on the 29th, and 21:31 on 3 December after a runtime that landed at about 21:31 on the 2nd. At the one refill read on both sides, 21:31:12 on 3 December, the allowance went from 246 to 2,446 milli-CU, not to 6,000, and the next refill moved to 21:31:12 the day after (measured, with nothing used between the two readings). Inferred: a refill gives back part of what was spent, so a spent allowance takes more than a day to come back whole, as the two read whole had been unused for three days and more. What sets the amount (a fixed amount a day, or the use older than a day) is open, so `probe.py` reads the allowance after a refill rather than assume it.
+- **When the allowance runs out, Colab takes the runtime and refuses accelerators until a refill.** Measured on 2 December: the chip's connection dropped at 23:19 and its runtime was gone; the next morning's reading, with nothing used since, put the allowance at 246 of 6,000 milli-CU, about four minutes of the chip. On 25 November a T4 was dropped after about 4 hours, its window's use by then about 6.9 compute units at the rates above. A CPU runtime is still granted with the allowance spent (measured at 246 left).
 - **The three long refusal spells were our own allowance, spent by our own use the same day.** Each began when the window's use reached about 6 compute units, and each ended, as far as anyone watched, before its refill:
 
 | Window (UTC) | Used before the refusals, at the rates above | Refused | Refill |
@@ -46,13 +46,13 @@ Measured over every ask since the CLI was installed on 25 November (`attempts.js
 | 29 Nov 21:16 | 6.2: four sessions of the chip, the last 93 minutes of a search reading and a recording | 37 asks, 00:12 to 07:27, from the minute the last was released | 30 Nov 21:16 |
 | 2 Dec 21:31 | 5.75 by Colab's own count: a rehearsal (4.5) and a runtime that landed after the CLI gave up, held unseen for about 23 minutes (1.25, inferred from Colab's count against the record) | 11 asks, 23:19 to 01:24, and one at 20:43 on 3 Dec | 3 Dec 21:31 |
 
-### Spare chips
+### Refused with allowance left
 
-With the allowance whole, the chip was refused just as it is when spent (measured): on 1 December from 19:58 to 21:03 UTC (9 asks, with nothing used for 44 hours, and a T4 and a CPU runtime granted in the same minutes), and on 2 December from 20:15 to 21:30 UTC (7 asks, inferred whole: the window that opened with 1 December's CPU runtime at 20:08 had refilled at 20:08). Both fell around noon on the US west coast, and every chip Colab has given us was in us-west4 (the runtimes' names). Inferred: the free chips are shared, and at the US's busiest hours none is spare. The chip was granted at 09:12 to 12:10 UTC, 21:15 to 22:40 UTC (a Sunday) and about 21:31 UTC (a Wednesday): too few asks to map the hours yet, and the record grows with every one.
+The chip has also been refused with the allowance not spent (measured): on 1 December from 19:58 to 21:03 UTC (9 asks, with nothing used for 44 hours, and a T4 and a CPU runtime granted in the same minutes), on 2 December from 20:15 to 21:30 UTC (7 asks), and on 3 December at 21:32, a minute after a refill that left 2,446 milli-CU, about 45 minutes of the chip. Two causes fit, and the record can't yet tell them apart. No chip spare: every refusal of this kind fell around noon on the US west coast, the US's busiest hours, and every chip Colab has given us was in us-west4 (the runtimes' names). Or a minimum allowance the chip needs before it is granted: none of the three is known to have had the allowance whole. The asks through the night of 3 December, with about 2,446 milli-CU until the next refill, decide it: a grant in the US night rules out a minimum above that. The chip has been granted at 09:12 to 12:10 UTC, 21:15 to 22:40 UTC (a Sunday) and about 21:31 UTC (a Wednesday).
 
 ### How long a runtime lives
 
-Google says a free notebook runs "at most 12 hours, depending on availability and your usage patterns", that "runtimes will time out if you are idle", and that without a paid plan "execution will be interrupted when user interaction ceases" (FAQ and pricing page). Documented. Measured: no runtime of ours has ended other than by our own stop or the allowance running out, the longest a T4 at about 4 hours with the CLI's connection open the whole time. For the chip the allowance is the limit: about 1 hour 50 minutes from a whole window. A grant's reply carries `fit`, 1,800 for a T4 and 3,600 for the chip, which no source defines; an idle timeout in seconds is a guess.
+Google says a free notebook runs "at most 12 hours, depending on availability and your usage patterns", that "runtimes will time out if you are idle", and that without a paid plan "execution will be interrupted when user interaction ceases" (FAQ and pricing page). Documented. Measured: no runtime of ours has ended other than by our own stop or the allowance running out, the longest a T4 at about 4 hours with the CLI's connection open the whole time. For the chip the allowance is the limit: about 1 hour 50 minutes from a full one. A grant's reply carries `fit`, 1,800 for a T4 and 3,600 for the chip, which no source defines; an idle timeout in seconds is a guess.
 
 ## Which state we are in, and when to ask
 
@@ -65,8 +65,8 @@ It reads the account, and with nothing assigned holds a CPU runtime for about fi
 | State | What it means | When to ask |
 |---|---|---|
 | `ask` | nothing in the record says no | now |
-| `spent` | under six minutes of the chip left in this window | at the refill time it prints, not before |
-| `no-chip` | refused within two hours with the allowance there | every half hour |
+| `spent` | under six minutes of the chip left until the refill | at the refill time it prints, not before, and read it then |
+| `no-chip` | refused within two hours with allowance left: chips short, or a minimum the chip needs | every half hour |
 | `assigned` | a runtime of that kind is held now | not: use it or release it |
 | `entitled-not` | the tier can't have it | never |
 
@@ -85,7 +85,7 @@ python -m riskgpu.colab.run <name> [--accelerator V5E1] [--hours 10] [--ship <pa
 The playbook, each line from something that went wrong:
 
 1. **Read the state before asking** (`status --quota`). A night of asks before a refill is a night lost: two were.
-2. **One session a window, planned as a block.** About 1 hour 30 minutes of the chip from a whole window, leaving the four minutes Colab cut at. Each new session ships the code again and recompiles every program (16 to 113 seconds each, measured in `ideas/tpu.md`); 29 November's window was spent in four sessions, and 2 December saw six runtimes.
+2. **One session an allowance, planned as a block.** About 1 hour 30 minutes of the chip from a full allowance, leaving the four minutes Colab cut at, and after a spend what the refill gave back, read before planning. Each new session ships the code again and recompiles every program (16 to 113 seconds each, measured in `ideas/tpu.md`); 29 November's allowance was spent in four sessions, and 2 December saw six runtimes.
 3. **Nothing else on the account that window.** The chip and a T4 draw on one allowance: the 25 November T4 test spent five of that day's six compute units, and the chip was refused all night.
 4. **Stage the jobs before the chip is granted**, cheapest and most decisive first, so a cut costs the last and least: `run.py`'s `--job`s, in order.
 5. **Never leave a runtime nobody asked for.** A grant can land after the client has given up; one held unseen on 2 December spent a fifth of that window. After any ask that timed out, `colab sessions` shows it, and `colab stop` releases it (`probe.py` checks by itself).
@@ -94,7 +94,7 @@ The playbook, each line from something that went wrong:
 
 ## When refused
 
-- **`spent`:** the chip is back at the printed refill time; do the work that needs no chip until then, and stage the session.
+- **`spent`:** part or all of the allowance is back at the printed refill time; read it then (`status --quota`), and do the work that needs no chip until then.
 - **`no-chip`:** ask every half hour (`run.py --hours` does it), or plan the session for the US night; chips were granted there.
 - **A rehearsal that can't wait for either:** the CPU over eight simulated devices catches logic, shapes, resume and the host memory of tracing (the tests run there); only a real chip with Kaggle's libtpu catches the compile faults that cost Kaggle sessions.
 
@@ -106,7 +106,7 @@ What a rehearsal must catch decides it. The two Kaggle sessions that died were k
 
 | Option | What it catches | What it costs | Main risk |
 |---|---|---|---|
-| **A. Colab's free chip, read and planned** (this doc) | everything, Kaggle's libtpu faults included once its versions are pinned, at one Kaggle chip's share | about 1 hour 50 minutes of the chip a day, at a refill time read in advance | no chip spare around US midday (two spells of an hour or more seen); the "chess training" clause |
+| **A. Colab's free chip, read and planned** (this doc) | everything, Kaggle's libtpu faults included once its versions are pinned, at one Kaggle chip's share | at most about 1 hour 50 minutes of the chip a day, less in the days after a spend, at refill times read in advance | refusals around US midday with allowance left (two spells of an hour or more seen) |
 | **B. The CPU over eight simulated devices** | logic, shapes, the split over eight chips, resume, the host memory of tracing; already the tests' substrate | the laptop's cores; slow at a real batch | blind to libtpu and to a chip's memory |
 | **C. JAX on CUDA on the eGPU, in WSL** | what B catches, at a real batch in minutes rather than hours | an eGPU slot through the machine's budget; JAX's CUDA build to install in WSL, untried | a different XLA backend: blind to libtpu, so no closer to a TPU than B |
 | **D. Kaggle's own hours** | everything, on the real eight chips | the first minutes of a session: a day in the queue, and the week's 20 TPU hours | a day lost for each fault: two and a half days went that way |
@@ -115,10 +115,9 @@ Modal's GPUs would be C at a price, from a monthly credit already committed, so 
 
 **Recommendation: B for the logic, always, and A for what only a chip shows**: the compile and the memory of the job's programs on Kaggle's libtpu at one Kaggle chip's share, inside one day's allowance, before every first push of a new program to Kaggle. C is not worth building for rehearsal: it is B made faster, and B's slowness has not yet cost a run. What would change it: a fault that shows only on all eight chips at once, which a one-chip rehearsal can't reach (then D, deliberately small, is the rehearsal); or asks at refill times refused with the allowance read whole, more than once, which would mean A can't be planned on.
 
-**Needed from the owner:** a ruling on the "chess training" clause for Risk bot work on the free tier.
-
 ## Open questions, and the reading that settles each
 
-- **Whether the whole allowance returns at the refill.** The first ask at a refill time, with `status --quota` after it.
+- **What a refill gives back.** On 3 December, 2,200 of the 5,754 milli-CU spent. The next refill, at 21:31 on 4 December, read on both sides with `status --quota`, gives a second reading.
+- **Whether the chip needs a minimum allowance.** The asks of the night of 3 December, at about 2,446 milli-CU (above).
 - **The hours the chips run short.** The record, as asks accumulate; nothing needs running for it.
 - **What `outcome` 2 means, and what `fit` is.** Moot once CLI 1.0's public API names its reasons.

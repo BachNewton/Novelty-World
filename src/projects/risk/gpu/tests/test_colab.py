@@ -89,8 +89,9 @@ def test_a_day_of_tpu_spends_the_allowance_until_its_refill():
                     {"at": "2026-11-29T23:17:00Z", "kind": "ask", "accelerator": "V5E1", "answer": "refused", "outcome": 2})
     v = verdict(rec, "V5E1", utc("2026-11-30T03:00:00Z"))
     assert v["state"] == "spent" and v["next_ask"] == "2026-11-30T21:16:00Z"
-    # Past the refill the record says nothing against asking.
-    assert verdict(rec, "V5E1", utc("2026-11-30T21:20:00Z"))["state"] == "ask"
+    # Past the refill the record says nothing against asking, and doesn't know what came back.
+    after = verdict(rec, "V5E1", utc("2026-11-30T21:20:00Z"))
+    assert after["state"] == "ask" and after["allowance"]["remaining_mccu"] is None
 
 
 def test_a_refusal_with_the_allowance_left_is_a_chip_to_ask_for_again_soon():
