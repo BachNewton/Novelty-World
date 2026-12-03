@@ -72,7 +72,7 @@ The readings, in order, each on Actions. Their predictions are written here befo
 1. **The build against the GPU's reading**: all-native, the searcher alone among four raw t4c at 5 players, cap 350, the raw seats at their most likely move, 512 games or more.
 2. **Four searchers against one raw t4c**, the same table: never read.
 3. **Gauntlets through the harness's native seam**, at 5 players, both mixtures: against learned-v3.1 and against rule-v7.1. The first reading of the search against bots its net never trained against, at the harness's cap of 600.
-4. **The budget curve**: the same bot at several budgets (R and K), in rows of the net a turn, read against learned-v3.1; the cheapest that keeps the gain is the budget the WebAssembly build is costed at.
+4. **The budget curve**: the same bot at several budgets (R and K), in rows of the net a turn, read against learned-v3.1; the cheapest that keeps the gain is the budget the WebAssembly build is costed at. It plays all-native: learned-v3.1 in the crate is `lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0}`, which makes every one of learned-v3.1's decisions in its frozen games (milestone 1), so a table of it and the searcher is the harness's table at the crate's speed. The gauntlet (reading 3) checks the same pairing through the native seam.
 
 | # | Prediction | Confidence |
 |---|---|---|
@@ -81,8 +81,27 @@ The readings, in order, each on Actions. Their predictions are written here befo
 | 9 | Against learned-v3.1: better in both mixtures (a step: alone among four, 30% or more) | 60% |
 | 10 | Against rule-v7.1: better in both mixtures | 80% |
 | 11 | The budget curve: R 2 keeps half or more of R 6's gain against learned-v3.1 | 40% |
+| 12 | The curve's base: raw t4c alone among four learned-v3.1, cap 600, wins 22% to 31% (alone among four d4-500 at the GPU's cap of 600 the same seat read 26.5%) | 60% |
+| 13 | The searcher at R 6 alone among four learned-v3.1, cap 600: 35% or more, a seat's step over par | 55% |
+| 14 | R 12 reads 3 points or more above R 6 (the GPU tool's R 24 against R 6 is p73, not yet read) | 35% |
 
 What follows: 7 failing says the port's search is not the GPU tool's, and the two are compared decision by decision before anything else is read. 8 failing with 7 holding says the gain leans on opponents that don't search, and a seat's case rests on the bots it would meet. 9 and 10 holding make it a candidate for a seat, and the owner's ruling, with its runtime (milestone 4) beside it; 9 failing while 10 holds says the search gains against weaker bots and not against the net it improves on at a long cap, and the cap's part in it (the clock) is read first.
+
+### Runs in flight
+
+Started on GitHub Actions from the branch `claude/risk-search-bot-bf020b` at commit 8069c6be, the plain label (t4c's average, K 3, R 6, margin 0.02, the `own` leaf, reinforce and attack searched). Removed from here once collected and read.
+
+| Run | Reading | Prediction | Collect |
+|---|---|---|---|
+| 47227793103 | 1: `lookahead-v1~{"cap":350}` alone among four `lookahead-v1~{"skipMass":0,"cap":350}` (raw t4c at its most likely move), 5 players, 515 games, cap 350 | 7 | the report is on the run's page; `gh run download 47227793103 --repo BachNewton/Novelty-World --name risk-native-results --dir lk-r1` holds it as `summary.txt` |
+| 47227822737 | 2: raw t4c alone among four searchers, the same table (the searchers' share is the rest of the decisive games), 515 games | 8 | as above, `--dir lk-r2` |
+| 47227807589 | 3: the gauntlet, `lookahead-v1 --field learned-v3.1,rule-v7.1 --players 5`, both mixtures, train seeds, cap 600 | 9, 10 | `gh run download 47227807589 --repo BachNewton/Novelty-World --name risk-results --dir results`, then `npm run risk:import -- results` (`docs/actions.md`), and `git diff --stat` after |
+| 47227984959 | the curve's base: raw t4c (`lookahead-v1~{"skipMass":0}`) alone among four learned-v3.1 in the crate (`lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0}`), 5 players, 515 games, cap 600 | 12 | as reading 1, `--dir lk-c0` |
+| 47228004322 | the curve, R 2 (`lookahead-v1~{"r":2}`), the same table | 11 | `--dir lk-c2` |
+| 47228024832 | the curve, R 6 (the plain `lookahead-v1`), the same table | 13 | `--dir lk-c6` |
+| 47228044621 | the curve, R 12 (`lookahead-v1~{"r":12}`), the same table | 14 | `--dir lk-c12` |
+
+GitHub runs twenty machines at a time across the account, so the runs share them in turn, in the order started. A native-games run's report counts the lone seat's wins; in reading 2 the lone seat is the raw net.
 
 ## Milestone 4: the WebAssembly build
 
