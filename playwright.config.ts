@@ -63,6 +63,8 @@ export default defineConfig({
           {
             name: "Next",
             command: "npx tsx e2e/next-server.ts",
+            // Build Together keeps its worlds in the server's memory, so no spec reaches Supabase.
+            env: { BUILD_TOGETHER_STORE: "memory" },
             wait: { stdout: new RegExp("Local:\\s+(?<e2e_base_url>http://\\S+)") },
             timeout: 300_000,
           },

@@ -1,0 +1,98 @@
+import type { WorldSummary } from "./protocol";
+import type { WorldStore } from "./server";
+import type { Brick } from "./types";
+import { chunkOf, SpatialIndex, type SavedChange } from "./world";
+
+/**
+ * The world store's local stand-in: worlds kept in the route's own memory, so
+ * e2e runs never reach Supabase. It keeps the same rules as the database's
+ * functions (`supabase/build-together.sql`); one Node process runs one request's
+ * change at a time, which is what serialises a world's changes here.
+ */
+
+interface MemoryWorld {
+  summary: WorldSummary;
+  /** Orders the list by last change when two fall in the same millisecond. */
+  touched: number;
+  bricks: Map<string, Brick>;
+  index: SpatialIndex;
+  changes: SavedChange[];
+  /** Every id ever placed. */
+  placed: Set<string>;
+}
+
+export function createMemoryStore(): WorldStore {
+  const worlds = new Map<string, MemoryWorld>();
+  let clock = 0;
+
+  function changed(world: MemoryWorld, change: SavedChange): void {
+    world.changes.push(change);
+    world.summary = { ...world.summary, bricks: world.bricks.size, updatedAt: new Date().toISOString() };
+    world.touched = ++clock;
+  }
+
+  const head = (world: MemoryWorld) => world.changes.length;
+
+  return {
+    list(limit) {
+      const sorted = [...worlds.values()].sort((a, b) => b.touched - a.touched);
+      return Promise.resolve(sorted.slice(0, limit).map((w) => w.summary));
+    },
+    create(name) {
+      const key = name.toLowerCase();
+      for (const world of worlds.values()) if (world.summary.name.toLowerCase() === key) return Promise.resolve("taken");
+      const summary: WorldSummary = { id: crypto.randomUUID(), name, bricks: 0, updatedAt: new Date().toISOString() };
+      worlds.set(summary.id, {
+        summary,
+        touched: ++clock,
+        bricks: new Map(),
+        index: new SpatialIndex(),
+        changes: [],
+        placed: new Set(),
+      });
+      return Promise.resolve(summary);
+    },
+    world(id) {
+      return Promise.resolve(worlds.get(id)?.summary ?? null);
+    },
+    load(id, chunks) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      const wanted = new Set(chunks);
+      const bricks = [...world.bricks.values()].filter((b) => wanted.has(chunkOf(b)));
+      return Promise.resolve({ seq: head(world), bricks });
+    },
+    since(id, seq, limit) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      return Promise.resolve({ head: head(world), changes: world.changes.slice(seq, seq + limit) });
+    },
+    place(id, brick) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      if (world.placed.has(brick.id)) return Promise.resolve("duplicate");
+      const removed = world.index.overlapping(brick);
+      for (const gone of removed) {
+        world.bricks.delete(gone.id);
+        world.index.remove(gone);
+      }
+      world.bricks.set(brick.id, brick);
+      world.index.add(brick);
+      world.placed.add(brick.id);
+      const change: SavedChange = { seq: head(world) + 1, placed: brick, removed: removed.map((b) => b.id).sort() };
+      changed(world, change);
+      return Promise.resolve(change);
+    },
+    remove(id, brickId) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      const brick = world.bricks.get(brickId);
+      if (brick === undefined) return Promise.resolve({ change: null, head: head(world) });
+      world.bricks.delete(brickId);
+      world.index.remove(brick);
+      const change: SavedChange = { seq: head(world) + 1, placed: null, removed: [brickId] };
+      changed(world, change);
+      return Promise.resolve({ change, head: change.seq });
+    },
+  };
+}

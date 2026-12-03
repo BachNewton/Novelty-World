@@ -62,6 +62,9 @@ const PROJECT_COMPONENTS: Partial<Record<string, React.ComponentType>> = {
   "connection-test": dynamic(() =>
     import("@/projects/connection-test").then((m) => ({ default: m.ConnectionTest })),
   ),
+  "build-together": dynamic(() =>
+    import("@/projects/build-together").then((m) => ({ default: m.BuildTogether })),
+  ),
   hearthwood: dynamic(() =>
     import("@/projects/hearthwood").then((m) => ({ default: m.Hearthwood })),
   ),

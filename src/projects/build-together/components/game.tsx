@@ -1,0 +1,231 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PadHints } from "@/shared/components/pad-hints";
+import { Button } from "@/shared/components/ui/button";
+import { usePadNavigation } from "@/shared/lib/gamepad";
+import type { InputKind } from "@/shared/lib/input";
+import { useProfile } from "@/shared/lib/profile";
+import { useFrameStats } from "@/shared/lib/three/frame-stats";
+import { cn } from "@/shared/lib/utils";
+import type { Action, Mode } from "../controls";
+import { useHand } from "../hand";
+import type { WorldSummary } from "../protocol";
+import type { BrickStyle } from "../scene/brick-kit";
+import type { GameProbe, GameView } from "../scene/game-view";
+import { useWorldSession } from "../use-world-session";
+import { DesignTools, HandPrompts, Hotbar, ModeSwitch, StatusBar } from "./hud";
+import { Picker } from "./picker";
+import { TouchControls } from "./touch-controls";
+
+declare global {
+  interface Window {
+    __buildTogether?: unknown;
+  }
+}
+
+type Overlay = "none" | "picker" | "menu";
+
+/** How long a refused change is shown. */
+const REFUSAL_MS = 3500;
+
+function firstInputKind(): InputKind {
+  return window.matchMedia("(pointer: coarse)").matches ? "touch" : "keyboard-mouse";
+}
+
+/** One world, played: the scene, and everything drawn over it. */
+export function Game({ world, style, webgl, onLeave }: { world: WorldSummary; style: BrickStyle; webgl: boolean; onLeave: () => void }) {
+  const profile = useProfile();
+  const character = useHand((s) => s.character);
+  const { session, snapshot } = useWorldSession(world.id, profile.id, profile.name);
+  const surface = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<GameView | null>(null);
+  const [view, setView] = useState<GameView | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("play");
+  const [inputKind, setInputKind] = useState<InputKind>(firstInputKind);
+  const [locked, setLocked] = useState(false);
+  const [overlay, setOverlay] = useState<Overlay>("none");
+  const [aim, setAim] = useState({ brick: false, ghost: false });
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useFrameStats();
+
+  // The scene reads whether the world has the controls through refs: it is built once.
+  const overlayRef = useRef(overlay);
+  const kindRef = useRef(inputKind);
+  useEffect(() => {
+    overlayRef.current = overlay;
+    kindRef.current = inputKind;
+  }, [overlay, inputKind]);
+
+  useEffect(() => {
+    const element = surface.current;
+    if (element === null) return;
+    const cleanup = new AbortController();
+    let made: GameView | null = null;
+    void (async () => {
+      const { createGameView } = await import("../scene/game-view");
+      const created = await createGameView(element, {
+        style,
+        webgl,
+        session,
+        character,
+        events: {
+          onFailure: setFailure,
+          onMode: setMode,
+          onKind: setInputKind,
+          // Losing the lock mid-play (Esc, another window) opens the menu; the menu letting it go doesn't.
+          onLockChange(nowLocked, inMode) {
+            setLocked(nowLocked);
+            if (!nowLocked && overlayRef.current === "none" && inMode === "play") setOverlay("menu");
+          },
+          onMenu: (which) => setOverlay((open) => (open === which ? "none" : which)),
+          onAim: setAim,
+        },
+      });
+      if (cleanup.signal.aborted) {
+        created.dispose();
+        return;
+      }
+      made = created;
+      viewRef.current = created;
+      window.__buildTogether = created.probe satisfies GameProbe;
+      setView(created);
+    })().catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
+    return () => {
+      cleanup.abort();
+      made?.dispose();
+      viewRef.current = null;
+      delete window.__buildTogether;
+    };
+  }, [session, style, webgl, character]);
+
+  // An overlay takes the controls and frees the mouse; closing it locks the mouse again in Play mode, in the click
+  // or key press that closed it (React runs this within that event). Closed from a pad, the lock is refused, and
+  // play goes on until a click on the world.
+  useEffect(() => {
+    if (view === null) return;
+    view.input.setEnabled(overlay === "none");
+    if (overlay !== "none") view.input.unlock();
+    else if (mode === "play" && kindRef.current === "keyboard-mouse") view.input.lock();
+  }, [view, overlay, mode]);
+
+  useEffect(() => {
+    if (overlay === "none") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE")) {
+        e.preventDefault();
+        setOverlay("none");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlay]);
+
+  useEffect(() => {
+    let clear: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = session.onRejected((rejection) => {
+      setRefusal(`${rejection.kind === "place" ? "Placing" : "Removing"} a brick was refused: ${rejection.reason}`);
+      clearTimeout(clear);
+      // Shown for a few seconds: the timer is the toast's own lifetime.
+      clear = setTimeout(() => setRefusal(null), REFUSAL_MS);
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(clear);
+    };
+  }, [session]);
+
+  const act = useCallback((action: Action) => viewRef.current?.act(action), []);
+  const loading = view === null || !snapshot.loaded;
+  const touch = inputKind === "touch" && mode === "play";
+
+  return (
+    <div className="fixed inset-0 overflow-hidden bg-surface-primary select-none" data-mode={mode}>
+      <div ref={surface} className="absolute inset-0" />
+
+      {!loading && overlay === "none" && touch && <TouchControls feed={view.input.touch} act={act} aim={aim} />}
+
+      {!loading && (
+        <div className="pointer-events-none absolute inset-0">
+          <div className="absolute top-2 left-2 flex flex-col items-start gap-2">
+            <StatusBar name={world.name} status={snapshot.room.status} players={snapshot.room.players} selfId={snapshot.room.selfId} onLeave={onLeave} />
+            {(inputKind !== "touch" || mode === "design") && <ModeSwitch mode={mode} input={inputKind} onSwitch={() => act("mode")} />}
+            <span className="rounded-md bg-surface-primary/60 px-1.5 text-[0.65rem] text-text-secondary">{view.probe.backend()}</span>
+          </div>
+          {mode === "design" && inputKind === "keyboard-mouse" && (
+            <div className="absolute top-1/2 left-2 -translate-y-1/2">
+              <DesignTools />
+            </div>
+          )}
+          {(mode === "play" || inputKind === "pad") && <Crosshair />}
+          {mode === "play" && inputKind === "keyboard-mouse" && !locked && overlay === "none" && (
+            <div className="absolute inset-x-0 top-1/3 flex justify-center">
+              <span className="rounded-full bg-surface-primary/75 px-4 py-1.5 text-sm font-semibold text-text-primary">Click to play</span>
+            </div>
+          )}
+          <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-2 px-2">
+            <HandPrompts input={inputKind} mode={mode} aim={aim} />
+            <Hotbar input={inputKind} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
+          </div>
+          {refusal !== null && (
+            <div role="alert" className="absolute inset-x-0 top-24 flex justify-center px-4">
+              <span className="rounded-md bg-surface-elevated px-3 py-1.5 text-sm text-text-primary shadow">{refusal}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {snapshot.error !== null && (
+        <div role="alert" className="absolute inset-x-4 top-16 z-30 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-md bg-surface-elevated p-3 text-sm text-text-primary">
+          <span>{snapshot.error}</span>
+          <Button variant="secondary" onClick={() => session.retry()}>
+            Retry
+          </Button>
+        </div>
+      )}
+      {failure !== null && (
+        <div role="alert" className="absolute inset-x-4 top-16 z-30 mx-auto max-w-lg rounded-md bg-surface-elevated p-3 text-sm text-text-primary">
+          {failure}
+        </div>
+      )}
+
+      {loading && failure === null && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-text-primary">
+          <h1 className="text-2xl font-bold">{world.name}</h1>
+          <p className="text-sm text-text-secondary">{snapshot.room.status === "connected" ? "Loading the bricks…" : "Connecting…"}</p>
+        </div>
+      )}
+
+      {overlay === "picker" && <Picker input={inputKind} onClose={() => setOverlay("none")} />}
+      {overlay === "menu" && <Menu input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
+    </div>
+  );
+}
+
+function Crosshair() {
+  return (
+    <div aria-hidden className="absolute top-1/2 left-1/2 size-5 -translate-x-1/2 -translate-y-1/2">
+      <div className="absolute top-1/2 left-0 h-0.5 w-full -translate-y-1/2 bg-text-primary/80 shadow" />
+      <div className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-text-primary/80 shadow" />
+    </div>
+  );
+}
+
+function Menu({ input, onResume, onLeave }: { input: InputKind; onResume: () => void; onLeave: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  usePadNavigation(root, { reveal: input === "pad" });
+  return (
+    <div ref={root} className="absolute inset-0 z-20 flex items-center justify-center bg-surface-primary/60 p-4">
+      <div role="dialog" aria-label="Menu" className={cn("flex w-64 flex-col gap-2 rounded-lg border border-border-default bg-surface-secondary p-4")}>
+        <Button data-pad-start="" data-pad-back="" onClick={onResume}>
+          Back to building
+        </Button>
+        <Button variant="secondary" onClick={onLeave}>
+          Leave the world
+        </Button>
+        <PadHints hints={[["A", "Choose"], ["B", "Back"]]} />
+      </div>
+    </div>
+  );
+}

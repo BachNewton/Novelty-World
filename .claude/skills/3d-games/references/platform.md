@@ -85,4 +85,5 @@ How the browser, the GPU and three.js behave. Each says how it is known. Facts m
 ## Shading
 
 - **Lit colour is light times albedo.** A dark surface stays dark under any light, and coloured light shifts the hue of what it lights. Get brightness from albedo before light strength. *Judged.*
+- **A sky fill's colour from below tints every face turned from the sun.** A hemisphere light given the grass's green as its ground colour turns the shaded sides of every coloured object green-grey; where colours must read as chosen (a palette the player picks from), the bounce is a neutral grey. *Judged.*
 - **Detail finer than a pixel shimmers as the camera moves**, and procedural detail has no mip chain to save it. Fade each layer out by its size on screen, or draw thin repeating marks as their coverage of the pixel, so far off they converge to their average. Dither smooth gradients, which band in eight bits. *Hit.*

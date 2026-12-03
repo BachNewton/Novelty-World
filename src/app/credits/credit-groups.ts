@@ -1,6 +1,7 @@
 import { ADVENTURE_CREDITS } from "@/projects/adventure/credits";
 import { ALAND_DRIVE_CREDITS } from "@/projects/aland-drive/credits";
 import { AUDIOBOOK_CREDITS } from "@/projects/audiobook/credits";
+import { BUILD_TOGETHER_CREDITS } from "@/projects/build-together/credits";
 import { FAMILY_TREE_CREDITS } from "@/projects/family-tree/credits";
 import { HALO_CREDITS } from "@/projects/halo/credits";
 import { POKEMON_CREDITS } from "@/projects/pokemon/credits";
@@ -18,6 +19,7 @@ export const PROJECT_CREDITS: Partial<Record<string, readonly Credit[]>> = {
   adventure: ADVENTURE_CREDITS,
   "aland-drive": ALAND_DRIVE_CREDITS,
   audiobook: AUDIOBOOK_CREDITS,
+  "build-together": BUILD_TOGETHER_CREDITS,
   "family-tree": FAMILY_TREE_CREDITS,
   halo: HALO_CREDITS,
   pokemon: POKEMON_CREDITS,

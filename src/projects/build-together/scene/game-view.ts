@@ -1,0 +1,387 @@
+import * as THREE from "three/webgpu";
+import type { InputKind } from "@/shared/lib/input";
+import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
+import type { Action, Mode } from "../controls";
+import { PLATE, STUD, type Vec3 } from "../grid";
+import { heldBrick, useHand } from "../hand";
+import { createInput, type Input } from "../input";
+import { bodyFacing, levelMove, lookDirection, steer, type Look } from "../look";
+import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, type Body, type IsSolid } from "../physics";
+import type { GhostBrick as Ghost, Point3 } from "../protocol";
+import type { WorldSession } from "../session";
+import { brickCells } from "../shapes";
+import type { Brick } from "../types";
+import { brickBox, bricksOverlap } from "../world";
+import { BrickLayer } from "./brick-layer";
+import { loadBrickKit, type BrickKit, type BrickStyle } from "./brick-kit";
+import { CharacterLibrary, Figure } from "./figure";
+import { GhostBrick } from "./ghost";
+import { RemotePlayers, type RemoteView } from "./players";
+import { Stage, type Backend } from "./stage";
+
+/**
+ * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
+ * bricks in Play mode, flying freely in Design mode), aims at what is under the crosshair or the pointer, shows
+ * the held brick there as a ghost, draws everyone else from their presence, keeps the world loaded round the
+ * player, and tells the others where this player is and what they are about to do.
+ */
+
+/** How far round the player the world is held, in studs: past where the haze has swallowed a brick. */
+const LOAD_RADIUS = 160;
+/** How far the player moves, in studs, before the world loaded round them is brought up to date. */
+const REFOCUS = 4;
+/** Design mode's camera speeds, world units a second: across a room, and across the world. */
+const FLY_SPEED = 9;
+const FAST_FLY_SPEED = 30;
+/** Design mode's camera stays this far above the ground. */
+const LOWEST_EYE = 0.25;
+/** The longest step simulated in one frame: a slow frame or a tab coming back doesn't throw the player. */
+const MAX_DT = 0.05;
+/** How far players start from the world's middle, in studs, so two arriving at once don't stand inside each other. */
+const SPAWN_SPREAD = 3;
+/** A player starts looking a little down, at the ground in reach in front of them. */
+const START_LOOK: Look = { yaw: 0, pitch: -0.4 };
+
+/** What the page tells tools: what is drawn, and where everyone is. Read-only but for `pose`, which tools use to aim. */
+export interface GameProbe {
+  frames(): number;
+  backend(): Backend;
+  /** Bricks drawn. */
+  bricks(): number;
+  /** The world's first chunks have loaded and the player is in it. */
+  ready(): boolean;
+  mode(): Mode;
+  /** The player's feet (Play) or camera (Design), in grid units. */
+  position(): Point3;
+  look(): Look;
+  ghost(): Ghost | null;
+  remotes(): RemoteView[];
+  /** Puts the player's feet (Play) or camera (Design) at a world point, looking along `look`. For tools. */
+  pose(at: Vec3, look: Look): void;
+}
+
+export interface GameViewEvents {
+  onFailure(message: string): void;
+  onMode(mode: Mode): void;
+  onKind(kind: InputKind): void;
+  /** The pointer lock was taken or let go, in the mode the player is in as it happened. */
+  onLockChange(locked: boolean, mode: Mode): void;
+  /** A press for the overlay: the picker or the menu. */
+  onMenu(action: "picker" | "menu"): void;
+  /** Whether a brick is aimed at, and whether the held one can go where it aims, when either changes. */
+  onAim(aim: { brick: boolean; ghost: boolean }): void;
+}
+
+export interface GameView {
+  readonly probe: GameProbe;
+  readonly input: Input;
+  /** Acts as a press would: the overlay's buttons and the touch controls come in here. */
+  act(action: Action): void;
+  dispose(): void;
+}
+
+function toGrid(point: Vec3): Point3 {
+  return { x: point.x / STUD, y: point.y / PLATE, z: point.z / STUD };
+}
+
+const cellKey = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+/** Whether a brick placed as `ghost` would take the place of one shown: a placed brick removes what it overlaps, so the hand never offers that. */
+function overlapsShown(session: WorldSession, ghost: Ghost): boolean {
+  return session.world.inBox(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost));
+}
+
+/** The filled cells round a body, as a test the physics asks of each cell, read from the world once a frame. */
+function solidAround(session: WorldSession, body: Body): IsSolid {
+  const reach = 2;
+  const x = Math.floor((body.x - reach) / STUD);
+  const z = Math.floor((body.z - reach) / STUD);
+  const y = Math.floor((body.y - reach) / PLATE);
+  const box = { x, y, z, sx: Math.ceil((2 * reach) / STUD) + 1, sz: Math.ceil((2 * reach) / STUD) + 1, sy: Math.ceil((BODY_HEIGHT + 2 * reach) / PLATE) + 1 };
+  const cells = new Set<string>();
+  for (const brick of session.world.inBox(box)) for (const cell of brickCells(brick)) cells.add(cellKey(cell.x, cell.y, cell.z));
+  return (cell) => cells.has(cellKey(cell.x, cell.y, cell.z));
+}
+
+export async function createGameView(
+  container: HTMLElement,
+  options: { style: BrickStyle; webgl: boolean; session: WorldSession; character: string; events: GameViewEvents },
+): Promise<GameView> {
+  const { events } = options;
+  const stage = new Stage(container, events.onFailure, options.webgl);
+  const characters = new CharacterLibrary();
+  let kit: BrickKit | null = null;
+  try {
+    kit = await loadBrickKit(options.style);
+    const ownCharacter = await characters.load(options.character);
+    return await build(container, stage, kit, characters, ownCharacter, options);
+  } catch (error) {
+    stage.dispose();
+    kit?.dispose();
+    throw error;
+  }
+}
+
+async function build(
+  container: HTMLElement,
+  stage: Stage,
+  kit: BrickKit,
+  characters: CharacterLibrary,
+  ownCharacter: Awaited<ReturnType<CharacterLibrary["load"]>>,
+  options: { session: WorldSession; character: string; events: GameViewEvents },
+): Promise<GameView> {
+  const { session, events } = options;
+  const layer = new BrickLayer(kit);
+  const ghost = new GhostBrick(kit);
+  const players = new RemotePlayers(kit, characters);
+  // First person wants a wider view than the orbiting views' 45°.
+  stage.camera.fov = 70;
+  stage.camera.updateProjectionMatrix();
+  stage.scene.add(layer.object, ghost.mesh, players.object);
+
+  for (const brick of session.world.bricks()) layer.set(brick);
+  const unsubscribeBricks = session.onBricks((diff) => {
+    for (const brick of diff.removed) layer.remove(brick.id);
+    for (const brick of diff.added) layer.set(brick);
+  });
+  const unsubscribeActions = session.onAction(({ by, change }) => players.acted(by, change.placed !== null));
+
+  // ---- The player --------------------------------------------------------------
+
+  let mode: Mode = "play";
+  const angle = Math.random() * Math.PI * 2;
+  let body: Body = {
+    x: (0.5 + Math.round(Math.cos(angle) * SPAWN_SPREAD)) * STUD,
+    y: 0,
+    z: (0.5 + Math.round(Math.sin(angle) * SPAWN_SPREAD)) * STUD,
+    vy: 0,
+    onGround: true,
+  };
+  let look: Look = START_LOOK;
+  let facing = look.yaw;
+  const eye = new THREE.Vector3();
+  let aimed: Aimed | null = null;
+  let placing: Ghost | null = null;
+  let aimState = { brick: false, ghost: false };
+  let focusedAt: { x: number; z: number } | null = null;
+
+  const occupied = (candidate: Ghost) => overlapsShown(session, candidate);
+  const raycaster = new THREE.Raycaster();
+  const pointerAt = new THREE.Vector2();
+  const lookingAt = new THREE.Vector3();
+
+  function setMode(next: Mode): void {
+    if (next === mode) return;
+    if (next === "design") {
+      eye.set(body.x, body.y + EYE_HEIGHT, body.z);
+    } else {
+      // The figure lands where the Design camera was looking, or beneath the camera when it looked at nothing.
+      const at = aimed;
+      if (at === null) {
+        body = { x: eye.x, y: Math.max(0, eye.y - EYE_HEIGHT), z: eye.z, vy: 0, onGround: false };
+      } else {
+        const out = BODY_WIDTH / 2 + 0.05;
+        body = { x: at.point.x + at.normal.x * out, y: at.point.y, z: at.point.z + at.normal.z * out, vy: 0, onGround: false };
+      }
+      facing = look.yaw;
+    }
+    // Set before the input lets the pointer go, so the lock's loss is heard as Design mode's.
+    mode = next;
+    input.setMode(next);
+    events.onMode(next);
+  }
+
+  /**
+   * What the player aims at and where the held brick would go: along the view in Play mode (and from a pad),
+   * through the pointer in Design mode.
+   */
+  function aim(pointer: { x: number; y: number } | null, loaded: boolean): void {
+    const reach = mode === "play" ? PLAY_REACH : DESIGN_REACH;
+    raycaster.setFromCamera(pointer === null ? pointerAt.set(0, 0) : pointerAt.set(pointer.x, pointer.y), stage.camera);
+    raycaster.far = reach;
+    const ray = raycaster.ray;
+    const hit = layer.pick(raycaster);
+    aimed = loaded
+      ? nearer(hit === null ? null : { brick: hit.id, point: hit.point, normal: hit.normal, distance: hit.distance }, groundHit(ray.origin, ray.direction, reach))
+      : null;
+    placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, occupied);
+    if (placing === null) ghost.hide();
+    else ghost.show(placing);
+    const nextAim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null };
+    if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost) {
+      aimState = nextAim;
+      events.onAim(nextAim);
+    }
+  }
+
+  function act(action: Action): void {
+    const hand = useHand.getState();
+    // A click acts where the pointer is as it lands, not where it was when the last frame was drawn.
+    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper")) aim(input.pointer(), session.snapshot().loaded);
+    switch (action) {
+      case "place":
+        if (placing !== null) session.place(placing);
+        return;
+      case "remove":
+        if (aimed !== null && aimed.brick !== null) session.remove(aimed.brick);
+        return;
+      case "eyedropper": {
+        const brick = aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
+        if (brick === undefined) return;
+        hand.holdShape(brick.shape);
+        hand.setColor(brick.color);
+        return;
+      }
+      case "turn":
+        hand.turnHeld();
+        return;
+      case "next-shape":
+      case "previous-shape":
+        hand.stepSlot(action === "next-shape" ? 1 : -1);
+        return;
+      case "next-color":
+      case "previous-color":
+        hand.stepColor(action === "next-color" ? 1 : -1);
+        return;
+      case "mode":
+        setMode(mode === "play" ? "design" : "play");
+        return;
+      case "picker":
+      case "menu":
+        events.onMenu(action);
+        return;
+    }
+  }
+
+  const input = createInput(container, {
+    onAction: act,
+    onSlot: (slot) => useHand.getState().selectSlot(slot),
+    onKind: events.onKind,
+    onLockChange: (locked) => events.onLockChange(locked, mode),
+    tool: () => useHand.getState().tool,
+  });
+
+  // ---- Each frame ------------------------------------------------------------------
+
+  let last = performance.now();
+  stage.onFrame(() => {
+    const now = performance.now();
+    const dt = Math.min(MAX_DT, (now - last) / 1000);
+    last = now;
+    const frame = input.read(dt);
+    look = steer(look, frame.look.turn, frame.look.tilt);
+    const loaded = session.snapshot().loaded;
+
+    if (mode === "play") {
+      // The body waits for the world under it before it moves.
+      if (loaded) {
+        const solid = solidAround(session, body);
+        body = freeBody(body, solid);
+        const move = levelMove(look.yaw, frame.move);
+        const speed = frame.run ? RUN_SPEED : WALK_SPEED;
+        body = stepBody(body, { vx: move.x * speed, vz: move.z * speed, jump: frame.jump }, dt, solid);
+      }
+      facing = bodyFacing(facing, look, Math.hypot(frame.move.x, frame.move.y) > 0.1);
+      eye.set(body.x, body.y + EYE_HEIGHT, body.z);
+    } else {
+      const ahead = lookDirection(look);
+      const right = levelMove(look.yaw, { x: 1, y: 0 });
+      const speed = (frame.run ? FAST_FLY_SPEED : FLY_SPEED) * dt;
+      eye.x += (ahead.x * frame.move.y + right.x * frame.move.x) * speed;
+      eye.y = Math.max(LOWEST_EYE, eye.y + (ahead.y * frame.move.y + frame.rise) * speed);
+      eye.z += (ahead.z * frame.move.y + right.z * frame.move.x) * speed;
+      facing = look.yaw;
+    }
+
+    const camera = stage.camera;
+    const direction = lookDirection(look);
+    camera.position.copy(eye);
+    camera.lookAt(lookingAt.set(eye.x + direction.x, eye.y + direction.y, eye.z + direction.z));
+    camera.updateMatrixWorld();
+
+    aim(frame.pointer, loaded);
+
+    players.update(session.remotes, dt);
+
+    const standing = mode === "play" ? { x: body.x, y: body.y, z: body.z } : { x: eye.x, y: eye.y, z: eye.z };
+    const studs = { x: standing.x / STUD, z: standing.z / STUD };
+    if (focusedAt === null || Math.hypot(studs.x - focusedAt.x, studs.z - focusedAt.z) > REFOCUS) {
+      focusedAt = studs;
+      session.setFocus(studs, LOAD_RADIUS);
+    }
+    stage.focus.copy(mode === "play" || aimed === null ? eye : new THREE.Vector3(aimed.point.x, aimed.point.y, aimed.point.z));
+
+    session.setPresence(
+      {
+        mode,
+        character: options.character,
+        position: toGrid(standing),
+        facing,
+        look,
+        aim: mode === "design" && aimed !== null ? toGrid(aimed.point) : null,
+        ghost: placing,
+      },
+      now,
+    );
+  });
+
+  // ---- Before the first frame ---------------------------------------------------------
+
+  // Every kind of thing a frame can hold is in the scene while the pipelines are built: a brick, a figure, another
+  // player's ghost and their aim line. The stand-ins go once they are built.
+  const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0 };
+  layer.set(standIn);
+  ghost.show(standIn);
+  const figure = new Figure(ownCharacter, "");
+  figure.object.position.set(0, 0, -6);
+  stage.scene.add(figure.object);
+  const otherGhost = new GhostBrick(kit);
+  otherGhost.show({ ...standIn, x: 2 });
+  stage.scene.add(otherGhost.mesh);
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1, -6), new THREE.Vector3(0, 0, -4)]), new THREE.LineBasicMaterial());
+  stage.scene.add(line);
+  eye.set(0, EYE_HEIGHT, 0);
+  stage.camera.position.copy(eye);
+  stage.camera.lookAt(0, 0.5, -5);
+  await stage.start();
+  layer.remove(standIn.id);
+  ghost.hide();
+  figure.dispose();
+  otherGhost.dispose();
+  line.removeFromParent();
+  line.geometry.dispose();
+  line.material.dispose();
+
+  const probe: GameProbe = {
+    frames: () => stage.frames,
+    backend: () => stage.backend,
+    bricks: () => layer.size,
+    ready: () => session.snapshot().loaded && stage.frames > 0,
+    mode: () => mode,
+    position: () => toGrid(mode === "play" ? body : eye),
+    look: () => look,
+    ghost: () => placing,
+    remotes: () => players.views(session.remotes),
+    pose(at, next) {
+      look = next;
+      facing = next.yaw;
+      if (mode === "play") body = { x: at.x, y: at.y, z: at.z, vy: 0, onGround: false };
+      else eye.set(at.x, at.y, at.z);
+    },
+  };
+
+  return {
+    probe,
+    input,
+    act,
+    dispose() {
+      unsubscribeBricks();
+      unsubscribeActions();
+      input.dispose();
+      players.dispose();
+      ghost.dispose();
+      stage.dispose();
+      kit.dispose();
+    },
+  };
+}
