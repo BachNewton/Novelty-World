@@ -1,0 +1,121 @@
+# Rehearsing on Colab's free TPU
+
+Google Colab gives this account, free of charge, one TPU v5e chip (`V5E1`: 16 GB on the chip, a 24-core host with 47 GB) or a T4, each started in seconds. It is where a TPU job is rehearsed before it goes to Kaggle's queue of a day (`ideas/tpu.md`), and where a one-chip reading is taken. Whether a chip is given, and for how long, follows rules that can be read and planned on: a daily allowance this account spends, which Colab reports when asked, and a shortage of chips at some hours. `gpu/riskgpu/colab/` drives it from here, run in WSL from `src/projects/risk/gpu/`: `probe.py` says which state the account is in and keeps the record of every ask (`attempts.jsonl`, committed), and `run.py` runs a session's jobs.
+
+Every claim below is marked: **measured**, with the asks in `attempts.jsonl` or the reading it rests on; **documented**, with the Google page or code it comes from; or **inferred**, with the step from the measurements spelled out.
+
+## How we connect
+
+- **Google's own Colab CLI** (`google-colab-cli` 0.8.0, Apache-2.0, github.com/googlecolab/google-colab-cli), in a virtualenv of its own in WSL's `Ubuntu-24.04` (`~/.venvs/colab`), since it runs on Linux and macOS only. The dotfiles' WSL setup script records the install. The owner signed in once with Google's OAuth flow; the token lives in a plain-text file keyring (`keyrings.alt`), as WSL has no desktop keyring.
+- **What it asks.** The CLI speaks Colab's "tunnel" API on `colab.research.google.com/tun/m/`, the requests Colab's own page makes: `assign` (a GET for a token, then a POST that returns a runtime or a refusal), `assignments`, `unassign` and `ccu-info` (the account's usage). Code runs through the runtime's Jupyter kernel (`colab exec`), and files move through its contents API (`colab upload`, `colab download`).
+- **It is meant for this.** Google announced the CLI for "both developers and AI agents" and says it "can easily be used by Claude Code, Codex, and other agents" (developers.googleblog.com, "Introducing the Google Colab CLI"); its README lists "headless automation, and AI agent integrations". Documented. Its README also says Colab's terms of service apply to it.
+- **It is about to change.** The maintainers announced CLI 1.0, which moves to Colab's public API: every user runs `colab auth` again and creates a Google Cloud quota project, and the tunnel API "will likely be turned down soon to prevent abuse" (google-colab-cli issue 289). Documented. The public API names a refusal's reason (`QUOTA_EXCEEDED_USAGE_TIME`, `TOO_MANY_ACTIVE_RUNTIMES`, an accelerator unavailable; Google's VS Code extension, `src/colab/client/v2/index.ts`), where the tunnel answers every refusal with the same code (below). `probe.py` is written against 0.8 and refuses to run on another version; moving it to 1.0 is a job for when 1.0 ships.
+
+## What Colab's terms allow
+
+Colab's FAQ lists what is restricted (research.google.com/colaboratory/faq.html, "Which activities are restricted"). Documented:
+
+- **On every runtime**, among others: "using multiple accounts to work around access or resource usage restrictions" and "employing techniques such as containerization to circumvent anti-abuse policies".
+- **On free runtimes**, which "may be terminated at any time without warning": "remote control such as SSH shells, remote desktops", "bypassing the notebook UI to interact primarily via a web UI", "chess training" and "running distributed computing workers". These apply only without a positive compute-unit balance.
+- **"Colab prioritizes users who are actively programming in a notebook."** Whether a scripted client is ranked lower is not said.
+
+What we do, and so what the tools do: one account; Google's own client; `exec`, `upload` and `download`, never `colab ssh` (a remote shell) on the free tier; no activity faked to hold a runtime; one request an ask, no faster than the record says is worth it (below). **One clause is the owner's to rule on: "chess training".** Our jobs train and search a Risk bot by self-play, which is not chess but is the kind of work Google singled out, and Google says no more than the two words. Until the owner rules, free-tier use stays what it has been: short rehearsals and readings, not training runs. A positive compute-unit balance (Pay As You Go, below) takes the clause away.
+
+## What decides an answer
+
+### How the answers look
+
+Measured over every ask since the CLI was installed on 25 November (`attempts.jsonl`, imported from the CLI's own debug log, `~/.config/colab-cli/colab.log`): 110 refused asks, 10 grants of the chip, 2 of a T4, 2 of a CPU runtime.
+
+- **A grant** answers in one to three seconds, or the POST hangs for minutes while the machine is made ready. The CLI stops waiting after 120 seconds (and asks again up to three more times, 10, 20 and 40 seconds apart), and the runtime may land anyway: five grants of the chip came slowly, and on 1 December a T4 was assigned after the CLI had reported a timeout and was left running unseen. `probe.py` waits 300 seconds for the reply and then reads the list of runtimes assigned.
+- **A refusal** is HTTP 503 in under a second with a JSON body, `{"endpoint": "", "outcome": 2, …}`, never an empty one: the CLI keeps only the status line. Every one of the 110 refusals carries `outcome` 2, whether the allowance was spent or the chips were short, so the answer alone can't tell the two apart. No public source defines the number: Google's VS Code extension asks through the public API, which names its reasons in words.
+- **400** is an accelerator the tier can't have: `V6E1`, nine times. `ccu-info` lists the account's accelerators as eligible (`T4`, `V5E1`) and ineligible (`V6E1`, `L4`, `G4`, `A100`, `H100`), so this needs no asking.
+- **412** is a runtime of that kind already assigned: a second T4 on 25 November, and a chip on 2 December while an unseen one was held. A T4 and the chip were held together on 25 November.
+
+### The daily allowance
+
+- **Colab keeps a free allowance and reports it.** `ccu-info` carries `freeCcuQuotaInfo`: `remainingTokens`, "remaining free usage allowance in milli-CCUs", and `nextRefillTimestampSec`, "Next free quota refill timestamp (epoch) in seconds" (documented: Google's VS Code extension, `src/colab/client/v1/api.ts`, whose status bar turns them into "your server(s) may last up to Xh Ym"). It is in the answer only while a runtime is assigned. The CLI's `colab usage` drops it; `probe.py` keeps it.
+- **A window holds 6 compute units** (measured: 6,000 milli-CU read at the start of the 25 and 29 November windows). The runtimes draw on it at the rates `ccu-info` reported with each assigned alone (measured): **the chip 3.26 compute units an hour, a T4 1.24, a CPU runtime 0.08**. So a whole window is about **1 hour 50 minutes of the chip**, or 4 hours 50 minutes of a T4, or a mix: the chip and the T4 draw on the same allowance. A CPU runtime costs next to nothing.
+- **The window refills 24 hours after it opens.** Colab gives the refill time, and each one read so far fell 24 hours after a runtime was granted at the window's start (measured): 09:15 on 26 November after a T4 at 09:13 on the 25th, 21:16 on 30 November after the chip at 21:15 on the 29th, and 21:31 on 3 December after a runtime that landed at about 21:31 on the 2nd. Inferred from those three: a window opens with the first runtime granted after the last refill, and lasts 24 hours. Whether the whole allowance comes back at once at the refill (one refill time suggests so) is not yet measured: no ask has ever been made at a refill time.
+- **When the allowance runs out, Colab takes the runtime and refuses accelerators until the refill.** Measured on 2 December: the chip's connection dropped at 23:19 and its runtime was gone; the next morning's reading, with nothing used since, put the window at 246 of 6,000 milli-CU left, about four minutes of the chip. On 25 November a T4 was dropped after about 4 hours, its window's use by then about 6.9 compute units at the rates above. A CPU runtime is still granted with the allowance spent (measured at 246 left).
+- **The three long refusal spells were our own allowance, spent by our own use the same day.** Each began when the window's use reached about 6 compute units, and each ended, as far as anyone watched, before its refill:
+
+| Window (UTC) | Used before the refusals, at the rates above | Refused | Refill |
+|---|---|---|---|
+| 25 Nov 09:15 | 6.9: a 4-hour T4 test of how long a session lasts (5.0), half an hour of the chip (1.8) | 43 asks, 22:21 to 06:00 | 26 Nov 09:15 |
+| 29 Nov 21:16 | 6.2: four sessions of the chip, the last 93 minutes of a search reading and a recording | 37 asks, 00:12 to 07:27, from the minute the last was released | 30 Nov 21:16 |
+| 2 Dec 21:31 | 5.75 by Colab's own count: a rehearsal (4.5) and a runtime that landed after the CLI gave up, held unseen for about 23 minutes (1.25, inferred from Colab's count against the record) | 11 asks, 23:19 to 01:24, and one at 20:43 on 3 Dec | 3 Dec 21:31 |
+
+### Spare chips
+
+With the allowance whole, the chip was refused just as it is when spent (measured): on 1 December from 19:58 to 21:03 UTC (9 asks, with nothing used for 44 hours, and a T4 and a CPU runtime granted in the same minutes), and on 2 December from 20:15 to 21:30 UTC (7 asks, inferred whole: the window that opened with 1 December's CPU runtime at 20:08 had refilled at 20:08). Both fell around noon on the US west coast, and every chip Colab has given us was in us-west4 (the runtimes' names). Inferred: the free chips are shared, and at the US's busiest hours none is spare. The chip was granted at 09:12 to 12:10 UTC, 21:15 to 22:40 UTC (a Sunday) and about 21:31 UTC (a Wednesday): too few asks to map the hours yet, and the record grows with every one.
+
+### How long a runtime lives
+
+Google says a free notebook runs "at most 12 hours, depending on availability and your usage patterns", that "runtimes will time out if you are idle", and that without a paid plan "execution will be interrupted when user interaction ceases" (FAQ and pricing page). Documented. Measured: no runtime of ours has ended other than by our own stop or the allowance running out, the longest a T4 at about 4 hours with the CLI's connection open the whole time. For the chip the allowance is the limit: about 1 hour 50 minutes from a whole window. A grant's reply carries `fit`, 1,800 for a T4 and 3,600 for the chip, which no source defines; an idle timeout in seconds is a guess.
+
+## Which state we are in, and when to ask
+
+```bash
+python -m riskgpu.colab.probe status --quota    # ~/.venvs/colab/bin/python, in WSL
+```
+
+It reads the account, and with nothing assigned holds a CPU runtime for about five seconds to read the allowance, then says one of:
+
+| State | What it means | When to ask |
+|---|---|---|
+| `ask` | nothing in the record says no | now |
+| `spent` | under six minutes of the chip left in this window | at the refill time it prints, not before |
+| `no-chip` | refused within two hours with the allowance there | every half hour |
+| `assigned` | a runtime of that kind is held now | not: use it or release it |
+| `entitled-not` | the tier can't have it | never |
+
+**Asking.** Nothing says an ask counts against the account: Google's terms and code are silent on it, and Google's own VS Code client reads the account every minute while it is connected. But a spent allowance comes back only at its refill, so an ask before it is wasted: the drivers sent 430 refused POSTs, most of them on the two long nights, asking a question the allowance had already answered. So: one POST an ask (`probe.py ask`), never the CLI's three retries, which add nothing a minute later; no ask before the refill when spent; one every half hour when the chips are short. `run.py` asks at that cadence by itself.
+
+## A session
+
+```bash
+python -m riskgpu.colab.run <name> [--accelerator V5E1] [--hours 10] [--ship <path> ...] \
+    --job "<module> <its arguments>" [--job ...]
+```
+
+- **`run.py`** asks at the record's cadence for up to `--hours`; once granted it ships the GPU package's code, the board, the blitz tables and every `--ship` path as one archive in 16 MB parts (larger single uploads through the CLI have failed), runs the jobs in turn as `python -m <module>` in the runtime's copy of `gpu/`, each in its own working folder, and brings each job's files home to `runs/colab/<name>/<i>/` as it ends, before the next starts. It releases the runtime at the end and records every ask, grant and end. Exit 0 is every job run; 3, no runtime within the hours; 5, the runtime lost part way, the finished jobs home; 6, a job failed and the rest ran.
+- **What survives a cut: only what has come home.** A runtime Colab takes back is gone with its disk. So a job writes what it keeps into its working folder, and a long job saves its place there and prints as it goes.
+
+The playbook, each line from something that went wrong:
+
+1. **Read the state before asking** (`status --quota`). A night of asks before a refill is a night lost: two were.
+2. **One session a window, planned as a block.** About 1 hour 30 minutes of the chip from a whole window, leaving the four minutes Colab cut at. Each new session ships the code again and recompiles every program (16 to 113 seconds each, measured in `ideas/tpu.md`); 29 November's window was spent in four sessions, and 2 December saw six runtimes.
+3. **Nothing else on the account that window.** The chip and a T4 draw on one allowance: the 25 November T4 test spent five of that day's six compute units, and the chip was refused all night.
+4. **Stage the jobs before the chip is granted**, cheapest and most decisive first, so a cut costs the last and least: `run.py`'s `--job`s, in order.
+5. **Never leave a runtime nobody asked for.** A grant can land after the client has given up; one held unseen on 2 December spent a fifth of that window. After any ask that timed out, `colab sessions` shows it, and `colab stop` releases it (`probe.py` checks by itself).
+6. **A job that is silent for long is a job lost.** `colab exec` gives up on a job that prints nothing for its `--timeout` (30 seconds by default): 29 November's recording, run with 3,000, was dropped after 50 silent minutes of the chip, and its output never came home. `run.py` waits without that limit, so a job prints its progress and bounds its own time (`record.py --hours`), or a hung one holds the chip until the allowance ends.
+7. **A Kaggle-bound job is rehearsed on Kaggle's software**: JAX 0.11.2 with libtpu 0.0.48.1, the pair `tpu/session.py` installs, at one Kaggle chip's share of the batch. Colab's own libtpu (0.0.50) compiled the trainer that Kaggle's old one blew up on (`ideas/tpu.md`), so a rehearsal on Colab's stock software would have passed the job that died.
+
+## When refused
+
+- **`spent`:** the chip is back at the printed refill time; do the work that needs no chip until then, and stage the session.
+- **`no-chip`:** ask every half hour (`run.py --hours` does it), or plan the session for the US night; chips were granted there.
+- **A rehearsal that can't wait for either:** the CPU over eight simulated devices catches logic, shapes, resume and the host memory of tracing (the tests run there); only a real chip with Kaggle's libtpu catches the compile faults that cost Kaggle sessions.
+
+## Is the free tier the right rehearsal machine?
+
+**The question:** where is a TPU job rehearsed before it goes to Kaggle's queue of a day?
+
+What a rehearsal must catch decides it. The two Kaggle sessions that died were killed by the old libtpu's compile blowing up the host's memory: only a real TPU running Kaggle's libtpu shows that, and it compiled cleanly on eight simulated CPU devices and on Colab's own libtpu. Everything else that has failed a TPU run first (shapes, logic, resume, the batch a chip's memory holds) shows on the CPU or on any chip. JAX on CUDA, on the eGPU or Modal, is a different XLA backend and can't catch a libtpu fault, so it would only repeat what the CPU tests already catch.
+
+| Option | Cost | What it buys | Main risk |
+|---|---|---|---|
+| **A. The free tier, read and planned** (this doc) | nothing | about 1 hour 50 minutes of the chip a day, at a refill time read in advance, started in seconds | no chip spare around US midday (two spells of an hour or more seen); the "chess training" clause |
+| **B. Pay As You Go** | €11.61 for 100 compute units, or €53.02 for 500, expiring after 90 days (the signup page, for this account) | about 30 hours of the chip per 100 units at the free tier's rate (the paid rate is unread), Google's "increased compute availability", and none of the free tier's restrictions | money; chips are still "not guaranteed" |
+| **C. No Colab** | nothing | the CPU tests, then the first minutes of a Kaggle session as the rehearsal | a day in the queue for each fault only a chip shows: two and a half days went that way |
+
+**Recommendation: A, run by this playbook.** A rehearsal needs minutes to an hour of the chip, and the allowance gives that every day at a time we can read; the refusals that cost the most were our own use, which the playbook ends. **B the moment** the owner reads "chess training" as covering our work, or a rehearsal the plan waits on is refused for short chips on two days running. What would change the recommendation: an ask at a refill time refused with the allowance read whole, more than once, which would mean the window isn't what the record says.
+
+**Needed from the owner:** a ruling on the "chess training" clause for Risk bot work on the free tier.
+
+## Open questions, and the reading that settles each
+
+- **Whether the whole allowance returns at the refill.** The first ask at a refill time, with `status --quota` after it.
+- **The hours the chips run short.** The record, as asks accumulate; nothing needs running for it.
+- **What `outcome` 2 means, and what `fit` is.** Moot once CLI 1.0's public API names its reasons.

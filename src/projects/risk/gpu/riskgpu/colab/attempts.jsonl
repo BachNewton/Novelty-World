@@ -1,0 +1,165 @@
+{"at": "2026-11-25T09:10:25Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "cli-log"}
+{"at": "2026-11-25T09:11:04Z", "kind": "ask", "accelerator": "T4", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "gpu-t4-s-usw1b3-26zz1pxqt4aa2"}
+{"at": "2026-11-25T09:13:37Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "gpu-t4-s-usw1b3-26zz1pxqt4aa2"}
+{"at": "2026-11-25T09:14:01Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-y26grno20toq"}
+{"at": "2026-11-25T09:14:14Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-y26grno20toq"}
+{"at": "2026-11-25T09:14:54Z", "kind": "ask", "accelerator": "T4", "via": "cli-log", "posts": 0, "answer": "too-many", "http": 412, "note": "corrected by hand: two CLI processes interleaved in the log here; the CLI printed 'Allocation refused (precondition failed)' while the first T4 was still assigned"}
+{"at": "2026-11-25T09:15:33Z", "kind": "account", "rate": 1.24, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 6000, "refill_at": "2026-11-26T09:15:36Z", "via": "cli-log"}
+{"at": "2026-11-25T09:16:05Z", "kind": "account", "rate": 1.24, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 6000, "refill_at": "2026-11-26T09:15:36Z", "via": "cli-log"}
+{"at": "2026-11-25T09:18:53Z", "kind": "account", "rate": 1.24, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 6000, "refill_at": "2026-11-26T09:15:36Z", "via": "cli-log"}
+{"at": "2026-11-25T09:19:10Z", "kind": "ask", "accelerator": "T4", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "gpu-t4-s-use1c0-a9orf0evix3y"}
+{"at": "2026-11-25T09:19:21Z", "kind": "account", "rate": 1.24, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 6000, "refill_at": "2026-11-26T09:15:36Z", "via": "cli-log"}
+{"at": "2026-11-25T09:52:39Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-3hwnl8swruuqg"}
+{"at": "2026-11-25T10:25:22Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-3hwnl8swruuqg"}
+{"at": "2026-11-25T13:22:10Z", "kind": "end", "how": "lost", "via": "cli-log"}
+{"at": "2026-11-25T22:21:18Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T22:24:33Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T22:27:48Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T22:31:13Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "cli-log"}
+{"at": "2026-11-25T22:31:24Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T22:42:39Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T22:53:54Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T23:05:09Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T23:16:24Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T23:27:39Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T23:38:54Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-25T23:50:09Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T00:01:26Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T00:12:50Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T00:24:16Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T00:35:43Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T00:47:10Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T00:58:38Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T01:10:07Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T01:21:37Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T01:33:08Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T01:44:39Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T01:56:11Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T02:07:44Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T02:19:14Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T02:30:44Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T02:42:18Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T02:53:52Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T03:05:28Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T03:17:05Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T03:28:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T03:40:26Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T03:52:07Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T04:03:46Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T04:15:22Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T04:27:00Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T04:38:41Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T04:50:24Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T05:02:07Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T05:13:52Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T05:25:37Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T05:37:20Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T05:49:06Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T06:00:51Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-26T06:41:54Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "cli-log"}
+{"at": "2026-11-29T21:15:29Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-1ot38vpovlqx5"}
+{"at": "2026-11-29T21:16:26Z", "kind": "account", "rate": 3.26, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 6000, "refill_at": "2026-11-30T21:16:26Z", "via": "cli-log"}
+{"at": "2026-11-29T21:18:34Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-1ot38vpovlqx5"}
+{"at": "2026-11-29T21:30:19Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-26zb3pn1zxn4m"}
+{"at": "2026-11-29T21:37:45Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-26zb3pn1zxn4m"}
+{"at": "2026-11-29T21:51:55Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-36dt57z4ms8db"}
+{"at": "2026-11-29T22:02:13Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-36dt57z4ms8db"}
+{"at": "2026-11-29T22:38:33Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-1v0iari3j8ww3"}
+{"at": "2026-11-30T00:11:25Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-1v0iari3j8ww3"}
+{"at": "2026-11-30T00:12:05Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T00:14:23Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T00:26:39Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T00:38:51Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T00:51:18Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T01:03:44Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T01:16:17Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T01:28:47Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T01:41:13Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T01:53:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T02:06:05Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T02:18:23Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T02:30:37Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T02:42:55Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T02:55:11Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T03:07:27Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T03:19:43Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T03:31:57Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T03:44:13Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T03:56:29Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T04:08:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T04:21:02Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T04:33:18Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T04:45:34Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T04:57:58Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T05:10:28Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T05:22:59Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T05:35:30Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T05:48:02Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T06:00:32Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T06:13:01Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T06:25:28Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T06:37:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T06:50:01Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T07:02:17Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T07:14:33Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-11-30T07:26:49Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T19:58:27Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:00:05Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:01:25Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T20:06:48Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "cli-log"}
+{"at": "2026-12-01T20:06:50Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:08:31Z", "kind": "ask", "accelerator": "NONE", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "m-s-use4a1-17y55lv90zrqb"}
+{"at": "2026-12-01T20:08:35Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "m-s-use4a1-17y55lv90zrqb"}
+{"at": "2026-12-01T20:08:37Z", "kind": "ask", "accelerator": "T4", "via": "cli-log", "posts": 0, "answer": "no-answer", "note": "the POST got no reply in 120 s but Colab assigned the T4 anyway (gpu-t4-s-euw4b0-2fbjf3dj2uk0c, listed by `colab sessions` at 20:13); `colab stop` couldn't name it, so the record has no end for it"}
+{"at": "2026-12-01T20:10:51Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T20:10:53Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:11:07Z", "kind": "ask", "accelerator": "T4", "via": "cli-log", "posts": 0, "answer": "no-answer"}
+{"at": "2026-12-01T20:12:22Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:13:21Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T20:13:22Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:13:43Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T20:24:41Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:26:01Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T20:37:00Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:38:24Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T20:49:19Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T20:50:43Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-01T21:01:39Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-01T21:03:03Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-02T09:12:01Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 0, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-3mugptpu7zc7v"}
+{"at": "2026-12-02T09:17:25Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-3mugptpu7zc7v"}
+{"at": "2026-12-02T09:18:09Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-1q3u0cfpxi6if"}
+{"at": "2026-12-02T09:26:43Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-1q3u0cfpxi6if"}
+{"at": "2026-12-02T09:38:26Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 0, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-2610jw2vg0yki"}
+{"at": "2026-12-02T09:43:18Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-2610jw2vg0yki"}
+{"at": "2026-12-02T11:48:04Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 0, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-2lai3wr2brore", "late": true}
+{"at": "2026-12-02T11:53:48Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 0, "answer": "no-answer"}
+{"at": "2026-12-02T11:56:05Z", "kind": "ask", "accelerator": "V6E1", "via": "cli-log", "posts": 1, "answer": "not-entitled", "http": 400}
+{"at": "2026-12-02T12:10:35Z", "kind": "end", "how": "stopped", "via": "cli-log", "endpoint": "tpu-v5e1-s-r-usw4a0-2lai3wr2brore"}
+{"at": "2026-12-02T20:03:26Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T20:15:41Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T20:28:02Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T20:40:19Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T20:52:49Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T21:05:19Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T21:17:49Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T21:30:19Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 3, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T21:45:02Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "too-many", "http": 412}
+{"at": "2026-12-02T21:56:09Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 1, "answer": "granted", "endpoint": "tpu-v5e1-s-r-usw4a0-pj7zvtfe7mk0"}
+{"at": "2026-12-02T23:19:11Z", "kind": "end", "how": "lost", "via": "cli-log"}
+{"at": "2026-12-02T23:19:44Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T23:32:16Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T23:44:49Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-02T23:57:19Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T00:09:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T00:22:15Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T00:34:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T00:47:15Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T00:59:45Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T01:12:15Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T01:24:44Z", "kind": "ask", "accelerator": "V5E1", "via": "cli-log", "posts": 4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T20:43:05Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T20:43:32Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "probe"}
+{"at": "2026-12-03T20:43:34Z", "kind": "ask", "accelerator": "NONE", "via": "probe", "seconds": 3.0, "answer": "granted", "endpoint": "m-s-usw1c3-1jb6vi3ctcry2"}
+{"at": "2026-12-03T20:43:38Z", "kind": "account", "rate": 0.08, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 246, "refill_at": "2026-12-03T21:31:12Z", "via": "probe"}
+{"at": "2026-12-03T20:43:39Z", "kind": "end", "how": "stopped", "endpoint": "m-s-usw1c3-1jb6vi3ctcry2", "via": "probe"}
