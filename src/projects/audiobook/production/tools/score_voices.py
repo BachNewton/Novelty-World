@@ -6,7 +6,7 @@ Energy in the highs reads as clarity, but hiss, breath and rasp put energy there
 Those are noise-like, so a voice whose highs are too flat counts as fuzzy, whatever
 its clarity, and can't score above FUZZY_SCORE.
 
-Run in WSL: ~/.venvs/nana-breeze/bin/python tools/score_voices.py casting/<batch>.yaml
+Run in WSL: ~/.venvs/breeze/bin/python tools/score_voices.py casting/<batch>.yaml
 """
 import json
 import sys

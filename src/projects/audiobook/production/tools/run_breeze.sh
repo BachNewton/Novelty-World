@@ -11,7 +11,7 @@ mkdir -p "$OUT"
 : >"$LOG"
 for attempt in $(seq 1 20); do
   rm -f "$OUT"/*.part.wav
-  ~/.venvs/nana-breeze/bin/python "$SCRIPT" "$@" >>"$LOG" 2>&1 &
+  ~/.venvs/breeze/bin/python "$SCRIPT" "$@" >>"$LOG" 2>&1 &
   pid=$!
   progress() { echo "$(ls "$OUT"/*.wav 2>/dev/null | grep -vc part) $(stat -c %s "$LOG")"; }
   last=$(progress); idle=0

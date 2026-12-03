@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path.home() / ".venvs" / "nana-breeze-src"))
+sys.path.insert(0, str(Path.home() / ".venvs" / "breeze-src"))
 
 from breeze_infer.runtime import (  # noqa: E402
     load_runtime, resolve_device, set_all_seeds, update_generation_config_for_breeze,
