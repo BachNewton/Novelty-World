@@ -12,6 +12,10 @@ A bot that has mastered Risk and beats any human player (`learned-bot.md`, its b
 - **The odds, as distributions.** Its dice and its blitz outcomes are sampled and compared with the reference's tables within sampling error.
 - **The harness is the backstop.** A net trained there is measured on the reference engine like any other; a training engine that taught the wrong game shows as strength lost there.
 
+## Google's TPU Research Cloud: applied, on its waitlist
+
+Google gives accepted projects free Cloud TPU quota in their own Google Cloud project, for a time, with JAX among the supported frameworks (`sites.research.google/trc`). Participants are expected to share what the TPUs supported (open-source code, a report or a paper) and to give Google feedback; the TPUs are free and the small VM and storage that drive them are not. The programme says it is oversubscribed and takes expressions of interest for a possible later place, **one submission a person**, with no status updates. The owner's was submitted on 2026-12-03, under his own Google account, as an independent open-source project: this line's JAX engine, trainer and search, and the rollout recordings and training the plateau's next step needs. So it is not applied for again; if a place comes, Google writes to that account, and nothing is planned on it until then.
+
 ## What a TPU is, and what Kaggle offers
 
 A TPU is Google's chip for neural-network work: very fast at large batched matrix multiplication. It is programmed through the XLA compiler, usually from JAX (PyTorch can target it through torch_xla). XLA compiles a fixed computation, so shapes are known ahead of time, and the chips compute natively in 32-bit types; 64-bit integers are emulated.
