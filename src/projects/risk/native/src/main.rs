@@ -1,4 +1,5 @@
 mod games;
+mod lookahead;
 mod sweep;
 
 use risk_native::decide::check_file;
@@ -31,6 +32,13 @@ const USAGE: &str = "usage:
                     [--prefix P] [--base native-v1] [--turns T] [--workers W]
                     [--in-seeds S] [--out-seeds S]  (one-in, one-out groups seeded S-1, S-2...: a gauntlet's own)
                                                  map native-v1's rule-v6.1 settings against the base
+  risk-native net-bench --weights <name> --positions <file.json> [--batch B] [--rounds R]
+                                                 run the net over positions R times, B at a time, and
+                                                 print its rows and seconds, as JSON
+  risk-native lookahead-stats --bot <lookahead-v1 label> --field <label> --seeds <prefix> --count N
+                    [--players P] [--turns T] [--workers W]
+                                                 the searcher alone among the field: its wins, and its
+                                                 search's overrules and rows of the net
   risk-native sweep-report <results.jsonl...> [--json <out.json>]
                                                  sum sweep results by point: cap rates, win shares, Elo";
 
@@ -58,6 +66,8 @@ fn main() -> ExitCode {
         Some("agree-log") => agree_log(&args[1..]),
         Some("sweep") => sweep::sweep(&args[1..]),
         Some("sweep-report") if args.len() > 1 => sweep::report(&args[1..]),
+        Some("net-bench") => net_bench(&args[1..]),
+        Some("lookahead-stats") => lookahead::stats(&args[1..]),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -361,6 +371,45 @@ fn agree_log(args: &[String]) -> Result<(), String> {
             println!("  d{d} (turn {turn}): plays {mine:?}, the game {played:?}");
         }
     }
+    Ok(())
+}
+
+/// The net's pass timed over fixed positions (`net::bench`), for a paired ratio against another
+/// implementation on the same positions: the weights are loaded and the positions read before the
+/// clock starts.
+fn net_bench(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+    };
+    let weights = flag("--weights").ok_or("net-bench needs --weights")?;
+    let positions = flag("--positions").ok_or("net-bench needs --positions")?;
+    let batch: usize = flag("--batch")
+        .map_or(Ok(1), |b| b.parse())
+        .map_err(|e| format!("--batch: {e}"))?;
+    let rounds: usize = flag("--rounds")
+        .map_or(Ok(1), |r| r.parse())
+        .map_err(|e| format!("--rounds: {e}"))?;
+    let net = risk_native::net::network::Net::load(&risk_native::net::weights::named(weights)?)?;
+    let text = std::fs::read_to_string(positions).map_err(|e| format!("{positions}: {e}"))?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let positions = risk_native::net::bench::read_positions(&v)?;
+    let started = Instant::now();
+    let mut check = 0.0;
+    for _ in 0..rounds {
+        check += risk_native::net::bench::run(&net, &positions, batch);
+    }
+    let seconds = started.elapsed().as_secs_f64();
+    println!(
+        "{}",
+        serde_json::json!({
+            "rows": positions.len() * rounds,
+            "multiplyAdds": net.trunk_work() * (positions.len() * rounds) as u64,
+            "seconds": seconds,
+            "check": check,
+        })
+    );
     Ok(())
 }
 

@@ -1,0 +1,503 @@
+//! lookahead-v1 (`ideas/lookahead-v1.md`): net-v1 playing through a rollout search over its own
+//! most likely moves, the GPU tool's search (`gpu/riskgpu/selfplay/search.py`, whose docstring is
+//! the specification) as a bot.
+//!
+//! At a decision of a searched kind, unless one move is forced or the first choice holds
+//! `skip_mass` of the probability, the candidates are the first choice (the pick's main choice and
+//! its most likely amount: the raw net's move), then the most likely of the rest of the grid of the
+//! K most likely main choices by their K most likely amounts. Each is played in R worlds built from
+//! the seat's view (`sim.rs`), the cards it can't see dealt afresh in each; copy r of every
+//! candidate is the same world, its dice and its sampling the same stream (common random numbers).
+//! After the candidate's move every seat plays the net's sampled move until the leaf, which is
+//! scored by the net's value for the searcher, or by the real score where the game ended, the
+//! searcher fell or the cap passed. The best mean is played if it beats the first choice's by more
+//! than the margin. Every stream is seeded from the bot's own seed for the decision, so the same
+//! seed and position give the same move; the work is counted in rows of the net.
+
+#[cfg(test)]
+mod tests;
+
+use crate::bot::{Bot, BotInput};
+use crate::engine::{Game, Move, Options, Phase, Seat};
+use crate::net::actions::{amount_buckets, decode, legal_main};
+use crate::net::network::{Net, TOKENS};
+use crate::net::observe::{observe, Observation, Position, TurnLog};
+use crate::net::{argmax, sample_index, weigh_ends, Pick};
+use crate::rng::Rng;
+use crate::sim::{build_world, read_history, sample_hidden};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+
+/// Where a rollout ends and is scored by the net's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Leaf {
+    /// The searcher deciding again in a later turn of its own (its own view, slot 0).
+    Own,
+    /// N player-turns ended, counting the one under way (`turn` is 1).
+    Turns(u32),
+    /// The game's end or cap.
+    End,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Knobs {
+    pub weights: String,
+    pub pick: Pick,
+    /// Candidates.
+    pub k: usize,
+    /// Rollouts a candidate.
+    pub r: usize,
+    pub margin: f32,
+    pub leaf: Leaf,
+    /// Searched decision kinds: reinforce, attack, occupy, fortify.
+    pub kinds: [bool; 4],
+    /// A first choice this likely is played unsearched; 0 searches nothing (the raw net).
+    pub skip_mass: f64,
+    /// Player-turns before the game is cut: what a clock net counts down to, where a rollout stops.
+    pub cap: u32,
+}
+
+impl Knobs {
+    /// The plain label's: t4c's average, three candidates, six rollouts, as the GPU's readings.
+    pub fn plain() -> Knobs {
+        Knobs {
+            weights: "t4c-ema100-200".into(),
+            pick: Pick::Argmax,
+            k: 3,
+            r: 6,
+            margin: 0.02,
+            leaf: Leaf::Own,
+            kinds: [true, true, false, false],
+            skip_mass: 0.95,
+            cap: 600,
+        }
+    }
+
+    /// The plain label's knobs with a tuned label's JSON over them:
+    /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own",
+    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600}`.
+    pub fn parse(json: &str) -> Result<Knobs, String> {
+        let v: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
+        let o = v
+            .as_object()
+            .ok_or_else(|| format!("lookahead-v1~{json}: not an object"))?;
+        let mut k = Knobs::plain();
+        for (key, value) in o {
+            let bad = || format!("lookahead-v1~{json}: {key} can't be {value}");
+            let int = || value.as_u64().filter(|&n| n >= 1).ok_or_else(bad);
+            match key.as_str() {
+                "weights" => k.weights = value.as_str().ok_or_else(bad)?.into(),
+                "pick" => k.pick = Pick::parse(value.as_str().ok_or_else(bad)?)?,
+                "k" => k.k = int()? as usize,
+                "r" => k.r = int()? as usize,
+                "margin" => k.margin = value.as_f64().ok_or_else(bad)? as f32,
+                "skipMass" => k.skip_mass = value.as_f64().ok_or_else(bad)?,
+                "cap" => k.cap = int()? as u32,
+                "leaf" => {
+                    let s = value.as_str().ok_or_else(bad)?;
+                    k.leaf = match s {
+                        "own" => Leaf::Own,
+                        "end" => Leaf::End,
+                        "turn" => Leaf::Turns(1),
+                        _ => Leaf::Turns(
+                            s.strip_prefix("turns:")
+                                .and_then(|n| n.parse().ok())
+                                .filter(|&n| n >= 1)
+                                .ok_or_else(bad)?,
+                        ),
+                    }
+                }
+                "kinds" => {
+                    k.kinds = [false; 4];
+                    for kind in value.as_str().ok_or_else(bad)?.split(',') {
+                        let at = ["reinforce", "attack", "occupy", "fortify"]
+                            .iter()
+                            .position(|&n| n == kind)
+                            .ok_or_else(bad)?;
+                        k.kinds[at] = true;
+                    }
+                }
+                _ => return Err(format!("lookahead-v1~{json}: no knob \"{key}\"")),
+            }
+        }
+        Ok(k)
+    }
+}
+
+/// What a bot's searches have cost and done, summed over its decisions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// Decisions searched, by kind (reinforce, attack, occupy, fortify).
+    pub searched: [u64; 4],
+    /// Searched decisions whose move the search changed.
+    pub overruled: [u64; 4],
+    /// Decisions of a searched kind played unsearched (forced, or a first choice past `skip_mass`).
+    pub skipped: [u64; 4],
+    /// Rows of the net: the decisions' own, the rollouts' and the leaves'.
+    pub rows_decision: u64,
+    pub rows_rollout: u64,
+    pub rows_leaf: u64,
+}
+
+impl Tally {
+    pub fn add(&mut self, o: &Tally) {
+        for i in 0..4 {
+            self.searched[i] += o.searched[i];
+            self.overruled[i] += o.overruled[i];
+            self.skipped[i] += o.skipped[i];
+        }
+        self.rows_decision += o.rows_decision;
+        self.rows_rollout += o.rows_rollout;
+        self.rows_leaf += o.rows_leaf;
+    }
+}
+
+/// Every net a process has loaded, by weight set: a game seats its bots afresh, and the net is
+/// read once.
+static NETS: LazyLock<Mutex<HashMap<String, Arc<Net>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub fn net(weights: &str) -> Result<Arc<Net>, String> {
+    let mut nets = NETS.lock().unwrap();
+    if let Some(n) = nets.get(weights) {
+        return Ok(n.clone());
+    }
+    let n = Arc::new(Net::load(&crate::net::weights::named(weights)?)?);
+    nets.insert(weights.to_string(), n.clone());
+    Ok(n)
+}
+
+pub struct LookaheadV1 {
+    pub knobs: Knobs,
+    net: Arc<Net>,
+    tally: RefCell<Tally>,
+}
+
+impl LookaheadV1 {
+    pub fn new(knobs: Knobs) -> Result<LookaheadV1, String> {
+        if knobs.k > 64 || knobs.r > 4096 {
+            return Err(format!(
+                "lookahead-v1: {} candidates and {} rollouts is past any budget",
+                knobs.k, knobs.r
+            ));
+        }
+        let net = net(&knobs.weights)?;
+        Ok(LookaheadV1 {
+            knobs,
+            net,
+            tally: RefCell::new(Tally::default()),
+        })
+    }
+
+    pub fn tally(&self) -> Tally {
+        *self.tally.borrow()
+    }
+}
+
+fn kind_of(options: &Options) -> usize {
+    match options {
+        Options::Reinforce(_) => 0,
+        Options::Attack(_) => 1,
+        Options::Occupy { .. } => 2,
+        Options::Fortify(_) => 3,
+    }
+}
+
+/// `log softmax` over the allowed entries, `-inf` elsewhere, in float64.
+fn log_softmax(z: &[f32], allowed: Option<&[bool]>) -> Vec<f64> {
+    let ok = |i: usize| allowed.is_none_or(|a| a[i]);
+    let max = z
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| ok(i))
+        .map(|(_, &v)| v as f64)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let sum: f64 = z
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| ok(i))
+        .map(|(_, &v)| crate::jsmath::exp(v as f64 - max))
+        .sum();
+    let lse = max + crate::jsmath::log(sum);
+    z.iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            if ok(i) {
+                v as f64 - lse
+            } else {
+                f64::NEG_INFINITY
+            }
+        })
+        .collect()
+}
+
+/// The indices of the `n` largest allowed entries, largest first, the lower index first among equals.
+fn top(z: &[f32], allowed: impl Fn(usize) -> bool, n: usize) -> Vec<usize> {
+    let mut idx: Vec<usize> = (0..z.len()).filter(|&i| allowed(i)).collect();
+    idx.sort_by(|&a, &b| z[b].total_cmp(&z[a]).then(a.cmp(&b)));
+    idx.truncate(n);
+    idx
+}
+
+/// A world's board as `decode` reads it.
+fn boards(g: &Game) -> (&[Seat; 42], &[i32; 42]) {
+    (&g.owner, &g.armies)
+}
+
+/// `env.scores`' win reward for `seat` in a game that just ended for it: +1 for the win, the other
+/// places linear from 0 (second) to −1 (last); a capped game's survivors by their number left, less
+/// a half.
+fn real_score(g: &Game, seat: Seat, cap: u32) -> Option<f32> {
+    let n = g.players as f32;
+    let alive = (0..g.players as usize)
+        .filter(|&s| !g.eliminated[s])
+        .count() as f32;
+    let score = |p: f32| {
+        if p <= 1.0 {
+            1.0
+        } else {
+            -(p - 2.0) / (n - 2.0)
+        }
+    };
+    if g.phase == Phase::GameOver {
+        // The searcher won, or fell to the move that ended the game, second.
+        return Some(if g.winner == Some(seat) {
+            1.0
+        } else {
+            score(2.0)
+        });
+    }
+    if g.eliminated[seat as usize] {
+        // Checked after every move, so the searcher fell to the last one: its place is the
+        // number left and itself.
+        return Some(score(alive + 1.0));
+    }
+    (g.turn > cap).then(|| (score(alive) - 0.5).max(-1.0))
+}
+
+/// One copy of a candidate's rollout.
+struct Copy {
+    game: Game,
+    log: TurnLog,
+    rng: Rng,
+    candidate: usize,
+    score: Option<f32>,
+}
+
+impl Bot for LookaheadV1 {
+    fn decide(&self, input: &BotInput) -> Move {
+        let k = &self.knobs;
+        let net = &*self.net;
+        let record = read_history(input.view, input.history)
+            .unwrap_or_else(|e| panic!("lookahead-v1 can't read its seat's history: {e}"));
+        let log = TurnLog::read(input.history);
+        let position = Position::from_input(input, &record, log);
+        let obs = observe(&position, net.clock, net.graph, k.cap);
+        let legal = legal_main(input.options);
+        let y = net.trunk(&[&obs]);
+        let z = net.main_logits(&y, &legal);
+        let mut tally = self.tally.borrow_mut();
+        tally.rows_decision += 1;
+        let mut sampler = (k.pick == Pick::Sample).then(|| Rng::from_seed(input.seed));
+        let main0 = match (k.pick, &mut sampler) {
+            (Pick::WeighEnds, _) => weigh_ends(&z, &legal),
+            (_, Some(rng)) => sample_index(&z, rng.next(), Some(&legal)),
+            _ => argmax(&z, Some(&legal)),
+        };
+        let za0 = net.amount_logits(&y, main0);
+        let a0 = match &mut sampler {
+            Some(rng) => sample_index(&za0, rng.next(), None),
+            None => argmax(&za0, None),
+        };
+        let view = input.view;
+        let me = view.active;
+        let mut owner = [0; 42];
+        let mut armies = [0; 42];
+        for (t, tv) in view.territories.iter().enumerate() {
+            owner[t] = tv.owner;
+            armies[t] = tv.armies;
+        }
+        let first = decode(main0, a0, input.options, me, &owner, &armies);
+
+        let kind = kind_of(input.options);
+        if !k.kinds[kind] {
+            return first;
+        }
+        let lp_main = log_softmax(&z, Some(&legal));
+        let lp_a0 = log_softmax(&za0, None);
+        let p_first = (lp_main[main0] + lp_a0[a0]).exp();
+        let legal_count = legal.iter().filter(|&&l| l).count();
+        let forced = legal_count == 1 && amount_buckets(main0) == 1;
+        if forced || p_first >= k.skip_mass {
+            tally.skipped[kind] += 1;
+            return first;
+        }
+
+        // The candidates: the first choice, then the most likely of the grid of the K most likely
+        // main choices by their K most likely amounts.
+        let mut mains = vec![main0];
+        mains.extend(top(&z, |i| legal[i] && i != main0, k.k - 1));
+        let mut cells: Vec<(f64, usize, usize)> = Vec::new(); // (joint log-probability, main, amount)
+        for (mi, &m) in mains.iter().enumerate() {
+            let za = if m == main0 {
+                za0.clone()
+            } else {
+                net.amount_logits(&y, m)
+            };
+            let la = log_softmax(&za, None);
+            let a_first = argmax(&za, None);
+            let mut amounts = vec![a_first];
+            amounts.extend(top(&za, |i| i != a_first, k.k - 1));
+            for (ai, &a) in amounts.iter().enumerate() {
+                let joint = if mi == 0 && ai == 0 {
+                    f64::INFINITY
+                } else {
+                    lp_main[m] + la[a]
+                };
+                cells.push((joint, m, a));
+            }
+        }
+        // The first cell is the pick's main choice with its most likely amount: under a sampled
+        // pick the first choice's amount may be another, so the first candidate is the move played.
+        cells.sort_by(|x, y| y.0.total_cmp(&x.0));
+        cells.truncate(k.k);
+        let mut candidates: Vec<Move> = vec![first];
+        candidates.extend(
+            cells
+                .iter()
+                .skip(1)
+                .map(|&(_, m, a)| decode(m, a, input.options, me, &owner, &armies)),
+        );
+
+        // The rollouts, every copy of every candidate side by side.
+        let seat = input.seat;
+        let turn0 = view.turn;
+        let mut copies: Vec<Copy> = Vec::with_capacity(candidates.len() * k.r);
+        for r in 0..k.r {
+            let hidden = sample_hidden(
+                view,
+                &record,
+                &mut Rng::from_seed(&format!("{}|hidden|{r}", input.seed)),
+            );
+            let world = build_world(view, &record, &hidden, &format!("{}|dice|{r}", input.seed));
+            for (c, &mv) in candidates.iter().enumerate() {
+                let mut game = world;
+                let mut log = log;
+                game.apply_with(seat, mv, &mut log)
+                    .unwrap_or_else(|e| panic!("lookahead-v1's candidate {mv:?} is illegal: {e}"));
+                copies.push(Copy {
+                    game,
+                    log,
+                    rng: Rng::from_seed(&format!("{}|play|{r}", input.seed)),
+                    candidate: c,
+                    score: None,
+                });
+            }
+        }
+        let size = TOKENS * net.width;
+        loop {
+            let mut acting: Vec<(usize, Options)> = Vec::new();
+            let mut leaves: Vec<usize> = Vec::new();
+            for (i, c) in copies.iter_mut().enumerate() {
+                if c.score.is_some() {
+                    continue;
+                }
+                if let Some(s) = real_score(&c.game, seat, k.cap) {
+                    c.score = Some(s);
+                    continue;
+                }
+                let g = &c.game;
+                let leaf = match k.leaf {
+                    Leaf::Own => g.active == seat && g.turn > turn0,
+                    Leaf::Turns(n) => g.turn - turn0 >= n,
+                    Leaf::End => false,
+                };
+                if leaf {
+                    leaves.push(i);
+                } else {
+                    acting.push((
+                        i,
+                        g.options(g.active)
+                            .expect("a game in play has a seat to move"),
+                    ));
+                }
+            }
+            if acting.is_empty() && leaves.is_empty() {
+                break;
+            }
+            // Leaves first, then the seats to move: one batch through the trunk.
+            let leaf_options: Vec<Options> = leaves
+                .iter()
+                .map(|&i| {
+                    copies[i]
+                        .game
+                        .options(copies[i].game.active)
+                        .expect("a leaf has a seat to move")
+                })
+                .collect();
+            let mut observations: Vec<Observation> =
+                Vec::with_capacity(leaves.len() + acting.len());
+            for (j, &i) in leaves.iter().enumerate() {
+                let c = &copies[i];
+                observations.push(observe(
+                    &Position::from_world(&c.game, &leaf_options[j], c.log),
+                    net.clock,
+                    net.graph,
+                    k.cap,
+                ));
+            }
+            for (i, options) in &acting {
+                let c = &copies[*i];
+                observations.push(observe(
+                    &Position::from_world(&c.game, options, c.log),
+                    net.clock,
+                    net.graph,
+                    k.cap,
+                ));
+            }
+            let refs: Vec<&Observation> = observations.iter().collect();
+            let ys = net.trunk(&refs);
+            tally.rows_leaf += leaves.len() as u64;
+            tally.rows_rollout += acting.len() as u64;
+            for (j, &i) in leaves.iter().enumerate() {
+                let g = &copies[i].game;
+                let order = g.turn_order();
+                let at = |s: Seat| order.iter().position(|&x| x == s).unwrap();
+                let slot = (at(seat) + order.len() - at(g.active)) % order.len();
+                copies[i].score = Some(net.values(&ys[j * size..(j + 1) * size])[slot]);
+            }
+            for (n, (i, options)) in acting.iter().enumerate() {
+                let y = &ys[(leaves.len() + n) * size..(leaves.len() + n + 1) * size];
+                let c = &mut copies[*i];
+                let legal = legal_main(options);
+                let z = net.main_logits(y, &legal);
+                let main = sample_index(&z, c.rng.next(), Some(&legal));
+                let za = net.amount_logits(y, main);
+                let amount = sample_index(&za, c.rng.next(), None);
+                let active = c.game.active;
+                let (owner, armies) = boards(&c.game);
+                let mv = decode(main, amount, options, active, owner, armies);
+                c.game
+                    .apply_with(active, mv, &mut c.log)
+                    .unwrap_or_else(|e| panic!("net-v1's sampled move {mv:?} is illegal: {e}"));
+            }
+        }
+
+        let mut means = vec![0.0f32; candidates.len()];
+        for c in &copies {
+            means[c.candidate] += c.score.expect("every copy is scored");
+        }
+        for m in means.iter_mut() {
+            *m /= k.r as f32;
+        }
+        let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
+        tally.searched[kind] += 1;
+        if means[best] > means[0] + k.margin && candidates[best] != first {
+            tally.overruled[kind] += 1;
+            return candidates[best];
+        }
+        first
+    }
+}

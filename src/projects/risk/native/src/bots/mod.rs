@@ -3,6 +3,7 @@
 pub mod gd;
 mod greedy;
 pub mod history;
+pub mod lookahead_v1;
 pub mod native_v1;
 pub mod native_v2;
 mod random;
@@ -50,6 +51,12 @@ const REGISTRY: &[(&str, Build)] = &[
         Box::new(native_v2::NativeV2::new(native_v2::Knobs::BASELINE))
     }),
     ("vulture-v1", || Box::new(vulture_v1::VultureV1)),
+    ("lookahead-v1", || {
+        Box::new(
+            lookahead_v1::LookaheadV1::new(lookahead_v1::Knobs::plain())
+                .unwrap_or_else(|e| panic!("{e}")),
+        )
+    }),
 ];
 
 /// The bot a label names, or None when no native bot has that label. native-v1 also takes
@@ -63,6 +70,13 @@ pub fn bot(label: &str) -> Option<Box<dyn Bot>> {
         // native-v2 at a budget and switches: `native-v2~{"replies":16,"execute":1}`.
         let knobs = native_v2::Knobs::parse(json).unwrap_or_else(|e| panic!("{e}"));
         return Some(Box::new(native_v2::NativeV2::new(knobs)));
+    }
+    if let Some(json) = label.strip_prefix("lookahead-v1~") {
+        // The net with its search at other settings: `lookahead-v1~{"r":2,"weights":"d4-500"}`.
+        let knobs = lookahead_v1::Knobs::parse(json).unwrap_or_else(|e| panic!("{e}"));
+        return Some(Box::new(
+            lookahead_v1::LookaheadV1::new(knobs).unwrap_or_else(|e| panic!("{e}")),
+        ));
     }
     REGISTRY
         .iter()

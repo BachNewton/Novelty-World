@@ -16,6 +16,7 @@ import { WEIGHTS as ws2_1_50 } from "./s2-1-50";
 import { WEIGHTS as ws2_2_150 } from "./s2-2-150";
 import { WEIGHTS as wsw128b_125 } from "./sw128b-125";
 import { WEIGHTS as wsw128b_450 } from "./sw128b-450";
+import { WEIGHTS as wt4c_ema100_200 } from "./t4c-ema100-200";
 
 export const WEIGHT_SETS: Readonly<Record<string, NetWeights>> = {
   "b1-100": wb1_100,
@@ -33,4 +34,5 @@ export const WEIGHT_SETS: Readonly<Record<string, NetWeights>> = {
   "s2-2-150": ws2_2_150,
   "sw128b-125": wsw128b_125,
   "sw128b-450": wsw128b_450,
+  "t4c-ema100-200": wt4c_ema100_200,
 };
