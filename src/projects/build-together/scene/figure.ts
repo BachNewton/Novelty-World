@@ -4,12 +4,14 @@ import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { characterUrl } from "../characters";
 import type { Look } from "../look";
 import { BODY_HEIGHT } from "../physics";
+import { SHADOW_ONLY_LAYER } from "./stage";
 
 /**
  * A player's figure: one of the Blocky Characters, as the pack makes it, rigid parts on nodes. It stands as tall
  * as the body that collides, so what others see fits where the player fits. It plays the pack's own clips: idle,
  * walk and sprint by how it moves, interact-right when its player places a brick and pick-up when they remove
- * one; the head turns on the neck to show where the player looks. Its name floats over it.
+ * one; the head turns on the neck to show where the player looks. It is lit, casts a shadow and takes others'. Its
+ * name floats over it.
  */
 
 /** The figure's height in the world: the body's, so a figure fits through any doorway its player walks through. */
@@ -19,25 +21,39 @@ export type Loop = "idle" | "walk" | "sprint";
 export type OneShot = "interact-right" | "pick-up";
 const CLIPS: readonly (Loop | OneShot)[] = ["idle", "walk", "sprint", "interact-right", "pick-up"];
 const FADE = 0.2;
+/** Level speeds, world units a second, at which a figure walks and then sprints. */
+const WALKING = 0.6;
+const SPRINTING = 5.2;
+/** Rising or falling faster than this, a figure is in the air: it holds its idle pose, the pack having no jump. */
+const AIRBORNE = 1.2;
+
+/** The loop a figure plays going `level` units a second across and `rising` up. */
+export function gait(level: number, rising: number): Loop {
+  if (Math.abs(rising) > AIRBORNE || level < WALKING) return "idle";
+  return level < SPRINTING ? "walk" : "sprint";
+}
 
 /**
- * The pack draws its characters unlit, their textures as painted, but for one file (`character-i`) exported with a
- * lit material: every character is drawn the pack's usual way, so they all look alike and share one pipeline.
+ * Every character is lit as the bricks are, by the kit's matte plastic look with its own texture, so the sun shades
+ * it and shadows fall on it. The pack exports seventeen of the eighteen unlit and one (`character-i`) lit: each is
+ * given the same material, so they all look alike and share one pipeline.
  */
-function unlit(root: THREE.Object3D): void {
-  const made = new Map<THREE.Material, THREE.MeshBasicMaterial>();
+function lit(root: THREE.Object3D): void {
+  const made = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   root.traverse((child) => {
-    if (!(child instanceof THREE.Mesh) || child.material instanceof THREE.MeshBasicMaterial) return;
-    const lit: unknown = child.material;
-    if (!(lit instanceof THREE.MeshStandardMaterial)) throw new Error("build together: a character's material is neither unlit nor standard");
-    let basic = made.get(lit);
-    if (basic === undefined) {
-      basic = new THREE.MeshBasicMaterial({ map: lit.map, name: lit.name });
-      made.set(lit, basic);
+    if (!(child instanceof THREE.Mesh)) return;
+    const packed: unknown = child.material;
+    if (!(packed instanceof THREE.MeshBasicMaterial || packed instanceof THREE.MeshStandardMaterial)) {
+      throw new Error("build together: a character's material is neither unlit nor standard");
     }
-    child.material = basic;
+    let standard = made.get(packed);
+    if (standard === undefined) {
+      standard = new THREE.MeshStandardMaterial({ map: packed.map, roughness: 1, metalness: 0, name: packed.name });
+      made.set(packed, standard);
+    }
+    child.material = standard;
   });
-  for (const lit of made.keys()) lit.dispose();
+  for (const packed of made.keys()) packed.dispose();
 }
 
 /** Each character's file, loaded once and shared by every figure wearing it. */
@@ -50,7 +66,7 @@ export class CharacterLibrary {
     let promise = this.loading.get(character);
     if (promise === undefined) {
       promise = this.loader.loadAsync(characterUrl(character)).then((gltf) => {
-        unlit(gltf.scene);
+        lit(gltf.scene);
         this.loaded.set(character, gltf);
         return gltf;
       });
@@ -92,7 +108,9 @@ export class Figure {
   constructor(gltf: GLTF, name: string) {
     this.model = gltf.scene.clone(true);
     this.model.traverse((child) => {
-      if (child instanceof THREE.Mesh) child.castShadow = true;
+      if (!(child instanceof THREE.Mesh)) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
     });
     const box = new THREE.Box3().setFromObject(this.model);
     this.model.scale.setScalar(FIGURE_HEIGHT / (box.max.y - box.min.y));
@@ -128,6 +146,16 @@ export class Figure {
     this.label = new CSS2DObject(tag);
     this.label.position.y = FIGURE_HEIGHT + 0.25;
     this.object.add(this.label);
+  }
+
+  /**
+   * Leaves the figure to the sun alone: no name, and every part on the layer only the shadow sees, so it casts its
+   * shadow while no view draws it (the player's own body in first person).
+   */
+  shadowOnly(): void {
+    this.label.removeFromParent();
+    this.label.element.remove();
+    this.object.traverse((child) => child.layers.set(SHADOW_ONLY_LAYER));
   }
 
   private action(name: Loop | OneShot): THREE.AnimationAction {

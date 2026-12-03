@@ -5,7 +5,9 @@
 -- A world's changes are numbered 1, 2, 3... with none skipped: each change
 -- takes the world's row lock, so one world's changes are saved one at a time,
 -- in the order they take the lock. The live bricks are kept apart from the log
--- of changes, so loading stays fast however long the log grows.
+-- of changes, so loading stays fast however long the log grows. Every load and
+-- change returns the world's tally, read under the same lock or snapshot: its
+-- last change's number, how many bricks it holds and when it last changed.
 
 create table if not exists public.build_together_worlds (
   id text primary key default gen_random_uuid()::text,
@@ -78,8 +80,9 @@ create policy "build_together_changes read" on public.build_together_changes for
 -- wins), saves it and logs the change, under the world's next sequence number.
 -- `p_brick` is the brick as the route checked it; the route also passes its
 -- columns and height, its chunk, and the chunks a brick overlapping it can be in.
--- Returns the change, {"duplicate": true} when the id was placed before, or
--- null when there is no such world.
+-- Returns {"change": <the change>, "tally": <the world's tally after it>},
+-- {"duplicate": true} when the id was placed before, or null when there is no
+-- such world.
 create or replace function public.build_together_place(
   p_world text,
   p_brick jsonb,
@@ -95,6 +98,7 @@ declare
   v_seq bigint;
   v_y integer := (p_brick ->> 'y')::integer;
   v_removed text[];
+  v_tally jsonb;
 begin
   select seq into v_seq from build_together_worlds where id = p_world for update;
   if not found then
@@ -126,40 +130,48 @@ begin
   insert into build_together_changes (world_id, seq, placed, removed) values (p_world, v_seq, p_brick, v_removed);
   update build_together_worlds
     set seq = v_seq, bricks = bricks + 1 - cardinality(v_removed), updated_at = now()
-    where id = p_world;
-  return jsonb_build_object('seq', v_seq, 'placed', p_brick, 'removed', to_jsonb(v_removed));
+    where id = p_world
+    returning jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at) into v_tally;
+  return jsonb_build_object(
+    'change', jsonb_build_object('seq', v_seq, 'placed', p_brick, 'removed', to_jsonb(v_removed)),
+    'tally', v_tally
+  );
 end;
 $$;
 
--- Removes a brick by id. Returns {"change": <the change or null>, "head": <the
--- world's sequence number after it>}: a brick already gone changes nothing and
--- takes no number. Null when there is no such world.
+-- Removes a brick by id. Returns {"change": <the change or null>, "tally": <the
+-- world's tally after it>}: a brick already gone changes nothing and takes no
+-- number. Null when there is no such world.
 create or replace function public.build_together_remove(p_world text, p_id text) returns jsonb
 language plpgsql
 set search_path = public
 as $$
 declare
   v_seq bigint;
+  v_tally jsonb;
 begin
-  select seq into v_seq from build_together_worlds where id = p_world for update;
+  select seq, jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at)
+    into v_seq, v_tally
+    from build_together_worlds where id = p_world for update;
   if not found then
     return null;
   end if;
   delete from build_together_bricks where world_id = p_world and id = p_id;
   if not found then
-    return jsonb_build_object('change', null, 'head', v_seq);
+    return jsonb_build_object('change', null, 'tally', v_tally);
   end if;
   v_seq := v_seq + 1;
   insert into build_together_changes (world_id, seq, placed, removed) values (p_world, v_seq, null, array[p_id]);
-  update build_together_worlds set seq = v_seq, bricks = bricks - 1, updated_at = now() where id = p_world;
+  update build_together_worlds set seq = v_seq, bricks = bricks - 1, updated_at = now() where id = p_world
+    returning jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at) into v_tally;
   return jsonb_build_object(
     'change', jsonb_build_object('seq', v_seq, 'placed', null, 'removed', to_jsonb(array[p_id])),
-    'head', v_seq
+    'tally', v_tally
   );
 end;
 $$;
 
--- The bricks of the chunks asked for, with the sequence number they were read
+-- The bricks of the chunks asked for, with the world's tally they were read
 -- at. One statement, so both are read at one moment. Null when there is no
 -- such world.
 create or replace function public.build_together_load(p_world text, p_chunks text[]) returns jsonb
@@ -168,7 +180,7 @@ stable
 set search_path = public
 as $$
   select jsonb_build_object(
-    'seq', w.seq,
+    'tally', jsonb_build_object('seq', w.seq, 'bricks', w.bricks, 'updatedAt', w.updated_at),
     'bricks', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', b.id, 'shape', b.shape, 'x', b.x, 'y', b.y, 'z', b.z, 'turn', b.turn, 'color', b.color
@@ -204,6 +216,18 @@ as $$
   where w.id = p_world
 $$;
 
+-- Deletes a world for everyone: its bricks and its log go with it, by their
+-- foreign keys' cascade, in the one statement. It waits for the world's row
+-- lock, so a change being saved finishes first, and a change after it finds no
+-- world. Returns whether there was such a world.
+create or replace function public.build_together_delete(p_world text) returns boolean
+language sql
+set search_path = public
+as $$
+  with gone as (delete from build_together_worlds where id = p_world returning id)
+  select exists (select 1 from gone)
+$$;
+
 -- Only the route's service role may call them.
 revoke all on function public.build_together_place(text, jsonb, bigint[], integer, text, text[]) from public, anon, authenticated;
 grant execute on function public.build_together_place(text, jsonb, bigint[], integer, text, text[]) to service_role;
@@ -213,3 +237,5 @@ revoke all on function public.build_together_load(text, text[]) from public, ano
 grant execute on function public.build_together_load(text, text[]) to service_role;
 revoke all on function public.build_together_since(text, bigint, integer) from public, anon, authenticated;
 grant execute on function public.build_together_since(text, bigint, integer) to service_role;
+revoke all on function public.build_together_delete(text) from public, anon, authenticated;
+grant execute on function public.build_together_delete(text) to service_role;

@@ -3,6 +3,7 @@ import {
   WORLD_LIST_LIMIT,
   type ChangeResponse,
   type CreateResponse,
+  type DeleteResponse,
   type ErrorResponse,
   type ListResponse,
   type LoadResponse,
@@ -10,6 +11,7 @@ import {
   type SinceResponse,
   type WorldResponse,
   type WorldSummary,
+  type WorldTally,
 } from "./protocol";
 import type { Brick } from "./types";
 import type { ChunkKey, SavedChange } from "./world";
@@ -19,27 +21,31 @@ import type { ChunkKey, SavedChange } from "./world";
  * (`supabase-store.ts`), memory in e2e runs (`memory-store.ts`). Every change
  * to one world is taken one at a time and given the world's next sequence
  * number, with no number skipped; a placed brick removes every brick it
- * overlaps.
+ * overlaps. Every load and change comes with the world's tally read at the
+ * same moment.
  */
 export interface WorldStore {
   list(limit: number): Promise<WorldSummary[]>;
   /** "taken" when another world has the name, ignoring case. */
   create(name: string): Promise<WorldSummary | "taken">;
   world(id: string): Promise<WorldSummary | null>;
-  /** The bricks of `chunks` and the sequence number they were read at, as of one moment. */
+  /** Deletes the world, its bricks and its log at once; false when there was no such world. */
+  delete(id: string): Promise<boolean>;
+  /** The bricks of `chunks` and the world's tally, as of one moment. */
   load(world: string, chunks: ChunkKey[]): Promise<LoadResponse | null>;
   /** The world's head, and up to `limit` of the changes after `seq`, in order. */
   since(world: string, seq: number, limit: number): Promise<{ head: number; changes: SavedChange[] } | null>;
   /** "duplicate" when a brick with this id was placed in the world before. */
-  place(world: string, brick: Brick): Promise<SavedChange | "duplicate" | null>;
-  /** The change, or null when the brick was not there, beside the world's head after it. */
-  remove(world: string, id: string): Promise<{ change: SavedChange | null; head: number } | null>;
+  place(world: string, brick: Brick): Promise<{ change: SavedChange; tally: WorldTally } | "duplicate" | null>;
+  /** The change, or null when the brick was not there, beside the world's tally after it. */
+  remove(world: string, id: string): Promise<{ change: SavedChange | null; tally: WorldTally } | null>;
 }
 
 export type Reply =
   | ListResponse
   | CreateResponse
   | WorldResponse
+  | DeleteResponse
   | LoadResponse
   | SinceResponse
   | ChangeResponse
@@ -60,6 +66,8 @@ export async function handle(store: WorldStore, request: Request): Promise<{ sta
       const world = await store.world(request.world);
       return world === null ? NO_WORLD : { status: 200, body: { world } };
     }
+    case "delete":
+      return { status: 200, body: { deleted: await store.delete(request.world) } };
     case "load": {
       const loaded = await store.load(request.world, request.chunks);
       return loaded === null ? NO_WORLD : { status: 200, body: loaded };
@@ -72,14 +80,14 @@ export async function handle(store: WorldStore, request: Request): Promise<{ sta
       return { status: 200, body: found };
     }
     case "place": {
-      const change = await store.place(request.world, request.brick);
-      if (change === null) return NO_WORLD;
-      if (change === "duplicate") return { status: 409, body: { refused: "duplicate" } };
-      return { status: 200, body: { change, at: change.seq } };
+      const placed = await store.place(request.world, request.brick);
+      if (placed === null) return NO_WORLD;
+      if (placed === "duplicate") return { status: 409, body: { refused: "duplicate" } };
+      return { status: 200, body: placed };
     }
     case "remove": {
       const removed = await store.remove(request.world, request.id);
-      return removed === null ? NO_WORLD : { status: 200, body: { change: removed.change, at: removed.head } };
+      return removed === null ? NO_WORLD : { status: 200, body: removed };
     }
   }
 }

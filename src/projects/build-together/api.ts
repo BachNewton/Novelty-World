@@ -4,6 +4,7 @@ import {
   parseBrick,
   parseSavedChange,
   parseWorldSummary,
+  parseWorldTally,
   type ChangeResponse,
   type LoadResponse,
   type Request,
@@ -91,11 +92,23 @@ export async function findWorld(id: string, api: WorldApi = fetchApi): Promise<W
   return isRecord(body) ? summaryOf(request, body.world) : malformed(request, body);
 }
 
+/** Deletes a world for everyone; false when it was already gone. */
+export async function deleteWorld(id: string, api: WorldApi = fetchApi): Promise<boolean> {
+  const request: Request = { op: "delete", world: id };
+  const { body } = await call(api, request);
+  return isRecord(body) && typeof body.deleted === "boolean" ? body.deleted : malformed(request, body);
+}
+
+/** True for the route's answer that a world isn't there: it was deleted, or never was. */
+export function isNoWorld(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
 export async function loadChunks(api: WorldApi, world: string, chunks: string[]): Promise<LoadResponse> {
   const request: Request = { op: "load", world, chunks };
   const { body } = await call(api, request);
-  if (!isRecord(body) || typeof body.seq !== "number" || !Array.isArray(body.bricks)) return malformed(request, body);
-  return { seq: body.seq, bricks: body.bricks.map((b) => parseBrick(b) ?? malformed(request, b)) };
+  if (!isRecord(body) || !Array.isArray(body.bricks)) return malformed(request, body);
+  return { bricks: body.bricks.map((b) => parseBrick(b) ?? malformed(request, b)), tally: parseWorldTally(body.tally) ?? malformed(request, body) };
 }
 
 export async function changesSince(api: WorldApi, world: string, seq: number): Promise<SinceResponse> {
@@ -111,6 +124,7 @@ export async function changesSince(api: WorldApi, world: string, seq: number): P
 export async function sendChange(api: WorldApi, request: Extract<Request, { op: "place" | "remove" }>): Promise<ChangeResponse> {
   const { status, body } = await call(api, request, (s) => s === 200 || s === 409);
   if (status === 409) return { refused: "duplicate" };
-  if (!isRecord(body) || typeof body.at !== "number") return malformed(request, body);
-  return { change: body.change === null ? null : changeOf(request, body.change), at: body.at };
+  const tally = isRecord(body) ? parseWorldTally(body.tally) : null;
+  if (!isRecord(body) || tally === null) return malformed(request, body);
+  return { change: body.change === null ? null : changeOf(request, body.change), tally };
 }

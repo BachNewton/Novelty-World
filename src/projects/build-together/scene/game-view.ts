@@ -5,7 +5,7 @@ import type { Action, Mode } from "../controls";
 import { PLATE, STUD, type Vec3 } from "../grid";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
-import { bodyFacing, levelMove, lookDirection, steer, type Look } from "../look";
+import { bodyFacing, headTurn, levelMove, lookDirection, steer, type Look } from "../look";
 import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, type Body, type IsSolid } from "../physics";
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
@@ -14,7 +14,7 @@ import type { Brick } from "../types";
 import { brickBox, bricksOverlap } from "../world";
 import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
-import { CharacterLibrary, Figure } from "./figure";
+import { CharacterLibrary, Figure, gait } from "./figure";
 import { GhostBrick } from "./ghost";
 import { RemotePlayers, type RemoteView } from "./players";
 import { Stage, type Backend } from "./stage";
@@ -23,7 +23,8 @@ import { Stage, type Backend } from "./stage";
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
  * bricks in Play mode, flying freely in Design mode), aims at what is under the crosshair or the pointer, shows
  * the held brick there as a ghost, draws everyone else from their presence, keeps the world loaded round the
- * player, and tells the others where this player is and what they are about to do.
+ * player, and tells the others where this player is and what they are about to do. On foot, the player's own figure
+ * goes with them for the sun alone: first person never draws it, but it casts their shadow.
  */
 
 /** How far round the player the world is held, in studs: past where the haze has swallowed a brick. */
@@ -134,6 +135,9 @@ async function build(
   const layer = new BrickLayer(kit);
   const ghost = new GhostBrick(kit);
   const players = new RemotePlayers(kit, characters);
+  const self = new Figure(ownCharacter, "");
+  self.shadowOnly();
+  stage.scene.add(self.object);
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = 70;
   stage.camera.updateProjectionMatrix();
@@ -187,6 +191,8 @@ async function build(
     }
     // Set before the input lets the pointer go, so the lock's loss is heard as Design mode's.
     mode = next;
+    // A designer is a free camera, with no body to cast a shadow.
+    self.object.visible = next === "play";
     input.setMode(next);
     events.onMode(next);
   }
@@ -220,10 +226,14 @@ async function build(
     if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper")) aim(input.pointer(), session.snapshot().loaded);
     switch (action) {
       case "place":
-        if (placing !== null) session.place(placing);
+        if (placing === null) return;
+        session.place(placing);
+        if (mode === "play") self.once("interact-right");
         return;
       case "remove":
-        if (aimed !== null && aimed.brick !== null) session.remove(aimed.brick);
+        if (aimed === null || aimed.brick === null) return;
+        session.remove(aimed.brick);
+        if (mode === "play") self.once("pick-up");
         return;
       case "eyedropper": {
         const brick = aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
@@ -273,6 +283,7 @@ async function build(
     const loaded = session.snapshot().loaded;
 
     if (mode === "play") {
+      const from = { x: body.x, z: body.z };
       // The body waits for the world under it before it moves.
       if (loaded) {
         const solid = solidAround(session, body);
@@ -283,6 +294,13 @@ async function build(
       }
       facing = bodyFacing(facing, look, Math.hypot(frame.move.x, frame.move.y) > 0.1);
       eye.set(body.x, body.y + EYE_HEIGHT, body.z);
+      // The own figure moves as others see it: the clip by the pace it really went, the head turned to the look.
+      const level = dt > 0 ? Math.hypot(body.x - from.x, body.z - from.z) / dt : 0;
+      self.loop(gait(level, body.onGround ? 0 : body.vy));
+      self.object.position.set(body.x, body.y, body.z);
+      // The model faces +z; a facing of 0 looks toward −z.
+      self.object.rotation.y = facing + Math.PI;
+      self.update(dt, headTurn(facing, look));
     } else {
       const ahead = lookDirection(look);
       const right = levelMove(look.yaw, { x: 1, y: 0 });
@@ -309,7 +327,7 @@ async function build(
       focusedAt = studs;
       session.setFocus(studs, LOAD_RADIUS);
     }
-    stage.focus.copy(mode === "play" || aimed === null ? eye : new THREE.Vector3(aimed.point.x, aimed.point.y, aimed.point.z));
+    stage.focus.set(standing.x, standing.y, standing.z);
 
     session.setPresence(
       {
@@ -379,6 +397,7 @@ async function build(
       unsubscribeActions();
       input.dispose();
       players.dispose();
+      self.dispose();
       ghost.dispose();
       stage.dispose();
       kit.dispose();

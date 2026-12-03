@@ -1,11 +1,12 @@
 import * as THREE from "three/webgpu";
 import { CHARACTERS } from "../characters";
 import { CharacterLibrary, Figure, FIGURE_HEIGHT } from "./figure";
+import { skyFill, sunlight } from "./stage";
 
 /**
  * Each character's picture for the lobby's picker: the pack's own model, standing in its idle pose, turned a little
- * to show its shape, drawn once into an image. The pictures are drawn by one small renderer, each copied off its
- * canvas in the same task it was drawn in, while the canvas still holds it.
+ * to show its shape, lit by the world's sky and sun as in play, drawn once into an image. The pictures are drawn by
+ * one small renderer, each copied off its canvas in the same task it was drawn in, while the canvas still holds it.
  */
 
 const WIDTH = 160;
@@ -15,9 +16,11 @@ export async function drawPortraits(characters = new CharacterLibrary()): Promis
   const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(1);
   renderer.setSize(WIDTH, HEIGHT);
+  renderer.toneMapping = THREE.NeutralToneMapping;
   try {
     await renderer.init();
     const scene = new THREE.Scene();
+    scene.add(skyFill(), sunlight());
     const camera = new THREE.PerspectiveCamera(30, WIDTH / HEIGHT, 0.1, 20);
     camera.position.set(0, FIGURE_HEIGHT * 0.6, 4.6);
     camera.lookAt(0, FIGURE_HEIGHT * 0.5, 0);

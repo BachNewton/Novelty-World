@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/shared/lib/supabase/client";
 import { parseRoomListSync, type RoomListClientFrame } from "./local-protocol";
 import { roomListSource, roomsFromPresence, type ListedRoom, type Listing, type RoomListSource } from "./room-list";
@@ -93,8 +93,8 @@ function openLocalList(url: string, channel: string, on: ListHandlers): () => vo
 
 /**
  * The game's open rooms, live, and this client's own listing on the list
- * while `listing` is non-null. Changing the listing re-advertises it;
- * null, or unmounting, takes it down.
+ * while `listing` is non-null. Changing the listing re-advertises it in
+ * place; null, or unmounting, takes it down.
  */
 export function useRoomList({ game, listing }: UseRoomListOptions): RoomList {
   const [rooms, setRooms] = useState<readonly ListedRoom[]>(NO_ROOMS);
@@ -124,6 +124,19 @@ export function useRoomList({ game, listing }: UseRoomListOptions): RoomList {
   const hostName = listing?.hostName;
   const players = listing?.players;
   const capacity = listing?.capacity;
+  const detail = listing?.detail;
+  const listed = listing !== null;
+
+  // Listed from the moment the listing appears until it goes: a changed
+  // listing replaces this client's own in place, keeping its place in the
+  // list, rather than leaving and coming back.
+  const listedAt = useRef(0);
+  useEffect(() => {
+    if (advertiser === null || !listed) return;
+    listedAt.current = Date.now();
+    return () => advertiser.untrack();
+  }, [advertiser, listed]);
+
   useEffect(() => {
     if (
       advertiser === null ||
@@ -134,9 +147,15 @@ export function useRoomList({ game, listing }: UseRoomListOptions): RoomList {
     ) {
       return;
     }
-    advertiser.track({ code, hostName, players, capacity, listedAt: Date.now() });
-    return () => advertiser.untrack();
-  }, [advertiser, code, hostName, players, capacity]);
+    advertiser.track({
+      code,
+      hostName,
+      players,
+      capacity,
+      listedAt: listedAt.current,
+      ...(detail === undefined ? {} : { detail }),
+    });
+  }, [advertiser, code, hostName, players, capacity, detail]);
 
   return { status, rooms };
 }

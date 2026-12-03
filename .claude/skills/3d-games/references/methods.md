@@ -25,6 +25,7 @@ How to structure, build, measure and verify a 3D game so its claims are exact an
 
 ## Detail and art
 
+- **A shadow box that follows the player moves in whole texels across the light's own frame.** Moved by fractions of a texel, it re-cuts every shadow edge each frame, so unfiltered edges crawl and shimmer as the player walks; turned into the light's frame, rounded to the texel and turned back, its texel grid stays fixed in the world and every edge lands on the same texels whatever the player does. Check it with the camera held still while only the box moves: snapped, the frames are identical pixel for pixel; unsnapped, every edge changes at each fraction of a texel. *Measured.*
 - **A change of detail should go unnoticed in motion.** A far version is the near version simplified (the same outline, colours and lights), never a different object, and things dissolve at their reach rather than shrink or grow. *Judged.*
 - **Measure where a model swaps detail; never choose it by hand.** Render both versions at the size the swap gives on the target screen, from all round, and judge outline movement and perceptual difference over the whole model and its worst small patch. Store the result keyed to both versions' fingerprints, so a changed model fails instead of keeping a stale distance. *Measured.*
 - **Art is built for how the game will place it**: from what data, how many, at what distance, among what. It is done only once seen in the running game at real positions; a gallery is not the game. *Hit.*

@@ -83,7 +83,7 @@ describe("overlap", () => {
 });
 
 describe("the last change wins", () => {
-  it("a placed brick removes exactly the bricks it shares a cell with", async () => {
+  it("a placed brick removes exactly the bricks it shares a cell with, and the world's count follows", async () => {
     const store = createMemoryStore();
     const world = await store.create("Overlap");
     if (world === "taken") throw new Error("unreachable");
@@ -96,10 +96,13 @@ describe("the last change wins", () => {
     ];
     for (const b of existing) await store.place(world.id, b);
     const placed = brick(1, 1, 0, "brick-1x2", 1);
-    const change = await store.place(world.id, placed);
+    const saved = await store.place(world.id, placed);
     const cells = new Set(brickCells(placed).map((c) => `${c.x},${c.y},${c.z}`));
     const sharing = existing.filter((b) => brickCells(b).some((c) => cells.has(`${c.x},${c.y},${c.z}`)));
-    expect(change).toMatchObject({ seq: existing.length + 1, removed: ids(sharing) });
+    expect(saved).toMatchObject({
+      change: { seq: existing.length + 1, removed: ids(sharing) },
+      tally: { seq: existing.length + 1, bricks: existing.length - sharing.length + 1 },
+    });
     expect(sharing.map((b) => b.id)).toEqual([existing[0].id, existing[3].id]);
   });
 
@@ -109,8 +112,8 @@ describe("the last change wins", () => {
     if (world === "taken") throw new Error("unreachable");
     const a = brick(0, 0, 0);
     await store.place(world.id, a);
-    expect(await store.remove(world.id, a.id)).toMatchObject({ change: { seq: 2 }, head: 2 });
-    expect(await store.remove(world.id, a.id)).toEqual({ change: null, head: 2 });
+    expect(await store.remove(world.id, a.id)).toMatchObject({ change: { seq: 2 }, tally: { seq: 2, bricks: 0 } });
+    expect(await store.remove(world.id, a.id)).toMatchObject({ change: null, tally: { seq: 2, bricks: 0 } });
     expect(await store.place(world.id, a)).toBe("duplicate");
     expect(await store.since(world.id, 0, 10)).toMatchObject({ head: 2, changes: [{ seq: 1 }, { seq: 2 }] });
   });

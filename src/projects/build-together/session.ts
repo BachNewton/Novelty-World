@@ -1,6 +1,6 @@
 import { createRoom, relayUrlFromSearch, type Player, type Room, type RoomEvents, type RoomState } from "@/shared/lib/peer";
 import type { PlayerProfile } from "@/shared/lib/profile";
-import { changesSince, fetchApi, loadChunks, sendChange, type WorldApi } from "./api";
+import { changesSince, fetchApi, findWorld, isNoWorld, loadChunks, sendChange, type WorldApi } from "./api";
 import {
   GAME,
   MAX_LOAD_CHUNKS,
@@ -12,6 +12,7 @@ import {
   type HostMessage,
   type Presence,
   type Request,
+  type WorldTally,
 } from "./protocol";
 import {
   BrickWorld,
@@ -72,6 +73,10 @@ export interface SessionSnapshot {
   loaded: boolean;
   /** Loading or catching up failed; nothing more loads until `retry`. */
   error: string | null;
+  /** The newest tally of the whole world the route has given this player, with their loads and changes; null before the first. */
+  tally: WorldTally | null;
+  /** The world was deleted, by whom when that is known: the visit is over, and the room left. */
+  gone: { by: string | null } | null;
 }
 
 /** The world as shown, for drawing, collisions and picking. Read it any time; `onBricks` says what changed. */
@@ -86,7 +91,7 @@ export interface WorldSession {
   stop(): void;
   /** Where the player is, in studs, and how far round them to hold the world. Nothing loads until it is first called. */
   setFocus(point: { x: number; z: number }, radius: number): void;
-  /** Places a brick: shown at once, saved in order with this player's other changes. Returns its id, or null when no brick can go there (below the ground). */
+  /** Places a brick: shown at once, saved in order with this player's other changes. Returns its id, or null when no brick can go there (below the ground) or the world is gone. */
   place(brick: GhostBrick): string | null;
   /** Removes the brick shown under `id`, if there is one. */
   remove(id: string): void;
@@ -94,6 +99,8 @@ export interface WorldSession {
   setPresence(presence: Presence, now: number): void;
   /** After an error: carry on loading and catching up. */
   retry(): void;
+  /** Someone says they deleted the world: asks the route, and ends the visit if it is so. */
+  checkDeleted(by: string): void;
   snapshot(): SessionSnapshot;
   subscribe(listener: () => void): () => void;
   onBricks(listener: (diff: BrickDiff) => void): () => void;
@@ -144,8 +151,10 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   const presenceListeners = listeners<string>();
 
   let roomState: RoomState = { status: "idle", role: null, code: worldId, selfId: null, players: [] };
-  let snapshot: SessionSnapshot = { room: roomState, loaded: false, error: null };
+  let snapshot: SessionSnapshot = { room: roomState, loaded: false, error: null, tally: null, gone: null };
   let error: string | null = null;
+  let tally: WorldTally | null = null;
+  let gone: SessionSnapshot["gone"] = null;
   let focus: { x: number; z: number } | null = null;
   let radius = 0;
   /** Loads wait for the room, so every change saved after a load reaches this client. */
@@ -164,8 +173,15 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   let sentPresenceAt = -Infinity;
 
   function notify(): void {
-    snapshot = { room: roomState, loaded: world.appliedSeq !== null, error };
+    snapshot = { room: roomState, loaded: world.appliedSeq !== null, error, tally, gone };
     for (const listener of stateListeners) listener();
+  }
+
+  /** Keeps the newer of the tallies: replies can arrive out of the order they were read in. */
+  function heardTally(next: WorldTally): boolean {
+    if (tally !== null && tally.seq >= next.seq) return false;
+    tally = next;
+    return true;
   }
 
   function show(diff: BrickDiff): void {
@@ -173,8 +189,22 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   }
 
   function failed(what: string, cause: unknown): void {
+    if (isNoWorld(cause)) {
+      deleted(null);
+      return;
+    }
     console.error(`build together: ${what} failed`, cause);
     error = `${what} failed: ${errorText(cause)}`;
+    notify();
+  }
+
+  /** The world is gone: nothing more is loaded, sent or passed on, and the room is left. */
+  function deleted(by: string | null): void {
+    if (gone !== null) return;
+    gone = { by };
+    queue.length = 0;
+    outbox = [];
+    room?.stop();
     notify();
   }
 
@@ -192,7 +222,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   }
 
   function pumpLoads(): void {
-    if (loading || error !== null || !enteredRoom) return;
+    if (loading || error !== null || gone !== null || !enteredRoom) return;
     const held = new Set(world.heldChunks());
     reloadQueue = reloadQueue.filter((key) => held.has(key));
     const keys =
@@ -202,11 +232,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     if (keys.length === 0) return;
     loading = true;
     loadChunks(api, worldId, keys).then(
-      ({ seq, bricks }) => {
+      (reply) => {
         loading = false;
         const wasLoaded = world.appliedSeq !== null;
-        show(world.receiveLoad(keys, seq, bricks));
-        if (!wasLoaded) notify();
+        show(world.receiveLoad(keys, reply.tally.seq, reply.bricks));
+        if (heardTally(reply.tally) || !wasLoaded) notify();
         pumpLoads();
         if (world.hasGap()) catchUp();
       },
@@ -227,7 +257,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   /** Asks the route for every change after the last one applied. */
   function catchUp(): void {
     const seq = world.appliedSeq;
-    if (seq === null || error !== null) return;
+    if (seq === null || error !== null || gone !== null) return;
     if (catchingUp) {
       catchUpAgain = true;
       return;
@@ -300,13 +330,18 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
             show(world.receive(reply.change));
             pass(reply.change);
           }
-          show(world.settlePending(pending, reply.at));
+          show(world.settlePending(pending, reply.tally.seq));
+          if (heardTally(reply.tally)) notify();
           if (world.hasGap()) catchUp();
         }
         pumpChanges();
       },
       (cause: unknown) => {
         sending = false;
+        if (isNoWorld(cause)) {
+          deleted(null);
+          return;
+        }
         console.error(`build together: ${request.op} failed`, cause);
         reject(errorText(cause));
         pumpChanges();
@@ -431,13 +466,14 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       pumpLoads();
     },
     place(ghost) {
+      if (gone !== null) return null;
       const brick = parseBrick({ ...ghost, id: crypto.randomUUID() });
       if (brick === null) return null;
       enqueue({ op: "place", world: worldId, brick }, { kind: "place", brick });
       return brick.id;
     },
     remove(id) {
-      if (world.brick(id) === undefined) return;
+      if (gone !== null || world.brick(id) === undefined) return;
       enqueue({ op: "remove", world: worldId, id }, { kind: "remove", id });
     },
     setPresence(next, now) {
@@ -451,6 +487,15 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       notify();
       pumpLoads();
       catchUp();
+    },
+    checkDeleted(by) {
+      if (gone !== null) return;
+      findWorld(worldId, api).then(
+        (found) => {
+          if (found === null) deleted(by);
+        },
+        (cause: unknown) => failed("checking the world", cause),
+      );
     },
     snapshot: () => snapshot,
     subscribe(listener) {

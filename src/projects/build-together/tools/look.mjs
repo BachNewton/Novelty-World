@@ -5,7 +5,9 @@
 // query, drawn; `pad: true` gives it a controller to set through `window.testPad`), `shot` (a still of a page), `frames` (wait for frames drawn) and `world` (a world's id by name,
 // made if new), so a session can drive both modes and several players and look at each step. A scenario file only
 // receives these, so it can live anywhere, the scratchpad included. Point the page at a dev server started with
-// `BUILD_TOGETHER_STORE=memory` and a local relay (`--relay <port>`), so nothing reaches Supabase or the real relay.
+// `BUILD_TOGETHER_STORE=memory` and a local relay (`--relay <port>`, started with `ROOM_LIST=local`), so nothing reaches
+// Supabase or the real relay: the pages then list their worlds on the relay's room list stand-in, on a list of the
+// run's own.
 //
 // Usage: npm run slot -- browser -- node src/projects/build-together/tools/look.mjs --out <file.png>
 //          [--query Q] [--width W] [--height H] [--port P] [--relay P]
@@ -16,6 +18,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { fakePointerLock } from "../../../../scripts/fake-pointer-lock.mjs";
 import { requireSlot } from "../../../../scripts/machine-budget.mjs";
 
 const argv = process.argv.slice(2);
@@ -23,7 +26,7 @@ const flags = Object.fromEntries(argv.flatMap((a, i) => (a.startsWith("--") ? [[
 if (flags.out === undefined && flags.scenario === undefined) throw new Error("look: pass --out <file.png> or --scenario <file.mjs>");
 
 const base = `http://localhost:${flags.port ?? 3001}`;
-const relay = flags.relay === undefined ? "" : `relay=local:${flags.relay}`;
+const relay = flags.relay === undefined ? "" : `relay=local:${flags.relay}&room-list=local:look-${crypto.randomUUID()}`;
 
 requireSlot("The Build Together look tool", { radeon: 1, egpu: 0 });
 const launch = () => chromium.launch({ channel: "chromium", headless: true, args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist", "--enable-gpu"] });
@@ -42,6 +45,8 @@ async function open(query = "", { width = 1280, height = 800, drawn = true, touc
   const browser = await launch();
   browsers.push(browser);
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+  // A real pointer lock would trap the owner's own cursor in this hidden window.
+  await context.addInitScript(fakePointerLock);
   await context.addInitScript(
     ([playerName, picked]) => {
       const profile = JSON.parse(localStorage.getItem("nw:profile") ?? "null");

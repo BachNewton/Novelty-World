@@ -24,14 +24,25 @@ export const MAX_LOAD_CHUNKS = 1024;
 export const CATCH_UP_LIMIT = 500;
 /** How many worlds the list shows: the most recently changed. */
 export const WORLD_LIST_LIMIT = 200;
+/** Longest character id a message may name. */
+const MAX_CHARACTER = 64;
 
-export interface WorldSummary {
+/**
+ * A world's numbers as the server read them at one moment: its last change's
+ * sequence number, how many bricks it held then (the whole world's, however
+ * little of it a client has loaded), and when that change was saved, as an ISO
+ * time by the server's clock. Of two tallies of one world, the one with the
+ * higher sequence number is the newer.
+ */
+export interface WorldTally {
+  seq: number;
+  bricks: number;
+  updatedAt: string;
+}
+
+export interface WorldSummary extends WorldTally {
   id: string;
   name: string;
-  /** How many bricks it holds. */
-  bricks: number;
-  /** When it last changed, as an ISO time. */
-  updatedAt: string;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -106,6 +117,8 @@ export type Request =
   | { op: "list" }
   | { op: "create"; name: string }
   | { op: "world"; world: string }
+  /** Deletes a world for everyone: its bricks and its log go with it. */
+  | { op: "delete"; world: string }
   /** The bricks of `chunks`, with the sequence number they were read at. */
   | { op: "load"; world: string; chunks: ChunkKey[] }
   /** The changes after sequence number `seq`. */
@@ -116,15 +129,18 @@ export type Request =
 export type ListResponse = { worlds: WorldSummary[] };
 export type CreateResponse = { world: WorldSummary } | { refused: "taken" };
 export type WorldResponse = { world: WorldSummary };
-export type LoadResponse = { seq: number; bricks: Brick[] };
+/** Whether there was such a world to delete: deleting one already gone is no error. */
+export type DeleteResponse = { deleted: boolean };
+/** The bricks of the chunks asked for, as of the moment `tally` was read. */
+export type LoadResponse = { bricks: Brick[]; tally: WorldTally };
 /** Either the changes, or word that the client is too far behind for them and should load afresh. */
 export type SinceResponse = { head: number; changes: SavedChange[] } | { head: number; reload: true };
 /**
  * A change saved, or nothing to change (the brick was already gone): either
- * way the world shows the result once it has applied `at`. A placed brick
- * whose id was placed before is refused.
+ * way the world shows the result once it has applied `tally.seq`, the world's
+ * last change after it. A placed brick whose id was placed before is refused.
  */
-export type ChangeResponse = { change: SavedChange | null; at: number } | { refused: "duplicate" };
+export type ChangeResponse = { change: SavedChange | null; tally: WorldTally } | { refused: "duplicate" };
 export type ErrorResponse = { error: string };
 
 /** A request from a browser, or null when it isn't a well-formed one. */
@@ -139,6 +155,8 @@ export function parseRequest(value: unknown): Request | null {
     }
     case "world":
       return isId(value.world) ? { op: "world", world: value.world } : null;
+    case "delete":
+      return isId(value.world) ? { op: "delete", world: value.world } : null;
     case "load": {
       const { world, chunks } = value;
       if (!isId(world) || !Array.isArray(chunks) || chunks.length > MAX_LOAD_CHUNKS || !chunks.every(isChunkKey)) return null;
@@ -159,13 +177,53 @@ export function parseRequest(value: unknown): Request | null {
   }
 }
 
+export function parseWorldTally(value: unknown): WorldTally | null {
+  if (!isRecord(value)) return null;
+  const { bricks, updatedAt } = value;
+  const seq = parseSeq(value.seq);
+  if (seq === null || typeof updatedAt !== "string" || Number.isNaN(Date.parse(updatedAt))) return null;
+  if (typeof bricks !== "number" || !Number.isSafeInteger(bricks) || bricks < 0) return null;
+  return { seq, bricks, updatedAt };
+}
+
 /** A world as the route sends it; null when malformed. */
 export function parseWorldSummary(value: unknown): WorldSummary | null {
   if (!isRecord(value)) return null;
-  const { id, name, bricks, updatedAt } = value;
-  if (!isId(id) || typeof name !== "string" || typeof updatedAt !== "string") return null;
-  if (typeof bricks !== "number" || !Number.isSafeInteger(bricks) || bricks < 0) return null;
-  return { id, name, bricks, updatedAt };
+  const { id, name } = value;
+  const tally = parseWorldTally(value);
+  if (!isId(id) || typeof name !== "string" || tally === null) return null;
+  return { id, name, ...tally };
+}
+
+// ---- The room list ----------------------------------------------------------------
+
+/**
+ * What a player lists about a world on the shared room list (the listing's
+ * `detail`; the listing's code is the world's id and its name the player's).
+ * A player in a world lists it as `here`: the world's name, so a world the
+ * lobby's saved list lacks still shows, the player's character, and the
+ * newest tally the server gave them. A player who deleted a world lists it as
+ * `deleted`, so every lobby drops it and everyone in it learns it is gone.
+ */
+export type WorldListing =
+  | { kind: "here"; world: string; character: string; tally: WorldTally }
+  | { kind: "deleted" };
+
+export function parseWorldListing(text: string): WorldListing | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  if (value.kind === "deleted") return { kind: "deleted" };
+  if (value.kind !== "here") return null;
+  const { world, character } = value;
+  const tally = parseWorldTally(value.tally);
+  if (typeof world !== "string" || normalizeWorldName(world) !== world || tally === null) return null;
+  if (typeof character !== "string" || character.length === 0 || character.length > MAX_CHARACTER) return null;
+  return { kind: "here", world, character, tally };
 }
 
 // ---- The relay --------------------------------------------------------------
@@ -207,7 +265,6 @@ export type HostMessage =
   | { kind: "change"; change: SavedChange; by: string }
   | { kind: "presence"; presence: Presence; by: string };
 
-const MAX_CHARACTER = 64;
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);

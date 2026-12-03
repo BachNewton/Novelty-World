@@ -20,6 +20,11 @@ export interface Listing {
   hostName: string;
   players: number;
   capacity: number;
+  /**
+   * Whatever else the game shows about the room, as text the game writes and
+   * parses itself (JSON, typically): the list carries it untouched.
+   */
+  detail?: string;
 }
 
 /** A listing as the lobby sees it. */
@@ -59,6 +64,13 @@ export type ListingPresence = Record<string, readonly ListedRoom[]>;
 export function roomsFromPresence(state: ListingPresence): ListedRoom[] {
   return Object.values(state)
     .flat()
-    .map(({ code, hostName, players, capacity, listedAt }) => ({ code, hostName, players, capacity, listedAt }))
+    .map(({ code, hostName, players, capacity, listedAt, detail }) => ({
+      code,
+      hostName,
+      players,
+      capacity,
+      listedAt,
+      ...(detail === undefined ? {} : { detail }),
+    }))
     .sort((a, b) => a.listedAt - b.listedAt);
 }

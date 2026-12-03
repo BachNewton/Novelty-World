@@ -1,4 +1,4 @@
-import type { WorldSummary } from "./protocol";
+import type { WorldSummary, WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
 import type { Brick } from "./types";
 import { chunkOf, SpatialIndex, type SavedChange } from "./world";
@@ -27,11 +27,12 @@ export function createMemoryStore(): WorldStore {
 
   function changed(world: MemoryWorld, change: SavedChange): void {
     world.changes.push(change);
-    world.summary = { ...world.summary, bricks: world.bricks.size, updatedAt: new Date().toISOString() };
+    world.summary = { ...world.summary, seq: change.seq, bricks: world.bricks.size, updatedAt: new Date().toISOString() };
     world.touched = ++clock;
   }
 
   const head = (world: MemoryWorld) => world.changes.length;
+  const tally = ({ summary: { seq, bricks, updatedAt } }: MemoryWorld): WorldTally => ({ seq, bricks, updatedAt });
 
   return {
     list(limit) {
@@ -41,7 +42,7 @@ export function createMemoryStore(): WorldStore {
     create(name) {
       const key = name.toLowerCase();
       for (const world of worlds.values()) if (world.summary.name.toLowerCase() === key) return Promise.resolve("taken");
-      const summary: WorldSummary = { id: crypto.randomUUID(), name, bricks: 0, updatedAt: new Date().toISOString() };
+      const summary: WorldSummary = { id: crypto.randomUUID(), name, seq: 0, bricks: 0, updatedAt: new Date().toISOString() };
       worlds.set(summary.id, {
         summary,
         touched: ++clock,
@@ -55,12 +56,15 @@ export function createMemoryStore(): WorldStore {
     world(id) {
       return Promise.resolve(worlds.get(id)?.summary ?? null);
     },
+    delete(id) {
+      return Promise.resolve(worlds.delete(id));
+    },
     load(id, chunks) {
       const world = worlds.get(id);
       if (world === undefined) return Promise.resolve(null);
       const wanted = new Set(chunks);
       const bricks = [...world.bricks.values()].filter((b) => wanted.has(chunkOf(b)));
-      return Promise.resolve({ seq: head(world), bricks });
+      return Promise.resolve({ bricks, tally: tally(world) });
     },
     since(id, seq, limit) {
       const world = worlds.get(id);
@@ -81,18 +85,18 @@ export function createMemoryStore(): WorldStore {
       world.placed.add(brick.id);
       const change: SavedChange = { seq: head(world) + 1, placed: brick, removed: removed.map((b) => b.id).sort() };
       changed(world, change);
-      return Promise.resolve(change);
+      return Promise.resolve({ change, tally: tally(world) });
     },
     remove(id, brickId) {
       const world = worlds.get(id);
       if (world === undefined) return Promise.resolve(null);
       const brick = world.bricks.get(brickId);
-      if (brick === undefined) return Promise.resolve({ change: null, head: head(world) });
+      if (brick === undefined) return Promise.resolve({ change: null, tally: tally(world) });
       world.bricks.delete(brickId);
       world.index.remove(brick);
       const change: SavedChange = { seq: head(world) + 1, placed: null, removed: [brickId] };
       changed(world, change);
-      return Promise.resolve({ change, head: change.seq });
+      return Promise.resolve({ change, tally: tally(world) });
     },
   };
 }

@@ -1,5 +1,5 @@
 import type { createAdminClient } from "@/shared/lib/supabase/server-admin";
-import { isRecord, parseBrick, parseSavedChange, type WorldSummary } from "./protocol";
+import { isRecord, parseBrick, parseSavedChange, parseWorldTally, type WorldSummary, type WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
 import { brickColumns } from "./shapes";
 import { brickBox, chunkOf, chunksReaching, columnKey, type SavedChange } from "./world";
@@ -9,19 +9,20 @@ import { brickBox, chunkOf, chunksReaching, columnKey, type SavedChange } from "
 type Db = ReturnType<typeof createAdminClient>;
 
 const WORLDS = "build_together_worlds";
-const WORLD_COLUMNS = "id, name, bricks, updated_at";
+const WORLD_COLUMNS = "id, name, seq, bricks, updated_at";
 // Postgres's unique-violation code: the name is taken.
 const UNIQUE_VIOLATION = "23505";
 
 interface WorldRow {
   id: string;
   name: string;
+  seq: number;
   bricks: number;
   updated_at: string;
 }
 
 function summary(row: WorldRow): WorldSummary {
-  return { id: row.id, name: row.name, bricks: row.bricks, updatedAt: row.updated_at };
+  return { id: row.id, name: row.name, seq: row.seq, bricks: row.bricks, updatedAt: row.updated_at };
 }
 
 function malformed(what: string, value: unknown): never {
@@ -30,6 +31,10 @@ function malformed(what: string, value: unknown): never {
 
 function change(value: unknown): SavedChange {
   return parseSavedChange(value) ?? malformed("a saved change", value);
+}
+
+function tally(value: unknown): WorldTally {
+  return parseWorldTally(value) ?? malformed("a world's tally", value);
 }
 
 export function supabaseStore(db: Db): WorldStore {
@@ -61,11 +66,15 @@ export function supabaseStore(db: Db): WorldStore {
       if (error) throw new Error(`Build Together: reading world ${id}: ${error.message}`);
       return data === null ? null : summary(data);
     },
+    async delete(id) {
+      const data = await rpc("build_together_delete", { p_world: id });
+      return typeof data === "boolean" ? data : malformed("a deletion", data);
+    },
     async load(world, chunks) {
       const data = await rpc("build_together_load", { p_world: world, p_chunks: chunks });
       if (data === null) return null;
-      if (!isRecord(data) || typeof data.seq !== "number" || !Array.isArray(data.bricks)) return malformed("a load", data);
-      return { seq: data.seq, bricks: data.bricks.map((b) => parseBrick(b) ?? malformed("a brick", b)) };
+      if (!isRecord(data) || !Array.isArray(data.bricks)) return malformed("a load", data);
+      return { bricks: data.bricks.map((b) => parseBrick(b) ?? malformed("a brick", b)), tally: tally(data.tally) };
     },
     async since(world, seq, limit) {
       const data = await rpc("build_together_since", { p_world: world, p_since: seq, p_limit: limit });
@@ -84,14 +93,15 @@ export function supabaseStore(db: Db): WorldStore {
         p_reach: chunksReaching(box),
       });
       if (data === null) return null;
-      if (isRecord(data) && data.duplicate === true) return "duplicate";
-      return change(data);
+      if (!isRecord(data)) return malformed("a placing", data);
+      if (data.duplicate === true) return "duplicate";
+      return { change: change(data.change), tally: tally(data.tally) };
     },
     async remove(world, id) {
       const data = await rpc("build_together_remove", { p_world: world, p_id: id });
       if (data === null) return null;
-      if (!isRecord(data) || typeof data.head !== "number") return malformed("a removal", data);
-      return { change: data.change === null ? null : change(data.change), head: data.head };
+      if (!isRecord(data)) return malformed("a removal", data);
+      return { change: data.change === null ? null : change(data.change), tally: tally(data.tally) };
     },
   };
 }

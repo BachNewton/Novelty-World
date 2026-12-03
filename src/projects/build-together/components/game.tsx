@@ -1,18 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
 import { useProfile } from "@/shared/lib/profile";
+import { useRoomList } from "@/shared/lib/room-list";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
 import { cn } from "@/shared/lib/utils";
 import type { Action, Mode } from "../controls";
 import { useHand } from "../hand";
-import type { WorldSummary } from "../protocol";
+import { GAME, type WorldSummary } from "../protocol";
 import type { GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
+import { readListings, worldListing } from "../world-list";
 import { DesignTools, HandPrompts, Hotbar, ModeSwitch, StatusBar } from "./hud";
 import { Picker } from "./picker";
 import { TouchControls } from "./touch-controls";
@@ -23,7 +26,7 @@ declare global {
   }
 }
 
-type Overlay = "none" | "picker" | "menu";
+type Overlay = "none" | "picker" | "menu" | "gone";
 
 /** How long a refused change is shown. */
 const REFUSAL_MS = 3500;
@@ -37,6 +40,19 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const profile = useProfile();
   const character = useHand((s) => s.character);
   const { session, snapshot } = useWorldSession(world.id, profile.id, profile.name);
+  // The lobby's live list: everyone here lists the world, with the newest tally the server gave them, and hears
+  // from it when someone deletes the world.
+  const list = useRoomList({
+    game: GAME,
+    listing:
+      snapshot.tally === null || snapshot.gone !== null
+        ? null
+        : worldListing(world.id, profile.name, { kind: "here", world: world.name, character, tally: snapshot.tally }),
+  });
+  const deletedBy = useMemo(() => readListings(list.rooms).deleted.get(world.id) ?? null, [list.rooms, world.id]);
+  useEffect(() => {
+    if (deletedBy !== null) session.checkDeleted(deletedBy);
+  }, [session, deletedBy]);
   const surface = useRef<HTMLDivElement>(null);
   const viewRef = useRef<GameView | null>(null);
   const [view, setView] = useState<GameView | null>(null);
@@ -44,7 +60,9 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const [mode, setMode] = useState<Mode>("play");
   const [inputKind, setInputKind] = useState<InputKind>(firstInputKind);
   const [locked, setLocked] = useState(false);
-  const [overlay, setOverlay] = useState<Overlay>("none");
+  const [chosenOverlay, setOverlay] = useState<Overlay>("none");
+  // A deleted world takes over the screen, whatever was open.
+  const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
   const [aim, setAim] = useState({ brick: false, ghost: false });
   const [refusal, setRefusal] = useState<string | null>(null);
   useFrameStats();
@@ -197,6 +215,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
 
       {overlay === "picker" && <Picker input={inputKind} onClose={() => setOverlay("none")} />}
       {overlay === "menu" && <Menu input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
+      {snapshot.gone !== null && <Gone name={world.name} by={snapshot.gone.by} input={inputKind} onLeave={onLeave} />}
     </div>
   );
 }
@@ -206,6 +225,25 @@ function Crosshair() {
     <div aria-hidden className="absolute top-1/2 left-1/2 size-5 -translate-x-1/2 -translate-y-1/2">
       <div className="absolute top-1/2 left-0 h-0.5 w-full -translate-y-1/2 bg-text-primary/80 shadow" />
       <div className="absolute top-0 left-1/2 h-full w-0.5 -translate-x-1/2 bg-text-primary/80 shadow" />
+    </div>
+  );
+}
+
+/** The world was deleted while this player was in it: the way back to the lobby is all that is left. */
+function Gone({ name, by, input, onLeave }: { name: string; by: string | null; input: InputKind; onLeave: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  usePadNavigation(root, { reveal: input === "pad" });
+  return (
+    <div ref={root} className="absolute inset-0 z-40 flex items-center justify-center bg-surface-primary/80 p-4">
+      <div role="alertdialog" aria-label="This world was deleted" className="flex w-72 flex-col items-center gap-3 rounded-lg border border-border-default bg-surface-secondary p-5 text-center">
+        <Trash2 aria-hidden className="size-8 text-brand-pink" />
+        <h2 className="text-lg font-bold text-text-primary">{name}</h2>
+        <p className="text-sm text-text-secondary">{by === null ? "This world was deleted." : `${by} deleted this world.`}</p>
+        <Button data-pad-start="" data-pad-back="" onClick={onLeave}>
+          To the worlds
+        </Button>
+        <PadHints hints={[["A", "Choose"]]} />
+      </div>
     </div>
   );
 }

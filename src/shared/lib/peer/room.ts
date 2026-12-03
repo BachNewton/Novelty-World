@@ -277,8 +277,10 @@ export function createRoom<HostMessage, GuestMessage>(
       case "guest-joined": {
         const player: Player = { ...frame.profile, peerId: frame.id };
         guests.set(frame.id, player);
-        publish("connected", "host");
+        // The list goes out before the host's own state handler runs, so whatever that handler sends a newcomer
+        // reaches them after the list that tells them who sent it.
         sendPlayers();
+        publish("connected", "host");
         events.onGuestJoined?.(player);
         return;
       }
@@ -286,8 +288,8 @@ export function createRoom<HostMessage, GuestMessage>(
         const player = guests.get(frame.id);
         if (player === undefined) return;
         guests.delete(frame.id);
-        publish("connected", "host");
         sendPlayers();
+        publish("connected", "host");
         events.onGuestLeft?.(player);
         return;
       }

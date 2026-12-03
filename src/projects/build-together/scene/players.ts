@@ -7,7 +7,7 @@ import { EYE_HEIGHT } from "../physics";
 import type { Point3, Presence } from "../protocol";
 import type { RemotePlayer } from "../session";
 import type { BrickKit } from "./brick-kit";
-import { Figure, type CharacterLibrary } from "./figure";
+import { Figure, gait, type CharacterLibrary } from "./figure";
 import { GhostBrick } from "./ghost";
 
 /**
@@ -19,11 +19,6 @@ import { GhostBrick } from "./ghost";
 
 /** How quickly a figure closes on where its player last said they were: most of the way in a tenth of a second. */
 const EASE_RATE = 14;
-/** Level speeds, world units a second, at which a figure walks and then sprints. */
-const WALKING = 0.6;
-const SPRINTING = 5.2;
-/** Rising or falling faster than this, a figure is in the air: it holds its idle pose, the pack having no jump. */
-const AIRBORNE = 1.2;
 /** A presence this far from the figure is a jump across the world (a switch of mode), not a walk: it goes at once. */
 const TELEPORT = 8;
 
@@ -100,9 +95,7 @@ class Remote {
     if (dt > 0) this.velocity.subVectors(this.at, this.previous).divideScalar(dt);
     figure.object.position.copy(this.at);
 
-    const level = Math.hypot(this.velocity.x, this.velocity.z);
-    const airborne = presence.mode === "design" || Math.abs(this.velocity.y) > AIRBORNE;
-    figure.loop(airborne || level < WALKING ? "idle" : level < SPRINTING ? "walk" : "sprint");
+    figure.loop(presence.mode === "design" ? "idle" : gait(Math.hypot(this.velocity.x, this.velocity.z), this.velocity.y));
     // The model faces +z; a facing of 0 looks toward −z.
     this.facing += Math.atan2(Math.sin(presence.facing - this.facing), Math.cos(presence.facing - this.facing)) * (1 - Math.exp(-EASE_RATE * dt));
     figure.object.rotation.y = this.facing + Math.PI;
