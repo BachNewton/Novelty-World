@@ -13,7 +13,7 @@ import { brickCells } from "../shapes";
 import type { Brick } from "../types";
 import { brickBox, bricksOverlap } from "../world";
 import { BrickLayer } from "./brick-layer";
-import { loadBrickKit, type BrickKit, type BrickStyle } from "./brick-kit";
+import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { CharacterLibrary, Figure } from "./figure";
 import { GhostBrick } from "./ghost";
 import { RemotePlayers, type RemoteView } from "./players";
@@ -105,14 +105,14 @@ function solidAround(session: WorldSession, body: Body): IsSolid {
 
 export async function createGameView(
   container: HTMLElement,
-  options: { style: BrickStyle; webgl: boolean; session: WorldSession; character: string; events: GameViewEvents },
+  options: { webgl: boolean; session: WorldSession; character: string; events: GameViewEvents },
 ): Promise<GameView> {
   const { events } = options;
   const stage = new Stage(container, events.onFailure, options.webgl);
   const characters = new CharacterLibrary();
   let kit: BrickKit | null = null;
   try {
-    kit = await loadBrickKit(options.style);
+    kit = await loadBrickKit();
     const ownCharacter = await characters.load(options.character);
     return await build(container, stage, kit, characters, ownCharacter, options);
   } catch (error) {

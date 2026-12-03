@@ -1,6 +1,5 @@
 // Shoots stills of Build Together's page headless, for a session to see what it drew without the owner's browser.
-// Opens the page on a dev server, waits until the view has drawn, optionally aims the camera, waits for a frame
-// drawn from there, and saves a PNG. Errors the page logs or throws are printed.
+// Opens the page on a dev server, waits until the view has drawn, and saves a PNG. Errors the page logs or throws are printed.
 //
 // With `--scenario <file.mjs>`, it runs that module's default export instead, handing it `open` (a page at a
 // query, drawn; `pad: true` gives it a controller to set through `window.testPad`), `shot` (a still of a page), `frames` (wait for frames drawn) and `world` (a world's id by name,
@@ -9,7 +8,7 @@
 // `BUILD_TOGETHER_STORE=memory` and a local relay (`--relay <port>`), so nothing reaches Supabase or the real relay.
 //
 // Usage: npm run slot -- browser -- node src/projects/build-together/tools/look.mjs --out <file.png>
-//          [--query styles] [--width W] [--height H] [--port P] [--relay P] [--view ex,ey,ez,tx,ty,tz]
+//          [--query Q] [--width W] [--height H] [--port P] [--relay P]
 //        npm run slot -- browser -- node src/projects/build-together/tools/look.mjs --scenario <file.mjs> [--port P] [--relay P]
 
 /* eslint-disable security/detect-non-literal-fs-filename -- a tool writing to the files named on its command line */
@@ -107,11 +106,6 @@ try {
     await scenario({ open, shot, frames, world });
   } else {
     const page = await open(flags.query ?? "", { width: Number(flags.width ?? 1280), height: Number(flags.height ?? 800) });
-    if (flags.view !== undefined) {
-      const n = flags.view.split(",").map(Number);
-      if (n.length !== 6 || n.some(Number.isNaN)) throw new Error(`look: --view is ex,ey,ez,tx,ty,tz, not ${flags.view}`);
-      await page.evaluate(([e, t]) => window.__buildTogether.lookFrom({ x: e[0], y: e[1], z: e[2] }, { x: t[0], y: t[1], z: t[2] }), [n.slice(0, 3), n.slice(3)]);
-    }
     await shot(page, flags.out);
     console.log(`(${await page.evaluate(() => window.__buildTogether.backend())}, ${await page.evaluate(() => window.__buildTogether.bricks())} bricks)`);
   }

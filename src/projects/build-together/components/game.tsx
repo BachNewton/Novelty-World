@@ -11,7 +11,6 @@ import { cn } from "@/shared/lib/utils";
 import type { Action, Mode } from "../controls";
 import { useHand } from "../hand";
 import type { WorldSummary } from "../protocol";
-import type { BrickStyle } from "../scene/brick-kit";
 import type { GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { DesignTools, HandPrompts, Hotbar, ModeSwitch, StatusBar } from "./hud";
@@ -34,7 +33,7 @@ function firstInputKind(): InputKind {
 }
 
 /** One world, played: the scene, and everything drawn over it. */
-export function Game({ world, style, webgl, onLeave }: { world: WorldSummary; style: BrickStyle; webgl: boolean; onLeave: () => void }) {
+export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: boolean; onLeave: () => void }) {
   const profile = useProfile();
   const character = useHand((s) => s.character);
   const { session, snapshot } = useWorldSession(world.id, profile.id, profile.name);
@@ -66,7 +65,6 @@ export function Game({ world, style, webgl, onLeave }: { world: WorldSummary; st
     void (async () => {
       const { createGameView } = await import("../scene/game-view");
       const created = await createGameView(element, {
-        style,
         webgl,
         session,
         character,
@@ -98,7 +96,7 @@ export function Game({ world, style, webgl, onLeave }: { world: WorldSummary; st
       viewRef.current = null;
       delete window.__buildTogether;
     };
-  }, [session, style, webgl, character]);
+  }, [session, webgl, character]);
 
   // An overlay takes the controls and frees the mouse; closing it locks the mouse again in Play mode, in the click
   // or key press that closed it (React runs this within that event). Closed from a pad, the lock is refused, and
