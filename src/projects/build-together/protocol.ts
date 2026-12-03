@@ -235,6 +235,15 @@ export interface Point3 {
   z: number;
 }
 
+/**
+ * Presence goes out this often while it changes: two sends a figure is drawn behind (`presence-timeline.ts`)
+ * outlast the usual hold-ups of a message on the way.
+ */
+export const PRESENCE_INTERVAL_MS = 1000 / 20;
+
+/** The loop a player's figure plays: how they move, as their own client saw it. */
+export type Gait = "idle" | "walk" | "sprint";
+
 /** A brick about to be placed: where it would go, before it has an id. */
 export type GhostBrick = Omit<Brick, "id">;
 
@@ -249,6 +258,7 @@ export interface Presence {
   position: Point3;
   /** Which way the body faces: radians about the vertical. */
   facing: number;
+  gait: Gait;
   /** Where the head looks: yaw about the vertical and pitch up from level, in radians. */
   look: { yaw: number; pitch: number };
   /** Where a Design player points, for the line drawn to it; null when nowhere. */
@@ -257,13 +267,18 @@ export interface Presence {
   ghost: GhostBrick | null;
 }
 
+/** A presence and when its player was so: the time of their frame, in ms on their own clock. */
+export interface PresenceMessage {
+  kind: "presence";
+  presence: Presence;
+  at: number;
+}
+
 /** Guest to host. */
-export type GuestMessage = { kind: "change"; change: SavedChange } | { kind: "presence"; presence: Presence };
+export type GuestMessage = { kind: "change"; change: SavedChange } | PresenceMessage;
 
 /** Host to guests: a guest's message passed on, or the host's own, naming the player (relay peer id) it came from. */
-export type HostMessage =
-  | { kind: "change"; change: SavedChange; by: string }
-  | { kind: "presence"; presence: Presence; by: string };
+export type HostMessage = { kind: "change"; change: SavedChange; by: string } | (PresenceMessage & { by: string });
 
 
 function isFiniteNumber(value: unknown): value is number {
@@ -284,10 +299,15 @@ function parseGhost(value: unknown): GhostBrick | null {
   return { shape, x, y, z, turn, color };
 }
 
+function isGait(value: unknown): value is Gait {
+  return value === "idle" || value === "walk" || value === "sprint";
+}
+
 export function parsePresence(value: unknown): Presence | null {
   if (!isRecord(value)) return null;
-  const { mode, character, facing, look } = value;
+  const { mode, character, facing, gait, look } = value;
   if (mode !== "play" && mode !== "design") return null;
+  if (!isGait(gait)) return null;
   if (typeof character !== "string" || character.length === 0 || character.length > MAX_CHARACTER) return null;
   const position = parsePoint(value.position);
   if (position === null || !isFiniteNumber(facing) || !isRecord(look)) return null;
@@ -296,7 +316,7 @@ export function parsePresence(value: unknown): Presence | null {
   if (aim === null && value.aim !== null) return null;
   const ghost = value.ghost === null ? null : parseGhost(value.ghost);
   if (ghost === null && value.ghost !== null) return null;
-  return { mode, character, position, facing, look: { yaw: look.yaw, pitch: look.pitch }, aim, ghost };
+  return { mode, character, position, facing, gait, look: { yaw: look.yaw, pitch: look.pitch }, aim, ghost };
 }
 
 export function parseGuestMessage(value: unknown): GuestMessage | null {
@@ -307,7 +327,7 @@ export function parseGuestMessage(value: unknown): GuestMessage | null {
   }
   if (value.kind === "presence") {
     const presence = parsePresence(value.presence);
-    return presence === null ? null : { kind: "presence", presence };
+    return presence === null || !isFiniteNumber(value.at) ? null : { kind: "presence", presence, at: value.at };
   }
   return null;
 }

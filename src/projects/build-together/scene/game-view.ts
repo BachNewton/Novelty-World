@@ -3,6 +3,7 @@ import type { InputKind } from "@/shared/lib/input";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import type { Action, Mode } from "../controls";
 import { PLATE, STUD, type Vec3 } from "../grid";
+import { colorIndex, paletteColor } from "../palette";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, type Look } from "../look";
@@ -12,12 +13,14 @@ import type { WorldSession } from "../session";
 import { brickCells } from "../shapes";
 import type { Brick } from "../types";
 import { brickBox, bricksOverlap } from "../world";
+import { Baseplate } from "./baseplate";
 import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
-import { CharacterLibrary, Figure, gait } from "./figure";
+import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
+import { BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
-import { Stage, type Backend } from "./stage";
+import { SUN_FROM, Stage, type Backend } from "./stage";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
@@ -42,11 +45,15 @@ const MAX_DT = 0.05;
 const SPAWN_SPREAD = 3;
 /** A player starts looking a little down, at the ground in reach in front of them. */
 const START_LOOK: Look = { yaw: 0, pitch: -0.4 };
+/** The ground's colour, from the palette. */
+const GROUND_COLOR = "Green";
 
 /** What the page tells tools: what is drawn, and where everyone is. Read-only but for `pose`, which tools use to aim. */
 export interface GameProbe {
   frames(): number;
   backend(): Backend;
+  /** What the last frame drew, as the renderer counts it, shadows included: draw calls and triangles. */
+  drawn(): { calls: number; triangles: number };
   /** Bricks drawn. */
   bricks(): number;
   /** The world's first chunks have loaded and the player is in it. */
@@ -134,6 +141,8 @@ async function build(
   const { session, events } = options;
   const layer = new BrickLayer(kit);
   const ghost = new GhostBrick(kit);
+  const glow = new BrickGlow(kit);
+  const baseplate = new Baseplate(kit, new THREE.Color(paletteColor(colorIndex(GROUND_COLOR)).hex), SUN_FROM);
   const players = new RemotePlayers(kit, characters);
   const self = new Figure(ownCharacter, "");
   self.shadowOnly();
@@ -141,7 +150,7 @@ async function build(
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = 70;
   stage.camera.updateProjectionMatrix();
-  stage.scene.add(layer.object, ghost.mesh, players.object);
+  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, players.object);
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
@@ -163,9 +172,13 @@ async function build(
   };
   let look: Look = START_LOOK;
   let facing = look.yaw;
+  /** How the player's own figure moves: the gait their presence tells the others. */
+  let pace: Loop = "idle";
   const eye = new THREE.Vector3();
   let aimed: Aimed | null = null;
   let placing: Ghost | null = null;
+  /** The ghost shown, to this player and the others: none while Design mode's eraser or eyedropper is in hand. */
+  let shownGhost: Ghost | null = null;
   let aimState = { brick: false, ghost: false };
   let focusedAt: { x: number; z: number } | null = null;
 
@@ -211,8 +224,14 @@ async function build(
       ? nearer(hit === null ? null : { brick: hit.id, point: hit.point, normal: hit.normal, distance: hit.distance }, groundHit(ray.origin, ray.direction, reach))
       : null;
     placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, occupied);
-    if (placing === null) ghost.hide();
-    else ghost.show(placing);
+    // Design mode's eraser and eyedropper show the brick they would act on lit up, and no ghost.
+    const tool = mode === "design" ? useHand.getState().tool : "place";
+    shownGhost = tool === "place" ? placing : null;
+    if (shownGhost === null) ghost.hide();
+    else ghost.show(shownGhost);
+    const target = tool === "place" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
+    if (target === undefined) glow.hide();
+    else glow.show(target, tool === "remove" ? "remove" : "take");
     const nextAim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null };
     if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost) {
       aimState = nextAim;
@@ -260,6 +279,9 @@ async function build(
       case "menu":
         events.onMenu(action);
         return;
+      case "debug":
+        stage.toggleDebug();
+        return;
     }
   }
 
@@ -296,7 +318,8 @@ async function build(
       eye.set(body.x, body.y + EYE_HEIGHT, body.z);
       // The own figure moves as others see it: the clip by the pace it really went, the head turned to the look.
       const level = dt > 0 ? Math.hypot(body.x - from.x, body.z - from.z) / dt : 0;
-      self.loop(gait(level, body.onGround ? 0 : body.vy));
+      pace = gait(level, body.onGround ? 0 : body.vy);
+      self.loop(pace);
       self.object.position.set(body.x, body.y, body.z);
       // The model faces +z; a facing of 0 looks toward −z.
       self.object.rotation.y = facing + Math.PI;
@@ -318,6 +341,7 @@ async function build(
     camera.updateMatrixWorld();
 
     aim(frame.pointer, loaded);
+    baseplate.follow(camera);
 
     players.update(session.remotes, dt);
 
@@ -335,9 +359,10 @@ async function build(
         character: options.character,
         position: toGrid(standing),
         facing,
+        gait: mode === "play" ? pace : "idle",
         look,
         aim: mode === "design" && aimed !== null ? toGrid(aimed.point) : null,
-        ghost: placing,
+        ghost: shownGhost,
       },
       now,
     );
@@ -350,6 +375,7 @@ async function build(
   const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0 };
   layer.set(standIn);
   ghost.show(standIn);
+  glow.show(standIn, "remove");
   const figure = new Figure(ownCharacter, "");
   figure.object.position.set(0, 0, -6);
   stage.scene.add(figure.object);
@@ -361,9 +387,14 @@ async function build(
   eye.set(0, EYE_HEIGHT, 0);
   stage.camera.position.copy(eye);
   stage.camera.lookAt(0, 0.5, -5);
+  stage.camera.updateMatrixWorld();
+  baseplate.follow(stage.camera);
+  await stage.renderer.init();
+  baseplate.bake(stage.renderer);
   await stage.start();
   layer.remove(standIn.id);
   ghost.hide();
+  glow.hide();
   figure.dispose();
   otherGhost.dispose();
   line.removeFromParent();
@@ -373,6 +404,7 @@ async function build(
   const probe: GameProbe = {
     frames: () => stage.frames,
     backend: () => stage.backend,
+    drawn: () => ({ calls: stage.renderer.info.render.drawCalls, triangles: stage.renderer.info.render.triangles }),
     bricks: () => layer.size,
     ready: () => session.snapshot().loaded && stage.frames > 0,
     mode: () => mode,
@@ -399,6 +431,8 @@ async function build(
       players.dispose();
       self.dispose();
       ghost.dispose();
+      glow.dispose();
+      baseplate.dispose();
       stage.dispose();
       kit.dispose();
     },

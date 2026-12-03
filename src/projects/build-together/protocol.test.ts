@@ -67,12 +67,13 @@ describe("a saved change from another player", () => {
 });
 
 describe("presence", () => {
-  it("is refused with a non-finite number anywhere in it", () => {
+  it("is refused with a non-finite number anywhere in it, or a gait there is no clip for", () => {
     const presence = {
       mode: "play",
       character: "character-a",
       position: { x: 1, y: 2, z: 3 },
       facing: 0,
+      gait: "walk",
       look: { yaw: 0, pitch: 0 },
       aim: null,
       ghost: { shape: "plate-1x1", x: 0, y: 0, z: 0, turn: 0, color: 0 },
@@ -80,5 +81,6 @@ describe("presence", () => {
     expect(parsePresence(presence)).toEqual(presence);
     expect(parsePresence({ ...presence, look: { yaw: Infinity, pitch: 0 } })).toBeNull();
     expect(parsePresence({ ...presence, aim: { x: 0, y: Number.NaN, z: 0 } })).toBeNull();
+    expect(parsePresence({ ...presence, gait: "fly" })).toBeNull();
   });
 });

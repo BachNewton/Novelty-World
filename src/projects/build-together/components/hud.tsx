@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeft, Eraser, Hammer, Pipette, RotateCw, Users } from "lucide-react";
-import type { ReactNode } from "react";
+import { Eraser, Hammer, Pipette, RotateCw, Users } from "lucide-react";
+import { useMemo, type ReactNode } from "react";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
 import type { InputKind } from "@/shared/lib/input";
@@ -9,9 +9,10 @@ import { cn } from "@/shared/lib/utils";
 import { BINDINGS, MOUSE, type Mode, type Tool } from "../controls";
 import { useHand } from "../hand";
 import { PALETTE } from "../palette";
-import { ShapeIcon, shapeName } from "./shape-icon";
+import type { BrickPictures } from "../scene/brick-pictures";
+import { pictureBackdrop, ShapePicture, shapeName } from "./shape-picture";
 
-/** The pieces drawn over the world: where you are and who is here, the mode, the hotbar, and the hand's controls. */
+/** The pieces drawn over the world: the connection while it isn't connected, the mode, the hotbar, the hand's controls, and who else is here for the menu. */
 
 const PANEL = "rounded-lg bg-surface-primary/75 text-text-primary backdrop-blur-sm";
 
@@ -25,26 +26,32 @@ const STATUS: Record<RoomStatus, { label: string; dot: string }> = {
   disconnected: { label: "Disconnected", dot: "bg-brand-pink" },
 };
 
-/** The world's name, the connection (a dot, and words while it isn't connected), and who else is here. */
-export function StatusBar({ name, status, players, selfId, onLeave }: { name: string; status: RoomStatus; players: readonly Player[]; selfId: string | null; onLeave: () => void }) {
+/** The connection, only while it isn't connected: a dot and what is wrong. Connected, it shows nothing. */
+export function ConnectionStatus({ status }: { status: RoomStatus }) {
+  if (status === "connected") return null;
   const { label, dot } = STATUS[status];
+  return (
+    <span data-testid="connection" role="status" className={cn(PANEL, "flex items-center gap-1.5 px-2 py-1 text-xs font-semibold")}>
+      <span className={cn("size-2.5 shrink-0 rounded-full", dot)} />
+      {label}
+    </span>
+  );
+}
+
+/** Who else is in the world: how many, and their names. */
+export function OthersHere({ players, selfId }: { players: readonly Player[]; selfId: string | null }) {
   const others = players.filter((p) => p.peerId !== selfId);
   return (
-    <div className={cn(PANEL, "pointer-events-auto flex max-w-[calc(100vw-7rem)] items-center gap-2 py-1 pr-3 pl-1 text-sm")}>
-      <button type="button" aria-label="Leave the world" title="Leave the world" onClick={onLeave} className="rounded-md p-1 text-text-secondary hover:bg-surface-elevated hover:text-text-primary">
-        <ArrowLeft className="size-5" />
-      </button>
-      <span className="truncate font-semibold">{name}</span>
-      <span data-testid="connection" role="status" aria-label={label} title={label} className="flex items-center gap-1 text-xs text-text-secondary">
-        <span className={cn("size-2.5 shrink-0 rounded-full", dot)} />
-        {status !== "connected" && label}
+    <div data-testid="players" title={others.map((p) => p.name).join(", ")} aria-label={`${others.length} others here`} className="flex flex-wrap items-center gap-1.5 text-sm text-text-secondary">
+      <span className="flex items-center gap-1 font-semibold">
+        <Users className="size-4" aria-hidden />
+        {others.length}
       </span>
-      {others.length > 0 && (
-        <span data-testid="players" title={others.map((p) => p.name).join(", ")} aria-label={`${others.length} others here`} className="flex items-center gap-1 text-xs text-text-secondary">
-          <Users className="size-4" aria-hidden />
-          {others.length}
+      {others.map((p) => (
+        <span key={p.peerId} className="rounded-full bg-surface-tertiary px-2 py-0.5 text-text-primary">
+          {p.name}
         </span>
-      )}
+      ))}
     </div>
   );
 }
@@ -68,9 +75,11 @@ export function ModeSwitch({ mode, input, onSwitch }: { mode: Mode; input: Input
  * the turn, which touch has a button of its own for. A slot is picked by its number key, the wheel or the d-pad, or
  * a click or tap.
  */
-export function Hotbar({ input, onPicker, onTurn }: { input: InputKind; onPicker: () => void; onTurn: () => void }) {
+export function Hotbar({ input, pictures, onPicker, onTurn }: { input: InputKind; pictures: BrickPictures | null; onPicker: () => void; onTurn: () => void }) {
   const { slots, slot, color, turn, selectSlot } = useHand();
   const hex = PALETTE[color].hex;
+  const drawn = useMemo(() => slots.map((shape) => pictures?.picture(shape, color) ?? null), [pictures, slots, color]);
+  const backdrop = pictureBackdrop(color);
   return (
     <div className={cn(PANEL, "pointer-events-auto flex items-center gap-1 p-1")}>
       {input === "pad" && <ControlGlyph control={{ pad: "DpadUpDown" }} className="mx-0.5 text-sm" />}
@@ -84,10 +93,10 @@ export function Hotbar({ input, onPicker, onTurn }: { input: InputKind; onPicker
             aria-label={shapeName(shape)}
             title={shapeName(shape)}
             onClick={() => selectSlot(i)}
-            className={cn("relative size-8 rounded-md border-2 p-0.5 sm:size-11", i === slot ? "border-brand-orange bg-surface-elevated" : "border-transparent")}
+            className={cn("relative h-10 w-8 rounded-md border-2 p-0.5 sm:h-13 sm:w-11", backdrop, i === slot ? "border-brand-orange" : "border-transparent")}
           >
-            <ShapeIcon shape={shape} color={hex} className="size-full text-text-primary" />
-            {input === "keyboard-mouse" && <span className="absolute top-0 left-0.5 text-[0.6rem] font-bold text-text-secondary">{i + 1}</span>}
+            <ShapePicture shape={shape} picture={drawn[i]} tag="below" className="size-full" />
+            {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{i + 1}</span>}
           </button>
         ))}
       </div>

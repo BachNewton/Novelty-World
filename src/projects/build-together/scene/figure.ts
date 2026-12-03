@@ -4,6 +4,7 @@ import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { characterUrl } from "../characters";
 import type { Look } from "../look";
 import { BODY_HEIGHT } from "../physics";
+import type { Gait } from "../protocol";
 import { SHADOW_ONLY_LAYER } from "./stage";
 
 /**
@@ -12,14 +13,19 @@ import { SHADOW_ONLY_LAYER } from "./stage";
  * walk and sprint by how it moves, interact-right when its player places a brick and pick-up when they remove
  * one; the head turns on the neck to show where the player looks. It is lit, casts a shadow and takes others'. Its
  * name floats over it.
+ *
+ * Its loops all play all the time, and a change of gait only moves their weights: so a loop is never started over,
+ * and a walk that becomes a sprint and a walk again, or that a one-shot interrupts, carries on in its stride.
  */
 
 /** The figure's height in the world: the body's, so a figure fits through any doorway its player walks through. */
 export const FIGURE_HEIGHT = BODY_HEIGHT;
 
-export type Loop = "idle" | "walk" | "sprint";
+export type Loop = Gait;
 export type OneShot = "interact-right" | "pick-up";
-const CLIPS: readonly (Loop | OneShot)[] = ["idle", "walk", "sprint", "interact-right", "pick-up"];
+const LOOPS: readonly Loop[] = ["idle", "walk", "sprint"];
+const ONE_SHOTS: readonly OneShot[] = ["interact-right", "pick-up"];
+/** Seconds a clip takes to blend fully in or out. */
 const FADE = 0.2;
 /** Level speeds, world units a second, at which a figure walks and then sprints. */
 const WALKING = 0.6;
@@ -103,7 +109,7 @@ export class Figure {
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private looping: Loop = "idle";
-  private oneShot: THREE.AnimationAction | null = null;
+  private oneShot: OneShot | null = null;
 
   constructor(gltf: GLTF, name: string) {
     this.model = gltf.scene.clone(true);
@@ -123,20 +129,20 @@ export class Figure {
     this.headRest = head.quaternion.clone();
 
     this.mixer = new THREE.AnimationMixer(this.model);
-    for (const name of CLIPS) {
+    for (const name of [...LOOPS, ...ONE_SHOTS]) {
       const clip = gltf.animations.find((c) => c.name === name);
       if (clip === undefined) throw new Error(`build together: a character has no ${name} clip`);
-      const action = this.mixer.clipAction(clip);
-      if (name === "interact-right" || name === "pick-up") action.setLoop(THREE.LoopOnce, 1);
-      this.actions.set(name, action);
+      this.actions.set(name, this.mixer.clipAction(clip));
     }
-    this.mixer.addEventListener("finished", () => {
-      if (this.oneShot === null) return;
-      this.oneShot.fadeOut(FADE);
-      this.oneShot = null;
-      this.action(this.looping).reset().fadeIn(FADE).play();
+    for (const name of LOOPS) this.action(name).setEffectiveWeight(name === this.looping ? 1 : 0).play();
+    for (const name of ONE_SHOTS) {
+      // A one-shot holds its last pose while it blends back out.
+      this.action(name).setLoop(THREE.LoopOnce, 1).clampWhenFinished = true;
+      this.action(name).setEffectiveWeight(0);
+    }
+    this.mixer.addEventListener("finished", (event) => {
+      if (this.oneShot !== null && event.action === this.action(this.oneShot)) this.oneShot = null;
     });
-    this.action("idle").play();
     // Each figure starts somewhere else in its loop, so a crowd doesn't breathe in step.
     this.mixer.setTime(Math.random() * 2);
 
@@ -173,25 +179,26 @@ export class Figure {
     if (this.label.element.textContent !== name) this.label.element.textContent = name;
   }
 
-  /** Switches the loop underneath, crossfading unless a one-shot plays over it. */
+  /** Switches the loop underneath, blending to it unless a one-shot plays over it. */
   loop(pose: Loop): void {
-    if (pose === this.looping) return;
-    const from = this.action(this.looping);
     this.looping = pose;
-    if (this.oneShot !== null) return;
-    this.action(pose).reset().fadeIn(FADE).play();
-    from.fadeOut(FADE);
   }
 
   once(pose: OneShot): void {
-    const action = this.action(pose);
-    (this.oneShot ?? this.action(this.looping)).fadeOut(FADE / 2);
-    this.oneShot = action;
-    action.reset().fadeIn(FADE / 2).play();
+    this.oneShot = pose;
+    this.action(pose).reset().play();
   }
 
   /** Animates, then turns the head on the neck by `head` (relative to the body). */
   update(dt: number, head: Look): void {
+    const showing = this.oneShot ?? this.looping;
+    // A reach or a bend comes in quicker than a change of gait, to land with the brick.
+    const step = dt / (this.oneShot === null ? FADE : FADE / 2);
+    for (const [name, action] of this.actions) {
+      const weight = action.getEffectiveWeight();
+      const wanted = name === showing ? 1 : 0;
+      if (weight !== wanted) action.setEffectiveWeight(weight + Math.max(-step, Math.min(step, wanted - weight)));
+    }
     // Every clip moves the head; resting it first keeps the turn from adding up should one ever not.
     this.head.quaternion.copy(this.headRest);
     this.mixer.update(dt);

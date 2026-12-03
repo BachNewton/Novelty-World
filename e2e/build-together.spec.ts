@@ -66,11 +66,14 @@ test("a brick placed by one player appears for another, whose lobby saw it live,
 
   await listed.click();
   await entered(ben);
-  await expect(ben.getByTestId("players")).toHaveAttribute("title", "Ada");
+  // Who else is here is in the menu.
+  await ben.keyboard.press("Escape");
+  await expect(ben.getByRole("dialog", { name: "Menu" }).getByTestId("players")).toHaveAttribute("title", "Ada");
   await ben.waitForFunction(() => (window as unknown as Paged).__buildTogether?.bricks() === 1);
   await ben.waitForFunction(() => (window as unknown as Paged).__buildTogether?.remotes().some((r) => r.name === "Ada" && r.drawnAt !== null) === true);
 
   // Delete on a world asks to delete it, as holding it does.
+  await ada.keyboard.press("Escape");
   await ada.getByRole("button", { name: "Leave the world" }).click();
   const own = ada.getByRole("button", { name: world });
   await own.focus();

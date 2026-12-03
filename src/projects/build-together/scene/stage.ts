@@ -1,21 +1,18 @@
 import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { STUD } from "../grid";
 
 /**
- * The world's light and air, in one place every view reads: a pale sky that the distance fades into, a plain green
- * ground, a soft sky-and-ground fill and a warm sun with hard shadows. The ground is the plainest stand-in until the
- * owner chooses one.
+ * The world's light and air, in one place every view reads: a pale sky that the distance fades into, a soft
+ * sky-and-ground fill and a warm sun with hard shadows.
  */
 const SKY = "#aed8f2";
-const GROUND = "#6aa84f";
 const SUN = "#fff3e0";
 /** What the sky's fill light takes from below: a neutral bounce, so a brick's shaded sides keep its own hue rather than the grass's. */
 const BOUNCE = "#8c877c";
 const SKY_LIGHT = 1.8;
 const SUN_LIGHT = 2.2;
 /** The sun's direction, from the point it lights: high, and from the front left, so a brick's three faces differ. */
-const SUN_FROM = new THREE.Vector3(-0.45, 1, 0.6).normalize();
+export const SUN_FROM = new THREE.Vector3(-0.45, 1, 0.6).normalize();
 /** How far round the player the sun's shadows are drawn, and the shadow map's size across it. */
 const SHADOW_REACH = 30;
 const SHADOW_MAP = 2048;
@@ -28,8 +25,7 @@ const SUN_DISTANCE = 80;
  * own body in first person).
  */
 export const SHADOW_ONLY_LAYER = 1;
-/** How far the ground reaches from the camera, and where the haze has hidden everything. */
-const GROUND_REACH = 400;
+/** Where the haze begins, and where it has hidden everything. */
 const HAZE_FROM = 90;
 const HAZE_TO = 300;
 
@@ -54,9 +50,9 @@ const snapped = new THREE.Vector3();
 const toTexel = (value: number) => Math.round(value / SHADOW_TEXEL) * SHADOW_TEXEL;
 
 /**
- * The renderer, the scene, the camera, the light and the ground, and the frame loop that draws them. A view puts
- * what it shows into `scene` and calls `start` once it is all there, so every pipeline is built before the first
- * frame. The ground follows the camera, since a world has no edge; the sun's shadows follow `focus`, the player.
+ * The renderer, the scene, the camera and the light, and the frame loop that draws them. A view puts what it shows
+ * into `scene` (the ground among it) and calls `start` once it is all there, so every pipeline is built before the
+ * first frame. The sun's shadows follow `focus`, the player.
  */
 export class Stage {
   readonly renderer: THREE.WebGPURenderer;
@@ -65,11 +61,12 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, HAZE_TO + 50);
   readonly focus = new THREE.Vector3();
   private readonly sun = sunlight();
-  private readonly ground: THREE.Mesh;
   private readonly resize: ResizeObserver;
   private readonly everyFrame: (() => void)[] = [];
   private frameCount = 0;
   private disposed = false;
+  /** The debug view's helpers while it is on; out of the scene entirely while it is off. */
+  private debug: { shadow: THREE.CameraHelper; sun: THREE.DirectionalLightHelper } | null = null;
 
   /** `forceWebGL` draws on the WebGL 2 backend even where WebGPU is offered, to see what phones without WebGPU see. */
   constructor(
@@ -106,13 +103,6 @@ export class Stage {
     this.sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
     this.scene.add(this.sun, this.sun.target);
 
-    this.ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(GROUND_REACH * 2, GROUND_REACH * 2).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: GROUND, roughness: 1, metalness: 0 }),
-    );
-    this.ground.receiveShadow = true;
-    this.scene.add(this.ground);
-
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(container);
     this.fit();
@@ -140,6 +130,34 @@ export class Stage {
     this.everyFrame.push(update);
   }
 
+  get debugging(): boolean {
+    return this.debug !== null;
+  }
+
+  /**
+   * The debug view: the sun's shadow box and the sun, drawn over everything, never hidden and casting nothing. Its
+   * lines are made when it opens and freed when it closes, so it costs nothing while off.
+   */
+  toggleDebug(): void {
+    if (this.debug !== null) {
+      for (const helper of [this.debug.shadow, this.debug.sun]) {
+        helper.removeFromParent();
+        helper.dispose();
+      }
+      this.debug = null;
+      return;
+    }
+    this.debug = { shadow: new THREE.CameraHelper(this.sun.shadow.camera), sun: new THREE.DirectionalLightHelper(this.sun, 2) };
+    for (const helper of [this.debug.shadow, this.debug.sun]) {
+      helper.traverse((part) => {
+        if (!(part instanceof THREE.Line) || !(part.material instanceof THREE.LineBasicMaterial)) return;
+        part.renderOrder = Number.MAX_SAFE_INTEGER;
+        Object.assign(part.material, { depthTest: false, depthWrite: false, transparent: true, fog: false });
+      });
+      this.scene.add(helper);
+    }
+  }
+
   private fit(): void {
     const { clientWidth: width, clientHeight: height } = this.container;
     // A hidden container is no surface to draw into.
@@ -152,14 +170,20 @@ export class Stage {
 
   private frame(): void {
     for (const update of this.everyFrame) update();
-    // The ground moves with the camera by whole studs, so anything ever drawn on it stays put on the grid.
-    this.ground.position.set(Math.round(this.camera.position.x / STUD) * STUD, 0, Math.round(this.camera.position.z / STUD) * STUD);
     // The shadow's box moves by whole texels across the sun's frame, so a shadow's edge falls on the same texels from
     // frame to frame rather than crawling as the player moves.
     snapped.copy(this.focus).applyMatrix4(toSun);
     snapped.set(toTexel(snapped.x), toTexel(snapped.y), toTexel(snapped.z)).applyMatrix4(fromSun);
     this.sun.target.position.copy(snapped);
     this.sun.position.copy(snapped).addScaledVector(SUN_FROM, SUN_DISTANCE);
+    if (this.debug !== null) {
+      // The shadow's camera is placed as the shadow is drawn; placed now, the box drawn is this frame's.
+      this.sun.updateMatrixWorld();
+      this.sun.target.updateMatrixWorld();
+      this.sun.shadow.updateMatrices(this.sun);
+      this.debug.shadow.update();
+      this.debug.sun.update();
+    }
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     this.frameCount += 1;
@@ -167,6 +191,7 @@ export class Stage {
 
   dispose(): void {
     this.disposed = true;
+    if (this.debug !== null) this.toggleDebug();
     this.renderer.setAnimationLoop(null);
     this.resize.disconnect();
     this.renderer.dispose();

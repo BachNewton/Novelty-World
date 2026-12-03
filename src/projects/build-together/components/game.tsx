@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Menu as MenuIcon, Trash2 } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
+import type { Player } from "@/shared/lib/peer";
 import { useProfile } from "@/shared/lib/profile";
 import { useRoomList } from "@/shared/lib/room-list";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
@@ -13,10 +14,11 @@ import { cn } from "@/shared/lib/utils";
 import type { Action, Mode } from "../controls";
 import { useHand } from "../hand";
 import { GAME, type WorldSummary } from "../protocol";
+import type { BrickPictures } from "../scene/brick-pictures";
 import type { GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
-import { DesignTools, HandPrompts, Hotbar, ModeSwitch, StatusBar } from "./hud";
+import { ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, OthersHere } from "./hud";
 import { Picker } from "./picker";
 import { TouchControls } from "./touch-controls";
 
@@ -65,6 +67,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
   const [aim, setAim] = useState({ brick: false, ghost: false });
   const [refusal, setRefusal] = useState<string | null>(null);
+  const pictures = useBrickPictures(webgl, setFailure);
   useFrameStats();
 
   // The scene reads whether the world has the controls through refs: it is built once.
@@ -165,10 +168,16 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
       {!loading && (
         <div className="pointer-events-none absolute inset-0">
           <div className="absolute top-2 left-2 flex flex-col items-start gap-2">
-            <StatusBar name={world.name} status={snapshot.room.status} players={snapshot.room.players} selfId={snapshot.room.selfId} onLeave={onLeave} />
             {(inputKind !== "touch" || mode === "design") && <ModeSwitch mode={mode} input={inputKind} onSwitch={() => act("mode")} />}
-            <span className="rounded-md bg-surface-primary/60 px-1.5 text-[0.65rem] text-text-secondary">{view.probe.backend()}</span>
+            {/* Last in the column: it comes and goes by itself, so it goes where it pushes nothing down. */}
+            {snapshot.gone === null && <ConnectionStatus status={snapshot.room.status} />}
           </div>
+          {touch && overlay === "none" && (
+            // Below the frame meter, which holds the top-right corner.
+            <button type="button" aria-label="Menu" onClick={() => setOverlay("menu")} className="pointer-events-auto absolute top-14 right-2 rounded-lg bg-surface-primary/75 p-2 text-text-primary backdrop-blur-sm">
+              <MenuIcon className="size-5" />
+            </button>
+          )}
           {mode === "design" && inputKind === "keyboard-mouse" && (
             <div className="absolute top-1/2 left-2 -translate-y-1/2">
               <DesignTools />
@@ -182,7 +191,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
           )}
           <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-2 px-2">
             <HandPrompts input={inputKind} mode={mode} aim={aim} />
-            <Hotbar input={inputKind} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
+            <Hotbar input={inputKind} pictures={pictures} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
           </div>
           {refusal !== null && (
             <div role="alert" className="absolute inset-x-0 top-24 flex justify-center px-4">
@@ -213,11 +222,38 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
         </div>
       )}
 
-      {overlay === "picker" && <Picker input={inputKind} onClose={() => setOverlay("none")} />}
-      {overlay === "menu" && <Menu input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
+      {overlay === "picker" && <Picker input={inputKind} pictures={pictures} onClose={() => setOverlay("none")} />}
+      {overlay === "menu" && <Menu name={world.name} players={snapshot.room.players} selfId={snapshot.room.selfId} input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
       {snapshot.gone !== null && <Gone name={world.name} by={snapshot.gone.by} input={inputKind} onLeave={onLeave} />}
     </div>
   );
+}
+
+/** The pictures of the shapes, drawn by a renderer of their own for as long as the world is played. */
+function useBrickPictures(webgl: boolean, onFailure: (message: string) => void): BrickPictures | null {
+  const [pictures, setPictures] = useState<BrickPictures | null>(null);
+  useEffect(() => {
+    let live = true;
+    let made: BrickPictures | null = null;
+    void import("../scene/brick-pictures")
+      .then(({ BrickPictures }) => BrickPictures.create(webgl))
+      .then((created) => {
+        if (live) {
+          made = created;
+          setPictures(created);
+        } else created.dispose();
+      })
+      .catch((error: unknown) => {
+        console.error("build together: drawing the bricks' pictures failed", error);
+        if (live) onFailure(`Drawing the bricks' pictures failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    return () => {
+      live = false;
+      made?.dispose();
+      setPictures(null);
+    };
+  }, [webgl, onFailure]);
+  return pictures;
 }
 
 function Crosshair() {
@@ -248,12 +284,15 @@ function Gone({ name, by, input, onLeave }: { name: string; by: string | null; i
   );
 }
 
-function Menu({ input, onResume, onLeave }: { input: InputKind; onResume: () => void; onLeave: () => void }) {
+/** The world's name and who else is in it, and the ways back to building and out to the lobby. */
+function Menu({ name, players, selfId, input, onResume, onLeave }: { name: string; players: readonly Player[]; selfId: string | null; input: InputKind; onResume: () => void; onLeave: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   usePadNavigation(root, { reveal: input === "pad" });
   return (
     <div ref={root} className="absolute inset-0 z-20 flex items-center justify-center bg-surface-primary/60 p-4">
-      <div role="dialog" aria-label="Menu" className={cn("flex w-64 flex-col gap-2 rounded-lg border border-border-default bg-surface-secondary p-4")}>
+      <div role="dialog" aria-label="Menu" className={cn("flex w-72 max-w-full flex-col gap-2 rounded-lg border border-border-default bg-surface-secondary p-4")}>
+        <h2 className="truncate text-lg font-bold text-text-primary">{name}</h2>
+        <OthersHere players={players} selfId={selfId} />
         <Button data-pad-start="" data-pad-back="" onClick={onResume}>
           Back to building
         </Button>

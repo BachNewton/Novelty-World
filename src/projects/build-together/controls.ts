@@ -22,7 +22,8 @@ export type Action =
   | "next-shape"
   | "previous-shape"
   | "next-color"
-  | "previous-color";
+  | "previous-color"
+  | "debug";
 
 /** What Design mode's left click does: a builder on a trackpad picks it, without a right or middle button. */
 export type Tool = "place" | "remove" | "eyedropper";
@@ -32,7 +33,7 @@ export const BINDINGS = {
   place: { pad: "RT", key: null, fills: false },
   remove: { pad: "LT", key: null, fills: false },
   eyedropper: { pad: "X", key: "F", fills: false },
-  turn: { pad: "B", key: "R", fills: false },
+  turn: { pad: "B", key: "Q", fills: false },
   mode: { pad: "View", key: "Tab", fills: false },
   picker: { pad: "Y", key: "E", fills: false },
   menu: { pad: "Menu", key: "Esc", fills: false },
@@ -49,11 +50,13 @@ export const MOUSE = { place: "left", remove: "right" } as const;
 
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
-  KeyR: "turn",
+  KeyQ: "turn",
   Tab: "mode",
   Escape: "menu",
   KeyF: "eyedropper",
   KeyE: "picker",
+  // By its place on the keyboard, so it is the key left of 1 with or without Shift, whatever the layout.
+  Backquote: "debug",
 };
 
 export function keyAction(code: string): Action | null {

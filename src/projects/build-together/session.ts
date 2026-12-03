@@ -4,6 +4,7 @@ import { changesSince, fetchApi, findWorld, isNoWorld, loadChunks, sendChange, t
 import {
   GAME,
   MAX_LOAD_CHUNKS,
+  PRESENCE_INTERVAL_MS,
   parseGuestMessage,
   parseBrick,
   parseHostMessage,
@@ -41,16 +42,25 @@ import {
  * Event-driven throughout: presence is paced by the caller's frame loop.
  */
 
-/** Presence goes out at most this often while it changes: smooth enough once a figure is eased toward it. */
-export const PRESENCE_INTERVAL_MS = 1000 / 15;
-
 /** A world's held chunks are let go once this far outside the load radius, so walking along a chunk's edge doesn't load and drop it over and over. */
 const DROP_MARGIN = CHUNK_STUDS;
 
+/** A presence as heard: when its player was so, on their clock, and when it arrived, on this one (ms). */
+export interface HeardPresence {
+  presence: Presence;
+  sentAt: number;
+  heardAt: number;
+}
+
+/** How many of a player's latest presences are kept for their figure to take: half a second's. */
+const HEARD_KEPT = 10;
+
 export interface RemotePlayer {
   player: Player;
-  /** Null until their first presence arrives. */
+  /** Their latest presence; null until the first arrives. */
   presence: Presence | null;
+  /** Their latest presences as heard, oldest first: what their figure is drawn from. */
+  heard: HeardPresence[];
 }
 
 /** Another player saved a change: who (relay peer id), for their figure's place or pick-up animation. */
@@ -95,7 +105,7 @@ export interface WorldSession {
   place(brick: GhostBrick): string | null;
   /** Removes the brick shown under `id`, if there is one. */
   remove(id: string): void;
-  /** The player's presence, every frame; `now` is the frame's time in ms. Sent when it changes, at most at `PRESENCE_INTERVAL_MS`. */
+  /** The player's presence, every frame; `now` is the frame's time in ms. Sent, stamped with `now`, when it changes, at most every `PRESENCE_INTERVAL_MS`. */
   setPresence(presence: Presence, now: number): void;
   /** After an error: carry on loading and catching up. */
   retry(): void;
@@ -169,6 +179,8 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   /** This player's saved changes not yet passed to the room: it was between hosts. */
   let outbox: SavedChange[] = [];
   let presence: Presence | null = null;
+  /** The frame time `presence` was set at, on this player's clock. */
+  let presenceAt = 0;
   let sentPresence: string | null = null;
   let sentPresenceAt = -Infinity;
 
@@ -353,16 +365,18 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
 
   function sendPresence(): void {
     if (presence === null || roomState.status !== "connected" || roomState.selfId === null) return;
-    if (roomState.role === "host") relay().broadcast({ kind: "presence", presence, by: roomState.selfId });
-    else relay().sendToHost({ kind: "presence", presence });
+    if (roomState.role === "host") relay().broadcast({ kind: "presence", presence, at: presenceAt, by: roomState.selfId });
+    else relay().sendToHost({ kind: "presence", presence, at: presenceAt });
     sentPresence = JSON.stringify(presence);
   }
 
-  function heard(by: string, value: Presence): void {
+  function heard(by: string, value: Presence, sentAt: number): void {
     if (by === roomState.selfId) return;
     const remote = remotes.get(by);
     if (remote === undefined) return;
     remote.presence = value;
+    remote.heard.push({ presence: value, sentAt, heardAt: performance.now() });
+    if (remote.heard.length > HEARD_KEPT) remote.heard.shift();
     presenceListeners.emit(by);
   }
 
@@ -383,7 +397,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     for (const [peerId, player] of others) {
       const remote = remotes.get(peerId);
       if (remote === undefined) {
-        remotes.set(peerId, { player, presence: null });
+        remotes.set(peerId, { player, presence: null, heard: [] });
         joined = true;
       } else {
         remote.player = player;
@@ -413,7 +427,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
         return;
       }
       if (message.kind === "presence") {
-        heard(message.by, message.presence);
+        heard(message.by, message.presence, message.at);
         return;
       }
       receive(message.change);
@@ -427,7 +441,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       }
       relay().broadcast({ ...message, by: from.peerId }, from.peerId);
       if (message.kind === "presence") {
-        heard(from.peerId, message.presence);
+        heard(from.peerId, message.presence, message.at);
         return;
       }
       receive(message.change);
@@ -478,8 +492,10 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     },
     setPresence(next, now) {
       presence = next;
+      presenceAt = now;
       if (now - sentPresenceAt < PRESENCE_INTERVAL_MS || JSON.stringify(next) === sentPresence) return;
-      sentPresenceAt = now;
+      // Sends keep their beat whatever the frame rate; one after a quiet spell starts a new beat.
+      sentPresenceAt = now - sentPresenceAt < 2 * PRESENCE_INTERVAL_MS ? sentPresenceAt + PRESENCE_INTERVAL_MS : now;
       sendPresence();
     },
     retry() {
