@@ -1,6 +1,6 @@
 # TPUs for the learned bot
 
-An idea being tried: the probe has measured what a TPU session is worth ("The probe's result"), and the first direction, the network trained on the TPU from games played elsewhere, is built and trusted after its first session ("The network on the TPU"). The second, the whole loop on the TPU, is built: the engine, the play loop over every chip, the league's bots, the PPO trainer and the search, each held to its PyTorch counterpart, with its first training run planned against a PyTorch run of the same recipe ("The whole loop on the TPU"). It records a question raised while setting up training on Kaggle's free GPUs (`docs/kaggle.md`): could Kaggle's free TPUs help the learned bot toward its goal, and if so, how?
+An idea being tried: the probe has measured what a TPU session is worth ("The probe's result"), and the first direction, the network trained on the TPU from games played elsewhere, is built and trusted after its first session ("The network on the TPU"). The second, the whole loop on the TPU, is built: the engine, the play loop over every chip, the league's bots, the PPO trainer and the search, each held to its PyTorch counterpart, and its PPO trains t4's recipe to t4's strength ("The whole loop on the TPU", "t4-tpu"). It records a question raised while setting up training on Kaggle's free GPUs (`docs/kaggle.md`): could Kaggle's free TPUs help the learned bot toward its goal, and if so, how?
 
 ## The goal it would serve
 
@@ -245,6 +245,36 @@ t4's recipe (`learned-bot.md`, "The larger net on the eGPU: t4"), two runs in on
 | 1 | Both runs reach 200 iterations within the session | 55% |
 | 2 | t4-tpu-s2's average at 200 reads within t4's interval alone among four d4-500 (24.4% [22.5, 26.4]) | 60% |
 | 3 | t4-tpu-s3's average alone among four t2's average reads above par, its interval clear of 20%: t4's head-to-head gain holds on a second seed | 45% |
+
+**The session: both runs to 200, the JAX trainer training as the PyTorch one does.** One session, never restarted, on JAX 0.11.2 with libtpu 0.0.48.1 installed over the image's 0.0.17. It ran 3.5 hours of the 8 it asked for: each run took about 1.5 hours for its 200 iterations (210 million decisions, 103 million samples trained), a rollout about 19 seconds and an update at the full minibatch of 32,768 about 7, against t4's 40 and 110 on the eGPU (another machine, so context, not a measured ratio). Iteration 1's KL read 0.0238 and 0.0233, t4's own 0.0238, so the rehearsal's high KL was its small minibatch; nothing came near the kill rule. The resume is still unshown on a TPU, since neither run needed one. Health over iterations 100 to 200, beside t4's:
+
+| | t4 (eGPU) | t4-tpu-s2 | t4-tpu-s3 |
+|---|---|---|---|
+| KL, mean (highest over 25 to 200) | 0.0078 (0.0100) | 0.0077 (0.0095) | 0.0077 (0.0101) |
+| Explained variance | 0.966 | 0.961 | 0.965 |
+| Training games, player-turns | 102.7 | 95.7 | 102.9 |
+| Training games cut at the cap | 1.3% | 1.0% | 1.3% |
+| Learner score | 0.301 | 0.308 | 0.294 |
+| Value on fresh deals | 0.306 | 0.305 | 0.284 |
+| Panel, argmax alone among four d4-500 at 50, 100, 150, 200 (256 games) | 17.7%, 10.8%, 15.1%, 14.5% | 16.1%, 21.6%, 12.6%, 21.7% | 15.3%, 10.7%, 10.2%, 12.8% |
+
+- 1 **held**: both runs reached 200 within the session, and their averages load into the PyTorch tools.
+- The health is t4's on every measure, within 7% (the game length on seed 2), where t1-tpu's plan allowed 15%.
+
+**Read.** Each run's running average at 200 (`ema100-200`) on the eGPU, 4,096 games a pair, every seat at its most likely move, beside t4's:
+
+| | Alone among four (par 20%) | Four against one (par 80%) | Mirror capped, of 1,024 |
+|---|---|---|---|
+| t4 (eGPU, seed 2) among d4-500 | 24.4% [22.5, 26.4] | 83.6% [81.9, 85.2] | 1.0% [0.5, 1.8] |
+| t4-tpu-s2 among d4-500 | 23.5% [21.7, 25.5] | 84.0% [82.3, 85.5] | 1.0% [0.5, 1.8], 194 player-turns |
+| t4-tpu-s3 among d4-500 | 20.9% [19.2, 22.8] | 84.5% [82.8, 86.0] | 1.1% [0.6, 1.9], 187 player-turns |
+| t4-tpu-s3 among t2 | 18.0% [16.3, 19.8] | 82.5% [80.8, 84.1] | |
+| t4-tpu-s3 among t4c | 21.1% [19.4, 23.0] | 81.5% [79.7, 83.1] | |
+
+- 2 **held**: t4-tpu-s2 reads 23.5% alone among four d4-500, inside t4's interval, and four against one and its mirror read as t4's do. On one seed and one pair, the JAX trainer on a TPU trains the PPO recipe to the same strength as the PyTorch trainer on the eGPU.
+- 3 **failed**: t4-tpu-s3 alone among four t2 reads 18.0%, its interval wholly under par. Four of it against one t2 read 82.5%, wholly above par, so the second seed is weaker than t2 alone and stronger as the many, where t4 was above par in both (23.2% and 83.1%).
+
+What the two seeds say about size is in `learned-bot.md`, under t4 and t4c. For this doc: the TPU is a trusted substrate for this PPO recipe, a session trains two of its runs in under half its hours, and a resume is the one piece of the trainer still unshown on a TPU.
 
 ## Questions a first look would answer
 
