@@ -19,7 +19,7 @@ Colab's FAQ lists what is restricted (research.google.com/colaboratory/faq.html,
 - **On free runtimes**, which "may be terminated at any time without warning": "remote control such as SSH shells, remote desktops", "bypassing the notebook UI to interact primarily via a web UI", "chess training" and "running distributed computing workers". These apply only without a positive compute-unit balance.
 - **"Colab prioritizes users who are actively programming in a notebook."** Whether a scripted client is ranked lower is not said.
 
-What we do, and so what the tools do: one account; Google's own client; `exec`, `upload` and `download`, never `colab ssh` (a remote shell) on the free tier; no activity faked to hold a runtime; one request an ask, no faster than the record says is worth it (below). **One clause is the owner's to rule on: "chess training".** Our jobs train and search a Risk bot by self-play, which is not chess but is the kind of work Google singled out, and Google says no more than the two words. Until the owner rules, free-tier use stays what it has been: short rehearsals and readings, not training runs. A positive compute-unit balance (Pay As You Go, below) takes the clause away.
+What we do, and so what the tools do: one account; Google's own client; `exec`, `upload` and `download`, never `colab ssh` (a remote shell) on the free tier; no activity faked to hold a runtime; one request an ask, no faster than the record says is worth it (below). **One clause is the owner's to rule on: "chess training".** Our jobs train and search a Risk bot by self-play, which is not chess but is the kind of work Google singled out, and Google says no more than the two words. Until the owner rules, free-tier use stays what it has been: short rehearsals and readings, not training runs. The clause binds only free runtimes, and the budget has no paid one.
 
 ## What decides an answer
 
@@ -98,19 +98,22 @@ The playbook, each line from something that went wrong:
 - **`no-chip`:** ask every half hour (`run.py --hours` does it), or plan the session for the US night; chips were granted there.
 - **A rehearsal that can't wait for either:** the CPU over eight simulated devices catches logic, shapes, resume and the host memory of tracing (the tests run there); only a real chip with Kaggle's libtpu catches the compile faults that cost Kaggle sessions.
 
-## Is the free tier the right rehearsal machine?
+## Is Colab the right rehearsal machine?
 
-**The question:** where is a TPU job rehearsed before it goes to Kaggle's queue of a day?
+**The question:** where is a TPU job rehearsed before it goes to Kaggle's queue of a day, at no cost?
 
-What a rehearsal must catch decides it. The two Kaggle sessions that died were killed by the old libtpu's compile blowing up the host's memory: only a real TPU running Kaggle's libtpu shows that, and it compiled cleanly on eight simulated CPU devices and on Colab's own libtpu. Everything else that has failed a TPU run first (shapes, logic, resume, the batch a chip's memory holds) shows on the CPU or on any chip. JAX on CUDA, on the eGPU or Modal, is a different XLA backend and can't catch a libtpu fault, so it would only repeat what the CPU tests already catch.
+What a rehearsal must catch decides it. The two Kaggle sessions that died were killed by the old libtpu's compile blowing up the host's memory: only a real TPU running Kaggle's libtpu shows that, and the same program compiled cleanly on eight simulated CPU devices and on Colab's own libtpu. Everything else that has failed a TPU run first (shapes, logic, resume, the host memory of tracing) shows on any JAX backend; how large a batch a chip's 16 GB holds shows only on a chip.
 
-| Option | Cost | What it buys | Main risk |
+| Option | What it catches | What it costs | Main risk |
 |---|---|---|---|
-| **A. The free tier, read and planned** (this doc) | nothing | about 1 hour 50 minutes of the chip a day, at a refill time read in advance, started in seconds | no chip spare around US midday (two spells of an hour or more seen); the "chess training" clause |
-| **B. Pay As You Go** | €11.61 for 100 compute units, or €53.02 for 500, expiring after 90 days (the signup page, for this account) | about 30 hours of the chip per 100 units at the free tier's rate (the paid rate is unread), Google's "increased compute availability", and none of the free tier's restrictions | money; chips are still "not guaranteed" |
-| **C. No Colab** | nothing | the CPU tests, then the first minutes of a Kaggle session as the rehearsal | a day in the queue for each fault only a chip shows: two and a half days went that way |
+| **A. Colab's free chip, read and planned** (this doc) | everything, Kaggle's libtpu faults included once its versions are pinned, at one Kaggle chip's share | about 1 hour 50 minutes of the chip a day, at a refill time read in advance | no chip spare around US midday (two spells of an hour or more seen); the "chess training" clause |
+| **B. The CPU over eight simulated devices** | logic, shapes, the split over eight chips, resume, the host memory of tracing; already the tests' substrate | the laptop's cores; slow at a real batch | blind to libtpu and to a chip's memory |
+| **C. JAX on CUDA on the eGPU, in WSL** | what B catches, at a real batch in minutes rather than hours | an eGPU slot through the machine's budget; JAX's CUDA build to install in WSL, untried | a different XLA backend: blind to libtpu, so no closer to a TPU than B |
+| **D. Kaggle's own hours** | everything, on the real eight chips | the first minutes of a session: a day in the queue, and the week's 20 TPU hours | a day lost for each fault: two and a half days went that way |
 
-**Recommendation: A, run by this playbook.** A rehearsal needs minutes to an hour of the chip, and the allowance gives that every day at a time we can read; the refusals that cost the most were our own use, which the playbook ends. **B the moment** the owner reads "chess training" as covering our work, or a rehearsal the plan waits on is refused for short chips on two days running. What would change the recommendation: an ask at a refill time refused with the allowance read whole, more than once, which would mean the window isn't what the record says.
+Modal's GPUs would be C at a price, from a monthly credit already committed, so they are not an option here. Colab's paid tier (Pay As You Go, €11.61 for 100 compute units at this account's price) would buy about 30 hours of the chip and lift the free tier's restrictions; the budget is free, so it is out.
+
+**Recommendation: B for the logic, always, and A for what only a chip shows**: the compile and the memory of the job's programs on Kaggle's libtpu at one Kaggle chip's share, inside one day's allowance, before every first push of a new program to Kaggle. C is not worth building for rehearsal: it is B made faster, and B's slowness has not yet cost a run. What would change it: a fault that shows only on all eight chips at once, which a one-chip rehearsal can't reach (then D, deliberately small, is the rehearsal); or asks at refill times refused with the allowance read whole, more than once, which would mean A can't be planned on.
 
 **Needed from the owner:** a ruling on the "chess training" clause for Risk bot work on the free tier.
 
