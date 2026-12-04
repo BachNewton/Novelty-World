@@ -9,10 +9,9 @@ import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, walkFacing, type Look } from "../look";
 import { designStart, orbitAt, orbitEye, panned, slid, turned, zoomed, type Orbit } from "../orbit";
-import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, steppedUp, type Body, type IsSolid } from "../physics";
+import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, fillsOf, freeBody, stepBody, stepped, type Body, type FillOf } from "../physics";
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
-import { brickCells } from "../shapes";
 import { settled } from "../step-settle";
 import { strandedWithout, type BricksIn } from "../studs";
 import type { Brick } from "../types";
@@ -117,24 +116,20 @@ function toGrid(point: Vec3): Point3 {
   return { x: point.x / STUD, y: point.y / PLATE, z: point.z / STUD };
 }
 
-const cellKey = (x: number, y: number, z: number) => `${x},${y},${z}`;
-
 /** The stud cell of the ground a point on it lies in. */
 function groundCell(point: Vec3): GroundCell {
   const { x, z } = cellAt(point);
   return { x, z };
 }
 
-/** The filled cells round a body, as a test the physics asks of each cell, read from the world once a frame. */
-function solidAround(session: WorldSession, body: Body): IsSolid {
+/** What the bricks round a body fill, as the physics asks of each cell, read from the world once a frame. */
+function solidAround(session: WorldSession, body: Body): FillOf {
   const reach = 2;
   const x = Math.floor((body.x - reach) / STUD);
   const z = Math.floor((body.z - reach) / STUD);
   const y = Math.floor((body.y - reach) / PLATE);
   const box = { x, y, z, sx: Math.ceil((2 * reach) / STUD) + 1, sz: Math.ceil((2 * reach) / STUD) + 1, sy: Math.ceil((BODY_HEIGHT + 2 * reach) / PLATE) + 1 };
-  const cells = new Set<string>();
-  for (const brick of session.world.inBox(box)) for (const cell of brickCells(brick)) cells.add(cellKey(cell.x, cell.y, cell.z));
-  return (cell) => cells.has(cellKey(cell.x, cell.y, cell.z));
+  return fillsOf(session.world.inBox(box));
 }
 
 export async function createGameView(
@@ -451,11 +446,11 @@ async function build(
         const speed = frame.run ? RUN_SPEED : WALK_SPEED;
         const before = body;
         body = stepBody(body, { vx: move.x * speed, vz: move.z * speed, jump: frame.jump }, dt, solid);
-        stepLag = settled(stepLag, steppedUp(before, body), dt);
+        stepLag = settled(stepLag, stepped(before, body), dt);
       } else {
         stepLag = 0;
       }
-      // Where the eyes are drawn from: the body's, but for a step up the camera hasn't caught up with yet.
+      // Where the eyes are drawn from: the body's, but for a step the camera hasn't caught up with yet.
       const eyeHeight = body.y + EYE_HEIGHT + stepLag;
       const walking = Math.hypot(frame.move.x, frame.move.y) > 0.1;
       if (view === "first-person") {

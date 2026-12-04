@@ -10,75 +10,22 @@
 // stud standing under it would meet the model only at its base: rays up through the column's middle and round a
 // stud's rim all meet the model at the base's height, where an inverted slope's underside rises away from it.
 
-/* eslint-disable security/detect-non-literal-fs-filename -- a tool reading the kit's own folder and writing its catalogue */
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
-import { MODEL_SCALE, PLATE, STUD } from "../grid";
 import { brickColumns, SHAPES, type ShapeId } from "../shapes";
 import type { Column, ShapeStuds } from "../studs";
+import { firstHit, inModel, kitModel as model, LAYER, PITCH } from "./kit-model";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const OUT = join(HERE, "../stud-catalogue.ts");
-const BRICKS = join(HERE, "../../../../public/build-together/bricks");
+const OUT = join(dirname(fileURLToPath(import.meta.url)), "../stud-catalogue.ts");
 
-/** The grid in the models' own units. */
-const PITCH = STUD / MODEL_SCALE;
-const LAYER = PLATE / MODEL_SCALE;
 /** How far off a height still counts as at it: far under any feature of the models, far over their rounding. */
 const EPSILON = 0.001;
 
-interface Gltf {
-  nodes: { mesh?: number; translation?: unknown; rotation?: unknown; scale?: unknown; matrix?: unknown }[];
-  meshes: { primitives: { attributes: { POSITION: number }; indices: number }[] }[];
-  accessors: { bufferView: number; byteOffset?: number; count: number; componentType: number }[];
-  bufferViews: { byteOffset?: number; byteStride?: number }[];
-}
-
-/** A shape's model as the kit ships it: one mesh, on a node with no transform of its own, so its positions are the shape's. */
-function model(shape: ShapeId): THREE.Mesh {
-  const file = readFileSync(join(BRICKS, `round-hq-${shape}.glb`));
-  const jsonLength = file.readUInt32LE(12);
-  const gltf = JSON.parse(file.subarray(20, 20 + jsonLength).toString("utf8")) as Gltf;
-  const bin = file.subarray(20 + jsonLength + 8);
-  const [node] = gltf.nodes;
-  if (gltf.nodes.length !== 1 || node.mesh === undefined || gltf.meshes[node.mesh].primitives.length !== 1) {
-    throw new Error(`stud catalogue: ${shape} is not one mesh on one node`);
-  }
-  if (node.translation !== undefined || node.rotation !== undefined || node.scale !== undefined || node.matrix !== undefined) {
-    throw new Error(`stud catalogue: ${shape}'s node moves its mesh, which this tool doesn't follow`);
-  }
-  const [primitive] = gltf.meshes[node.mesh].primitives;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(floats(gltf, bin, primitive.attributes.POSITION), 3));
-  geometry.setIndex(Array.from(indices(gltf, bin, primitive.indices)));
-  return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-}
-
-function floats(gltf: Gltf, bin: Buffer, index: number): Float32Array {
-  const accessor = gltf.accessors[index];
-  const view = gltf.bufferViews[accessor.bufferView];
-  const stride = (view.byteStride ?? 12) / 4;
-  const raw = new Float32Array(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0), (accessor.count - 1) * stride + 3);
-  const out = new Float32Array(accessor.count * 3);
-  for (let i = 0; i < accessor.count; i++) for (let k = 0; k < 3; k++) out[i * 3 + k] = raw[i * stride + k];
-  return out;
-}
-
-function indices(gltf: Gltf, bin: Buffer, index: number): Uint8Array | Uint16Array | Uint32Array {
-  const accessor = gltf.accessors[index];
-  const view = gltf.bufferViews[accessor.bufferView];
-  const start = bin.byteOffset + (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0);
-  const bytes = accessor.componentType === 5121 ? 1 : accessor.componentType === 5123 ? 2 : 4;
-  const raw = bin.buffer.slice(start, start + accessor.count * bytes);
-  return bytes === 1 ? new Uint8Array(raw) : bytes === 2 ? new Uint16Array(raw) : new Uint32Array(raw);
-}
-
-/** The middle of a column of the unturned footprint, in the model, whose origin is the footprint's middle. */
+/** The middle of a column of the unturned footprint, in the model. */
 function middle(shape: ShapeId, [x, z]: Column): { x: number; z: number } {
-  const size = SHAPES[shape];
-  return { x: (x + 0.5 - size.x / 2) * PITCH, z: (z + 0.5 - size.z / 2) * PITCH };
+  return inModel(shape, x + 0.5, z + 0.5);
 }
 
 /** The model's positions above `height` within `radius` of a column's middle. */
@@ -99,15 +46,13 @@ function studRadius(): number {
 }
 
 const RIM = studRadius();
-const raycaster = new THREE.Raycaster();
 
 /** Whether a stud standing under the column would meet the model at its base all round. */
 function takesStud(mesh: THREE.Mesh, at: { x: number; z: number }): boolean {
   const points = [{ x: 0, z: 0 }, ...Array.from({ length: 8 }, (_, i) => ({ x: Math.cos((i * Math.PI) / 4) * RIM, z: Math.sin((i * Math.PI) / 4) * RIM }))];
   return points.every((offset) => {
-    raycaster.set(new THREE.Vector3(at.x + offset.x, -1, at.z + offset.z), new THREE.Vector3(0, 1, 0));
-    const hits = raycaster.intersectObject(mesh);
-    return hits.length > 0 && Math.abs(hits[0].point.y) < EPSILON;
+    const hit = firstHit(mesh, { x: at.x + offset.x, z: at.z + offset.z }, "below");
+    return hit !== null && Math.abs(hit) < EPSILON;
   });
 }
 

@@ -15,7 +15,7 @@ import { GhostBrick } from "./ghost";
 /**
  * Everyone else in the world, drawn from their presence played back a moment behind (`presence-timeline.ts`). On
  * foot, their figure where they stand, playing the gait their own client saw them move at, its head turned to their
- * look, and a step up eased as their own camera eases it. Designing, their head alone, floating at their camera and turned to look where it looks, with a line from
+ * look, and a step eased as their own camera eases it. Designing, their head alone, floating at their camera and turned to look where it looks, with a line from
  * it to what they point at. Either way, their ghost brick.
  */
 
@@ -41,7 +41,7 @@ class Remote {
   private readonly timeline = new PresenceTimeline();
   /** Where the figure's feet, or the floating head's middle, are drawn. */
   private readonly at = new THREE.Vector3();
-  /** The height their feet were played back at last frame, on foot; and how far the figure is drawn below it after a step up. */
+  /** The height their feet were played back at last frame, on foot; and how far the figure is drawn below it after a step (above it, after a step down). */
   private lastY: number | null = null;
   private stepLag = 0;
 
@@ -93,11 +93,11 @@ class Remote {
       head.update(presence.look);
     } else {
       figure.setName(remote.player.name);
-      // A rise while they stand is a step up; one past a step is a move across the world, drawn at once.
+      // A rise or a drop while they stand is a step; one past a step is a move across the world, drawn at once.
       const rise = this.lastY === null ? 0 : this.at.y - this.lastY;
       this.lastY = this.at.y;
-      if (rise > STEP_HEIGHT) this.stepLag = 0;
-      else this.stepLag = settled(this.stepLag, presence.grounded && rise > 0 ? rise : 0, dt);
+      if (Math.abs(rise) > STEP_HEIGHT) this.stepLag = 0;
+      else this.stepLag = settled(this.stepLag, presence.grounded ? rise : 0, dt);
       this.at.y += this.stepLag;
       figure.object.position.copy(this.at);
       figure.loop(presence.gait);
