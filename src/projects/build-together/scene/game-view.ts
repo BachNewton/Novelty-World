@@ -7,6 +7,7 @@ import { brushSquare, stampsBetween, type GroundCell, type Square } from "../pai
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, type Look } from "../look";
+import { orbitEye, orbitFrom, panned, slid, turned, zoomed, type Orbit } from "../orbit";
 import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, type Body, type IsSolid } from "../physics";
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
@@ -26,7 +27,7 @@ import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
- * bricks in Play mode, flying freely in Design mode), aims at what is under the crosshair or the pointer, shows
+ * bricks in Play mode, a camera orbiting a target in Design mode), aims at what is under the crosshair or the pointer, shows
  * the held brick there as a ghost, draws everyone else from their presence, keeps the world loaded round the
  * player, and tells the others where this player is and what they are about to do. On foot, the player's own figure
  * goes with them for the sun alone: first person never draws it, but it casts their shadow.
@@ -36,11 +37,10 @@ import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
 const LOAD_RADIUS = 160;
 /** How far the player moves, in studs, before the world loaded round them is brought up to date. */
 const REFOCUS = 4;
-/** Design mode's camera speeds, world units a second: across a room, and across the world. */
-const FLY_SPEED = 9;
-const FAST_FLY_SPEED = 30;
-/** Design mode's camera stays this far above the ground. */
-const LOWEST_EYE = 0.25;
+/** How fast + and − and the triggers zoom Design mode's camera: its distance changes by this power of e a second, as fast near as far. */
+const ZOOM_SPEED = 1.5;
+/** How far a pixel of the wheel zooms it, as a power of e: a notch of 100 pixels about a sixth. */
+const WHEEL_ZOOM = 0.0015;
 /** The longest step simulated in one frame: a slow frame or a tab coming back doesn't throw the player. */
 const MAX_DT = 0.05;
 /** How far players start from the world's middle, in studs, so two arriving at once don't stand inside each other. */
@@ -62,9 +62,11 @@ export interface GameProbe {
   /** The player's feet (Play) or camera (Design), in grid units. */
   position(): Point3;
   look(): Look;
+  /** What Design mode's camera orbits, in grid units, or null in Play mode. */
+  target(): Point3 | null;
   ghost(): Ghost | null;
   remotes(): RemoteView[];
-  /** Puts the player's feet (Play) or camera (Design) at a world point, looking along `look`. For tools. */
+  /** Puts the player's feet (Play) or camera (Design) at a world point, looking along `look` (Design's orbiting what that view meets). For tools. */
   pose(at: Vec3, look: Look): void;
   /** The square Design mode's brush would paint, while it is in hand over the ground. */
   brush(): Square | null;
@@ -196,6 +198,8 @@ async function build(
   };
   let look: Look = START_LOOK;
   let facing = look.yaw;
+  /** Design mode's camera, orbiting its target; set as Design mode begins. */
+  let orbit: Orbit = orbitFrom({ x: body.x, y: body.y + EYE_HEIGHT, z: body.z }, look, null);
   /** How the player's own figure moves: the gait their presence tells the others. */
   let pace: Loop = "idle";
   const eye = new THREE.Vector3();
@@ -218,7 +222,10 @@ async function build(
   function setMode(next: Mode): void {
     if (next === mode) return;
     if (next === "design") {
-      eye.set(body.x, body.y + EYE_HEIGHT, body.z);
+      // The camera stays at the eyes, orbiting what they aimed at.
+      orbit = orbitFrom({ x: body.x, y: body.y + EYE_HEIGHT, z: body.z }, look, aimed?.point ?? null);
+      look = orbit.look;
+      eye.copy(orbitEye(orbit));
     } else {
       // The figure lands where the Design camera was looking, or beneath the camera when it looked at nothing.
       const at = aimed;
@@ -244,13 +251,8 @@ async function build(
    */
   function aim(pointer: { x: number; y: number } | null, loaded: boolean): void {
     const reach = mode === "play" ? PLAY_REACH : DESIGN_REACH;
-    raycaster.setFromCamera(pointer === null ? pointerAt.set(0, 0) : pointerAt.set(pointer.x, pointer.y), stage.camera);
-    raycaster.far = reach;
+    aimed = loaded ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
-    const hit = layer.pick(raycaster);
-    aimed = loaded
-      ? nearer(hit === null ? null : { brick: hit.id, point: hit.point, normal: hit.normal, distance: hit.distance }, groundHit(ray.origin, ray.direction, reach))
-      : null;
     placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, occupied);
     // Design mode's eraser, eyedropper and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
@@ -270,6 +272,15 @@ async function build(
       aimState = nextAim;
       events.onAim(nextAim);
     }
+  }
+
+  /** What the camera's ray through `pointer` (the middle of the view when null) meets first within `reach`: a brick or the ground. */
+  function pointedAt(pointer: { x: number; y: number } | null, reach: number): Aimed | null {
+    raycaster.setFromCamera(pointer === null ? pointerAt.set(0, 0) : pointerAt.set(pointer.x, pointer.y), stage.camera);
+    raycaster.far = reach;
+    const ray = raycaster.ray;
+    const hit = layer.pick(raycaster);
+    return nearer(hit === null ? null : { brick: hit.id, point: hit.point, normal: hit.normal, distance: hit.distance }, groundHit(ray.origin, ray.direction, reach));
   }
 
   /** Paints from the end of the stroke so far to the square the brush is over now, or starts a stroke there. */
@@ -367,10 +378,10 @@ async function build(
     const dt = Math.min(MAX_DT, (now - last) / 1000);
     last = now;
     const frame = input.read(dt);
-    look = steer(look, frame.look.turn, frame.look.tilt);
     const loaded = session.snapshot().loaded;
 
     if (mode === "play") {
+      look = steer(look, frame.look.turn, frame.look.tilt);
       const from = { x: body.x, z: body.z };
       // The body waits for the world under it before it moves.
       if (loaded) {
@@ -391,12 +402,14 @@ async function build(
       self.object.rotation.y = facing + Math.PI;
       self.update(dt, headTurn(facing, look));
     } else {
-      const ahead = lookDirection(look);
-      const right = levelMove(look.yaw, { x: 1, y: 0 });
-      const speed = (frame.run ? FAST_FLY_SPEED : FLY_SPEED) * dt;
-      eye.x += (ahead.x * frame.move.y + right.x * frame.move.x) * speed;
-      eye.y = Math.max(LOWEST_EYE, eye.y + (ahead.y * frame.move.y + frame.rise) * speed);
-      eye.z += (ahead.z * frame.move.y + right.z * frame.move.x) * speed;
+      // The wheel zooms toward what is under the pointer, found through the camera the pointer was last seen through.
+      if (frame.wheel !== 0) orbit = zoomed(orbit, Math.exp(frame.wheel * WHEEL_ZOOM), pointedAt(frame.pointer, DESIGN_REACH)?.point ?? null);
+      orbit = zoomed(orbit, Math.exp(-frame.zoom * ZOOM_SPEED * dt), null);
+      orbit = turned(orbit, frame.look.turn, frame.look.tilt);
+      orbit = slid(orbit, frame.move, frame.run, dt);
+      orbit = panned(orbit, frame.pan, THREE.MathUtils.degToRad(stage.camera.fov));
+      look = orbit.look;
+      eye.copy(orbitEye(orbit));
       facing = look.yaw;
     }
 
@@ -414,12 +427,14 @@ async function build(
     players.update(session.remotes, dt);
 
     const standing = mode === "play" ? { x: body.x, y: body.y, z: body.z } : { x: eye.x, y: eye.y, z: eye.z };
-    const studs = { x: standing.x / STUD, z: standing.z / STUD };
+    // The world is held, and the shadow sharpest, round the feet on foot and round what Design's camera orbits.
+    const focus = mode === "play" ? standing : orbit.target;
+    const studs = { x: focus.x / STUD, z: focus.z / STUD };
     if (focusedAt === null || Math.hypot(studs.x - focusedAt.x, studs.z - focusedAt.z) > REFOCUS) {
       focusedAt = studs;
       session.setFocus(studs, LOAD_RADIUS);
     }
-    stage.focus.set(standing.x, standing.y, standing.z);
+    stage.focus.set(focus.x, focus.y, focus.z);
     groundPaint.upload();
 
     session.setPresence(
@@ -481,13 +496,14 @@ async function build(
     mode: () => mode,
     position: () => toGrid(mode === "play" ? body : eye),
     look: () => look,
+    target: () => (mode === "design" ? toGrid(orbit.target) : null),
     ghost: () => placing,
     remotes: () => players.views(session.remotes),
     pose(at, next) {
       look = next;
       facing = next.yaw;
       if (mode === "play") body = { x: at.x, y: at.y, z: at.z, vy: 0, onGround: false };
-      else eye.set(at.x, at.y, at.z);
+      else orbit = orbitFrom(at, next, null);
     },
     brush: () => brushAt?.square ?? null,
     groundColor: (cell) => session.world.groundColor(cell),

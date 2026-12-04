@@ -6,7 +6,7 @@ import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
 import type { InputKind } from "@/shared/lib/input";
 import { cn } from "@/shared/lib/utils";
-import { BINDINGS, MOUSE, type Mode, type Tool } from "../controls";
+import { BINDINGS, MOUSE, handBinding, type Mode, type Tool } from "../controls";
 import { useHand } from "../hand";
 import { BRUSH_SIZES, type BrushSize } from "../paint";
 import { PALETTE } from "../palette";
@@ -74,8 +74,8 @@ export function ModeSwitch({ mode, input, onSwitch }: { mode: Mode; input: Input
 
 /**
  * The hotbar: the shapes at hand in the colour held, the held one lit, then the colour (which opens the picker) and
- * the turn, which touch has a button of its own for. A slot is picked by its number key, the wheel or the d-pad, or
- * a click or tap.
+ * the turn, which touch has a button of its own for. A slot is picked by its number key, the wheel in Play mode,
+ * the d-pad, or a click or tap.
  */
 export function Hotbar({ input, pictures, onPicker, onTurn }: { input: InputKind; pictures: BrickPictures | null; onPicker: () => void; onTurn: () => void }) {
   const { slots, slot, color, turn, selectSlot } = useHand();
@@ -120,13 +120,16 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
   return <span className={cn("flex items-center gap-1.5", !active && "opacity-40")}>{control}{children}</span>;
 }
 
-/** Placing (or, with Design's brush in hand, painting) and removing on the input in use, each dimmed while there is nothing for it to do. */
+/**
+ * Placing (or, with Design's brush in hand, painting) and removing on the input in use, each dimmed while there is
+ * nothing for it to do, and in Design mode how its camera turns, slides and zooms.
+ */
 export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode; aim: Aim }) {
   const tool = useHand((s) => s.tool);
   const brush = useHand((s) => s.brush);
   if (input === "touch") return null;
   const glyph = (action: "place" | "remove" | "paint") =>
-    input === "pad" ? <Prompt binding={BINDINGS[action]} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
+    input === "pad" ? <Prompt binding={handBinding(action, mode)} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
   const painting = mode === "design" && tool === "paint";
   return (
     <div className={cn(PANEL, "flex items-center gap-4 px-3 py-1 text-sm")}>
@@ -167,15 +170,15 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
       )}
       {mode === "design" && input === "pad" && (
         <span className="flex items-center gap-1.5">
-          <Prompt binding={BINDINGS.sink} input={input} />
-          <Prompt binding={BINDINGS.rise} input={input} />
-          Down / up
+          <Prompt binding={BINDINGS.zoomOut} input={input} />
+          <Prompt binding={BINDINGS.zoomIn} input={input} />
+          Zoom
         </span>
       )}
       {mode === "design" && input === "keyboard-mouse" && (
         <span className="flex items-center gap-1.5 text-text-secondary">
-          <ControlGlyph control={{ mouse: "right" }} /> drag to look · <Prompt binding={BINDINGS.rise} input={input} />
-          <Prompt binding={BINDINGS.sink} input={input} /> up / down
+          <ControlGlyph control={{ mouse: "right" }} /> drag to orbit · middle drag to slide · wheel or <Prompt binding={BINDINGS.zoomIn} input={input} />
+          <Prompt binding={BINDINGS.zoomOut} input={input} /> to zoom
         </span>
       )}
     </div>

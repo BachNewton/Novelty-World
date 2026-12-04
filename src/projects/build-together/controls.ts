@@ -3,9 +3,10 @@ import { isDrag } from "@/shared/lib/input";
 
 /**
  * The game's controls, pure: what each key, mouse button and pad button does in each mode, for the input to act
- * on and the prompts to show. The keyboard and mouse follow block games and editors (WASD, the mouse to look, its
- * buttons to place and remove, the middle button to take a brick's shape and colour); the pad follows the same
- * meanings on its triggers.
+ * on and the prompts to show. Play mode follows block games (WASD, the mouse to look, its buttons to place and
+ * remove, the middle button to take a brick's shape and colour), and its pad the same meanings on its triggers.
+ * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
+ * dragged slides it, a click of either acting as Play's; its pad's triggers zoom, so the bumpers place and remove.
  */
 
 export type Mode = "play" | "design";
@@ -47,8 +48,8 @@ export const BINDINGS = {
   shape: { pad: "DpadUpDown", key: null, fills: false },
   color: { pad: "DpadLeftRight", key: null, fills: false },
   run: { pad: "L3", key: "Shift", fills: false },
-  rise: { pad: "RB", key: "Space", fills: false },
-  sink: { pad: "LB", key: "C", fills: false },
+  zoomIn: { pad: "RT", key: "+", fills: false },
+  zoomOut: { pad: "LT", key: "−", fills: false },
   brush: { pad: "R3", key: "B", fills: false },
   paint: { pad: "RT", key: null, fills: false },
   smallerBrush: { pad: null, key: "[", fills: false },
@@ -58,6 +59,18 @@ export const BINDINGS = {
 
 /** The mouse button each of the hand's actions is on, for its prompt. */
 export const MOUSE = { place: "left", remove: "right", paint: "left" } as const;
+
+/** Design mode's pad, whose triggers zoom: its bumpers place (or paint) and remove. */
+const DESIGN_HAND = {
+  place: { pad: "RB", key: null, fills: false },
+  remove: { pad: "LB", key: null, fills: false },
+  paint: { pad: "RB", key: null, fills: false },
+} as const satisfies Record<string, Binding>;
+
+/** The binding of one of the hand's actions in a mode, for its prompt. */
+export function handBinding(action: keyof typeof DESIGN_HAND, mode: Mode): Binding {
+  return mode === "design" ? DESIGN_HAND[action] : BINDINGS[action];
+}
 
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
@@ -100,14 +113,17 @@ const PAD_ACTIONS: Partial<Record<string, Action>> = {
 };
 
 /**
- * What a pad button does as it goes down. In Design mode the right stick's click takes up the brush and puts it
- * down; while it is in hand RT paints, and the d-pad's up and down size it, the shape held meaning nothing to it.
+ * What a pad button does as it goes down. In Design mode the triggers zoom, read as they are held, so RB places
+ * and LB removes; the right stick's click takes up the brush and puts it down; while it is in hand RB paints, and
+ * the d-pad's up and down size it, the shape held meaning nothing to it.
  */
 export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
   if (mode === "design") {
+    if (button === "RT" || button === "LT") return null;
     if (button === "RS") return "brush";
+    if (button === "LB") return "remove";
+    if (button === "RB") return tool === "paint" ? "paint" : "place";
     if (tool === "paint") {
-      if (button === "RT") return "paint";
       if (button === "DpadUp") return "larger-brush";
       if (button === "DpadDown") return "smaller-brush";
     }
@@ -115,10 +131,9 @@ export function padAction(button: string, mode: Mode, tool: Tool): Action | null
   return PAD_ACTIONS[button] ?? null;
 }
 
-/** What the wheel does: steps the shape held, or, while Design mode's brush is in hand, its size (up is larger). */
-export function wheelAction(deltaY: number, mode: Mode, tool: Tool): Action | null {
-  if (deltaY === 0) return null;
-  if (mode === "design" && tool === "paint") return deltaY < 0 ? "larger-brush" : "smaller-brush";
+/** What the wheel does in Play mode: steps the shape held. In Design mode it zooms, read as it turns. */
+export function wheelAction(deltaY: number, mode: Mode): Action | null {
+  if (deltaY === 0 || mode === "design") return null;
   return deltaY > 0 ? "next-shape" : "previous-shape";
 }
 
@@ -131,17 +146,18 @@ export function mouseButton(button: number): MouseButton | null {
 
 /**
  * What a mouse button pressed over the world does as it goes down, or null when it waits for its release. In Play
- * mode, under pointer lock, the left places and the right removes. In Design mode the left uses the tool and the
- * right waits: held and dragged it looks round, so only a release that barely moved removes. The middle takes a
- * brick's shape and colour, or the ground's colour, in both. The brush paints for as long as its button is held.
+ * mode, under pointer lock, the left places, the right removes and the middle takes a brick's shape and colour, or
+ * the ground's colour. In Design mode the left uses the tool, and the right and the middle wait: held and dragged
+ * they move the camera, so only a click that barely moved acts as Play's. The brush paints for as long as its
+ * button is held.
  */
 export function mouseDown(mode: Mode, button: MouseButton, tool: Tool): Action | null {
-  if (button === "middle") return "eyedropper";
-  if (mode === "play") return button === "left" ? "place" : "remove";
+  if (mode === "play") return button === "left" ? "place" : button === "right" ? "remove" : "eyedropper";
   return button === "left" ? tool : null;
 }
 
-/** What Design mode's right button does as it comes up from `start` at `end` (screen pixels): a click removes, a drag looked round. */
-export function rightRelease(start: { x: number; y: number }, end: { x: number; y: number }): Action | null {
-  return isDrag(start, end) ? null : "remove";
+/** What Design mode's right or middle button does as it comes up from `start` at `end` (screen pixels): a click acts, a drag moved the camera. */
+export function clickRelease(button: "right" | "middle", start: { x: number; y: number }, end: { x: number; y: number }): Action | null {
+  if (isDrag(start, end)) return null;
+  return button === "right" ? "remove" : "eyedropper";
 }

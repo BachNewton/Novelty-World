@@ -2,7 +2,7 @@
 
 import { readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
 import { lockPointer, type InputKind } from "@/shared/lib/input";
-import { keyAction, mouseButton, mouseDown, padAction, rightRelease, slotKey, wheelAction, type Action, type Mode, type Tool } from "./controls";
+import { clickRelease, keyAction, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool } from "./controls";
 import { SLOTS } from "./hand";
 
 /**
@@ -11,17 +11,21 @@ import { SLOTS } from "./hand";
  *
  * In Play mode the mouse plays under pointer lock: a click on the world locks it, and while locked it looks round
  * and its buttons place and remove. In Design mode the pointer stays free and points at where a click builds; the
- * right button held and dragged looks round. Touch drives Play mode through the on-screen controls, which feed
- * `touch`.
+ * right button held and dragged swings the camera round its target, the middle slides it, and the wheel zooms.
+ * Touch drives Play mode through the on-screen controls, which feed `touch`.
  */
 
 export interface InputFrame {
-  /** Where the player pushes, −1 to 1: x to the right, y ahead. */
+  /** Where the player pushes, −1 to 1: x to the right, y ahead. In Design mode it slides the camera's target. */
   move: { x: number; y: number };
-  /** Up (positive) or down, −1 to 1: Design mode's camera only. */
-  rise: number;
-  /** The look moved right and down this frame, in radians. */
+  /** The look moved right and down this frame, in radians. In Design mode the camera swings round its target. */
   look: { turn: number; tilt: number };
+  /** Design mode's camera slid by a drag this frame: right and down, in heights of the view. */
+  pan: { x: number; y: number };
+  /** Design mode's camera zoomed in (positive) or out, −1 to 1, for as long as it is held. */
+  zoom: number;
+  /** Design mode's wheel turned this frame, in pixels: down (positive) zooms out, toward what the pointer is over. */
+  wheel: number;
   run: boolean;
   /** Jump is held: a player on the ground jumps. */
   jump: boolean;
@@ -70,6 +74,9 @@ const STICK_TURN_SPEED = 2.8;
 const STICK_TILT_SPEED = 1.9;
 /** A move stick pushed this far runs. */
 const RUN_PUSH = 0.92;
+/** A wheel's turn in lines or pages, as pixels. */
+const WHEEL_LINE = 16;
+const WHEEL_PAGE = 100;
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
@@ -84,8 +91,11 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
   /** The pad's run, toggled by its left stick's click and let go when the stick comes back to rest. */
   let padRun = false;
   let pointer: { x: number; y: number } | null = null;
-  /** Design mode's right button: where it went down, while it is held. */
+  /** Design mode's right and middle buttons: where each went down, while it is held. */
   let rightFrom: { x: number; y: number } | null = null;
+  let middleFrom: { x: number; y: number } | null = null;
+  let pan = { x: 0, y: 0 };
+  let wheel = 0;
   /** Design mode's left button is held. */
   let leftHeld = false;
   const touch = { x: 0, y: 0, jump: false };
@@ -119,10 +129,18 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     keys.add(e.code);
   };
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
-  const onBlur = () => {
-    keys.clear();
+  /** Lets go of the mouse's buttons and what they gathered: the mode changed, or with the keys, the window lost focus or an overlay opened. */
+  const releaseMouse = () => {
+    look = { turn: 0, tilt: 0 };
+    pan = { x: 0, y: 0 };
+    wheel = 0;
     rightFrom = null;
+    middleFrom = null;
     leftHeld = false;
+  };
+  const release = () => {
+    keys.clear();
+    releaseMouse();
   };
 
   const ndc = (e: PointerEvent | MouseEvent) => {
@@ -146,24 +164,24 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     }
     if (mode === "design") {
       pointer = ndc(e);
-      if (button === "right") {
-        rightFrom = { x: e.clientX, y: e.clientY };
-        surface.setPointerCapture(e.pointerId);
-      }
-      if (button === "left") {
-        leftHeld = true;
-        surface.setPointerCapture(e.pointerId);
-      }
+      const at = { x: e.clientX, y: e.clientY };
+      if (button === "right") rightFrom = at;
+      else if (button === "middle") middleFrom = at;
+      else leftHeld = true;
+      surface.setPointerCapture(e.pointerId);
     }
     const action = mouseDown(mode, button, events.tool());
     if (action !== null) act(action);
   };
   const onPointerUp = (e: PointerEvent) => {
-    if (e.button === 0) leftHeld = false;
-    if (mode !== "design" || e.button !== 2 || rightFrom === null) return;
-    const from = rightFrom;
-    rightFrom = null;
-    const action = rightRelease(from, { x: e.clientX, y: e.clientY });
+    const button = mouseButton(e.button);
+    if (button === "left") leftHeld = false;
+    if (mode !== "design" || (button !== "right" && button !== "middle")) return;
+    const from = button === "right" ? rightFrom : middleFrom;
+    if (button === "right") rightFrom = null;
+    else middleFrom = null;
+    if (from === null) return;
+    const action = clickRelease(button, from, { x: e.clientX, y: e.clientY });
     if (action !== null) act(action);
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -173,14 +191,23 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       look.turn += e.movementX * LOOK_PER_PIXEL;
       look.tilt += e.movementY * LOOK_PER_PIXEL;
     }
+    if (mode === "design" && middleFrom !== null) {
+      pan.x += e.movementX / surface.clientHeight;
+      pan.y += e.movementY / surface.clientHeight;
+    }
   };
   const onPointerLeave = () => {
-    if (rightFrom === null) pointer = null;
+    if (rightFrom === null && middleFrom === null) pointer = null;
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (!enabled) return;
-    const action = wheelAction(e.deltaY, mode, events.tool());
+    if (mode === "design") {
+      pointer = ndc(e);
+      wheel += e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? WHEEL_PAGE : 1);
+      return;
+    }
+    const action = wheelAction(e.deltaY, mode);
     if (action !== null) act(action);
   };
   const onContextMenu = (e: Event) => e.preventDefault();
@@ -191,7 +218,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
 
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
-  window.addEventListener("blur", onBlur);
+  window.addEventListener("blur", release);
   surface.addEventListener("pointerdown", onPointerDown);
   surface.addEventListener("pointerup", onPointerUp);
   surface.addEventListener("pointermove", onPointerMove);
@@ -217,17 +244,37 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
 
   return {
     read(dt) {
-      const frame: InputFrame = { move: { x: 0, y: 0 }, rise: 0, look: { turn: 0, tilt: 0 }, run: false, jump: false, pointer: null, stroke: false };
+      const frame: InputFrame = {
+        move: { x: 0, y: 0 },
+        look: { turn: 0, tilt: 0 },
+        pan: { x: 0, y: 0 },
+        zoom: 0,
+        wheel: 0,
+        run: false,
+        jump: false,
+        pointer: null,
+        stroke: false,
+      };
       if (!enabled) return frame;
-      frame.move.x = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft") + touch.x;
-      frame.move.y = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown") + touch.y;
+      const design = mode === "design";
+      // In Design mode the arrows swing the camera, as the right stick does; in Play they walk, as WASD do.
+      const arrows = { x: held("ArrowRight") - held("ArrowLeft"), y: held("ArrowUp") - held("ArrowDown") };
+      frame.move.x = held("KeyD") - held("KeyA") + (design ? 0 : arrows.x) + touch.x;
+      frame.move.y = held("KeyW") - held("KeyS") + (design ? 0 : arrows.y) + touch.y;
       frame.run = held("ShiftLeft", "ShiftRight") === 1 || Math.hypot(touch.x, touch.y) > RUN_PUSH;
       frame.jump = held("Space") === 1 || touch.jump;
-      frame.rise = held("Space") - held("KeyC");
       frame.look = look;
       look = { turn: 0, tilt: 0 };
-      frame.pointer = mode === "design" ? pointer : null;
-      frame.stroke = mode === "design" && leftHeld;
+      if (design) {
+        frame.look.turn += arrows.x * STICK_TURN_SPEED * dt;
+        frame.look.tilt -= arrows.y * STICK_TILT_SPEED * dt;
+        frame.pan = pan;
+        frame.zoom = held("Equal", "NumpadAdd") - held("Minus", "NumpadSubtract");
+        frame.wheel = wheel;
+      }
+      pan = { x: 0, y: 0 };
+      wheel = 0;
+      frame.stroke = design && leftHeld;
       const controls = pad === null ? null : readPad(pad).controls;
       if (controls !== null) {
         frame.move.x += controls.leftStick.x;
@@ -236,19 +283,23 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
         frame.run ||= padRun;
         frame.look.turn += controls.rightStick.x * STICK_TURN_SPEED * dt;
         frame.look.tilt += controls.rightStick.y * STICK_TILT_SPEED * dt;
-        const { A, RB, LB, RT } = controls.buttons;
+        const { A, RB } = controls.buttons;
         frame.jump ||= A.pressed;
-        frame.stroke ||= mode === "design" && RT.pressed;
-        frame.rise += (RB.pressed ? 1 : 0) - (LB.pressed ? 1 : 0);
-        // A pad aims at the middle of the view in either mode.
-        if (Math.hypot(controls.rightStick.x, controls.rightStick.y) > 0) pointer = null;
+        if (design) {
+          frame.stroke ||= RB.pressed;
+          frame.zoom += controls.rightTrigger - controls.leftTrigger;
+          // A pad aims at the middle of the view, its camera's target, once it moves the camera.
+          const moving = [controls.leftStick.x, controls.leftStick.y, controls.rightStick.x, controls.rightStick.y, controls.leftTrigger, controls.rightTrigger];
+          if (moving.some((value) => value !== 0)) pointer = null;
+        }
       }
+      frame.pointer = design ? pointer : null;
       const length = Math.hypot(frame.move.x, frame.move.y);
       if (length > 1) {
         frame.move.x /= length;
         frame.move.y /= length;
       }
-      frame.rise = Math.max(-1, Math.min(1, frame.rise));
+      frame.zoom = Math.max(-1, Math.min(1, frame.zoom));
       return frame;
     },
     touch: {
@@ -269,18 +320,14 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     },
     setMode(next) {
       mode = next;
-      rightFrom = null;
-      leftHeld = false;
+      releaseMouse();
       pointer = null;
       if (next === "design" && isLocked()) document.exitPointerLock();
     },
     setEnabled(next) {
       enabled = next;
       if (!next) {
-        keys.clear();
-        look = { turn: 0, tilt: 0 };
-        rightFrom = null;
-        leftHeld = false;
+        release();
         touch.x = 0;
         touch.y = 0;
         touch.jump = false;
@@ -297,7 +344,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     dispose() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("blur", release);
       surface.removeEventListener("pointerdown", onPointerDown);
       surface.removeEventListener("pointerup", onPointerUp);
       surface.removeEventListener("pointermove", onPointerMove);
