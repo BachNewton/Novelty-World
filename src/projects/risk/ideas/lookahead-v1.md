@@ -183,9 +183,9 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| RUN_C1 | R 1 on the curve's table, `--seeds lk-c2` | 17 |
-| RUN_C2A | attacks alone at R 2, the same | 18 |
-| RUN_G2 | the gauntlet at R 2, every table size | 19, 20, 21 |
+| 47424583923 | R 1 on the curve's table, `--seeds lk-c2` | 17 |
+| 47424589960 | attacks alone at R 2, the same | 18 |
+| 47424595789 | the gauntlet at R 2, every table size | 19, 20, 21 |
 
 ## Milestone 4: the WebAssembly build
 

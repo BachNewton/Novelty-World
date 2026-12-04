@@ -196,6 +196,14 @@ A second reader, given the files and not this account, extended it three ways: a
 
 What weakens the curve. Every fit ran eight epochs at a batch of 16,384, so the sizes took 32, 64, 120 and 240 steps and the small fits are under-trained: it mixes data with training. One set of held-out games reads all twenty fits, and its own sampling error (0.13 to 0.25) is in no seed's spread. A seed's sizes are nested and share their starting weights, so these are five curves, not twenty points. With every rival picked, a head with no view of the board gained 0.32 on the one seed it was fitted, so only the thresholds' rows show a reading of the position. And the variance explained has a ceiling near 19%: four fifths of a 6-rollout gap's second moment is noise. The single-seed curve above had read the last doubling as twice what these five seeds do.
 
+**The head as a picker, in games.** What the curve can't say is what a gain a decision is worth in wins. So the head is seated with no search: d0-300 plays its first choice unless q1's head, fitted on all of e2, puts another of the recording's three candidates more than 0.005 above it, at every reinforce and attack decision the recording would have searched. It is read alone among four raw d0-300 at 5 players, cap 350, 2,048 games, every raw seat at its most likely move, on the eGPU. The same seat with a threshold nothing clears is the raw net and reads par, which checks the table.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 84 | The picker's share is above par clear of its interval; and 22% or more, half of what its quarter of the search's gain a decision gives if wins follow in proportion (the tool's search kept 2.4 thousandths a decision and read 35.8% in games, so 0.6 gives 24%) | 60%; 45% |
+
+What follows. Both hold: a gain a decision on held-out games shows in wins about in proportion, the seeded curve's sizes can be read as wins, and a bulk recording is costed and briefed (plan step 3). The first holds alone: the gain is real and under half its proportion, and a recording is costed against that. Neither: the teacher is closed on this recipe.
+
 **Two things the older record reads as closed.**
 
 - **A league of strong nets.** k3's reading, that the league's weak opponents hold the policy up, was taken on the trainer before its bootstrap was repaired, in a league of two anchors and the run's own snapshots, and has not been repeated. In t4c's last fifty iterations 38% of all seats are greedy and GD's personas, which win one seat in a hundred, 9% the two old anchors, and 18% the run's own snapshots: a table of four strong opponents, the panel's table, is under one training table in a hundred. The value head carries that league: among its equals d4-500's value reads about 0.2 above the outcome through the middle of its range (`runs/readings4/value/calibrate-d4-500-mirror.log`). On the repaired trainer this arm is untested.
