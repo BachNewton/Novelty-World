@@ -32,8 +32,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 /// Where a rollout ends and is scored by the net's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leaf {
-    /// The searcher deciding again in a later turn of its own (its own view, slot 0).
-    Own,
+    /// The searcher deciding again in its Nth later turn of its own (its own view, slot 0): 1 is
+    /// its next turn, 2 the one after, its copies sampling the turn between as every seat does.
+    Own(u32),
     /// N player-turns ended, counting the one under way (`turn` is 1).
     Turns(u32),
     /// The game's end or cap.
@@ -72,7 +73,7 @@ impl Knobs {
             k: 3,
             r: 6,
             margin: 0.02,
-            leaf: Leaf::Own,
+            leaf: Leaf::Own(1),
             kinds: [true, true, false, false],
             skip_mass: 0.95,
             cap: 600,
@@ -93,7 +94,7 @@ impl Knobs {
     }
 
     /// The plain label's knobs with a tuned label's JSON over them:
-    /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own",
+    /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
     /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
@@ -118,15 +119,21 @@ impl Knobs {
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
-                        "own" => Leaf::Own,
+                        "own" => Leaf::Own(1),
                         "end" => Leaf::End,
                         "turn" => Leaf::Turns(1),
-                        _ => Leaf::Turns(
-                            s.strip_prefix("turns:")
-                                .and_then(|n| n.parse().ok())
-                                .filter(|&n| n >= 1)
-                                .ok_or_else(bad)?,
-                        ),
+                        _ => {
+                            let count = |prefix: &str| {
+                                s.strip_prefix(prefix)
+                                    .and_then(|n| n.parse().ok())
+                                    .filter(|&n: &u32| n >= 1)
+                            };
+                            match (count("own:"), count("turns:")) {
+                                (Some(n), _) => Leaf::Own(n),
+                                (_, Some(n)) => Leaf::Turns(n),
+                                _ => return Err(bad()),
+                            }
+                        }
                     }
                 }
                 "kinds" => {
@@ -326,6 +333,9 @@ struct Copy {
     rng: Rng,
     candidate: usize,
     score: Option<f32>,
+    /// The searcher's later turns this copy has reached, and the last of them.
+    own_turns: u32,
+    own_turn: u32,
 }
 
 impl Bot for LookaheadV1 {
@@ -444,6 +454,8 @@ impl Bot for LookaheadV1 {
                     rng: Rng::from_seed(&format!("{}|play|{r}", input.seed)),
                     candidate: c,
                     score: None,
+                    own_turns: 0,
+                    own_turn: turn0,
                 });
             }
         }
@@ -461,8 +473,12 @@ impl Bot for LookaheadV1 {
                     continue;
                 }
                 let g = &c.game;
+                if g.active == seat && g.turn > c.own_turn {
+                    c.own_turn = g.turn;
+                    c.own_turns += 1;
+                }
                 let leaf = match k.leaf {
-                    Leaf::Own => g.active == seat && g.turn > turn0,
+                    Leaf::Own(n) => c.own_turns >= n,
                     Leaf::Turns(n) => g.turn - turn0 >= n,
                     Leaf::End => false,
                 };

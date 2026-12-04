@@ -82,6 +82,10 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
             search_rows: 2000,
         }
     );
+    assert_eq!(
+        Knobs::parse(r#"{"leaf":"own:2"}"#).unwrap().leaf,
+        Leaf::Own(2)
+    );
     assert!(Knobs::parse(r#"{"rollouts":8}"#).is_err());
     assert!(Knobs::parse(r#"{"leaf":"turns:0"}"#).is_err());
 }

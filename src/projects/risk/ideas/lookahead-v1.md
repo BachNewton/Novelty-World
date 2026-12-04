@@ -191,13 +191,15 @@ Started from `main`, each on the curve's table (the bot alone among four learned
 
 | # | Prediction | Confidence |
 |---|---|---|
-| 17 | One rollout a candidate (`lookahead-v1~{"r":1}`) reads 34.5% or more: two thirds of R 2's 10.2 points over the raw net | 45% |
+| 17 | One rollout a candidate (`lookahead-v1~{"r":1}`) reads 34.5% or more: two thirds of R 2's 10.2 points over the raw net | 45%: **held**, 34.9% |
 | 18 | Attacks alone searched at R 2 (`lookahead-v1~{"r":2,"kinds":"attack"}`) reads 34.5% or more (on the key attacks carry 71% of the gain; natively they are a fifth of the searched decisions) | 55%: **failed**, 34.1% |
 | 19 | The gauntlet at R 2 at every table size (`lookahead-v1~{"r":2} --field learned-v3.1,rule-v7.1`, 3 to 6 players, both mixtures, train seeds): better than rule-v7.1 at all eight tables | 85% |
 | 20 | The same gauntlet: better than learned-v3.1 at 5 players in both mixtures, as the plain bot was | 80% |
 | 21 | The same gauntlet: worse than learned-v3.1 at none of the six tables of 3, 4 and 6 players; and better at all six | 70%; 40% |
 
 What follows: 17 or 18 holding names a cheaper budget, which is read once more beside R 2 with the turn's bound before it is the seat's; both failing leaves R 2. 19 failing at a table, or 21's first half, says the bot is not a seat at every table size as built, and the raw net is read at that table first, to tell the net's fault from the search's. 20 failing would contradict the curve's R 2 reading, and the two are compared before either is believed.
+
+**17 read** (run 47424583923): one rollout a candidate won 176 of 505 decisive games, 34.9% [30.8, 39.1], +132 Elo a seat, at a mean turn of 1.07 s where R 2's took 2.28 s: seven tenths of R 2's gain over the raw net for under half its time. It is the budget for a place that can't carry R 2. The seat keeps R 2: its bar asks 37% alone among four, which R 1's point is under.
 
 **18 read** (run 47424589960, its report made from its shards' files): attacks alone won 172 of 504 decisive games, 34.1% [30.1, 38.4], +127 Elo a seat, at a mean turn of 1.24 s on a runner's core where R 2's took 2.28 s. That is 63% of R 2's gain over the raw net for 54% of its time: no better a trade than R 2 itself, so placements stay searched. 19 to 21 were not read: their gauntlet was stopped in its first round to give its machines to the seat's own gauntlets ("The seat"), which ask the same of the bot that is seated.
 
@@ -207,7 +209,6 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| 47424583923 | R 1 on the curve's table, `--seeds lk-c2` | 17 |
 | 47428771181 | bounded at 16 and 600 (learned-v4's settings), the curve's table, `--seeds lk-c2` | 22, 25 |
 | 47430903971 | learned-v4 alone among four learned-v3.1 in the crate, fresh seeds (`lk-v4`), 515 games | 25 |
 | 47430875699 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
@@ -238,6 +239,17 @@ Its gauntlets, each `learned-v4 --field learned-v3.1,rule-v7.1` through the harn
 | 28 | Against learned-v3.1 at 3, 4 and 6 players: worse at none of the six tables; and better at all six | 70%; 40% |
 
 What follows, by the bar ("Its bar"): 24, 27 and 28's first half holding, with 25 and 26 at their points or within a standard error under them, seat it. 24 failing, or a table of 28 read worse, doesn't.
+
+### The search's own settings, past the seat
+
+Two settings of the search no reading has tried, each at the seat's other settings on the curve's table and R 2's seeds, 515 games on the laptop's cores (`risk-native games`, in five shards), the runners being the seat's tonight. An arm of 515 games sees a gain of about 6 points over the seat's own run there (22's) and reads anything smaller as level, so these screen for a large effect:
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 29 | Occupy and fortify searched too (`lookahead-v1~{"r":2,"turnSearches":16,"searchRows":600,"kinds":"reinforce,attack,occupy,fortify"}`): above the seat's run at the point; and by 6 points or more | 55%; 10% |
+| 30 | Rollouts to the searcher's second next turn (`"leaf":"own:2"`, a search's bound doubled to 1,200 rows): above the seat's run at the point; and by 6 points or more | 55%; 15% |
+
+What follows: an arm 6 points up is the next version's first change, read again on fresh seeds. Both level says what the budget curve and the six candidates already say, that this search's settings are spent on this net (2 to 12 rollouts, three or six candidates, which kinds and how deep all within a few points), and the next step is the net it searches with.
 
 ## Milestone 4: the WebAssembly build
 
