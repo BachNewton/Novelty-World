@@ -161,7 +161,27 @@ What they say:
 
 ### The turn's bound
 
-A searched turn's work has no ceiling: a decision is searched whatever the turn has already cost, and a rollout runs to the searcher's next turn however long the seats between take. A seat at a real table needs one, set as work, never time, and read from the seat's input alone, so the bot stays a pure function of it.
+A searched turn's work has no ceiling: a decision is searched whatever the turn has already cost, and a rollout runs to the searcher's next turn however long the seats between take. A seat at a real table needs one, set as work, never time, and read from the seat's input alone, so the bot stays a pure function of it. Two knobs do it, both off in the plain bot:
+
+- **`turnSearches`**: only a turn's first N placements and attacks are searched (the count is read from the seat's history); the rest play the net's first choice.
+- **`searchRows`**: a search whose rollouts have cost B rows of the net with a copy still unscored is given up, and the first choice played.
+
+So a turn's search costs at most N × (B + K × R) rows. Where the work goes, measured with `risk-native lookahead-stats` on 60 games at R 2 on the curve's table (4,298 of the searcher's turns, 12,709 searches; it won 22 of 58 decisive, as the curve's R 2 did):
+
+| | Median | 9 in 10 at or under | 99 in 100 | 999 in 1,000 | Most |
+|---|---|---|---|---|---|
+| A turn's search rows | 170 | 1,162 | 5,113 | 13,641 | 28,676 |
+| A turn's searches | 1 | 8 | 27 | 48 | 114 |
+| A search's rows | 145 | 243 | 559 | 1,400 | 2,723 |
+
+The dearest tenth of turns hold 60% of the rows and the dearest hundredth 19%. The tail is a turn's many searches, not a search's length: 31% of searches come after a turn's eighth placement or attack and 12% after its sixteenth, and a search past 600 rows is one in a hundred and thirty.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 22 | Bounded at 16 searches a turn and 600 rows a search (`lookahead-v1~{"r":2,"turnSearches":16,"searchRows":600}`, at most 9,696 rows a turn), on the curve's table and R 2's seeds: within 2.5 points of R 2's 37.9%, so 35.4% or more | 75% |
+| 23 | Bounded at 8 and 600 (at most 4,848 rows a turn), the same: 35.4% or more | 55% |
+
+What follows: the seat takes the tighter bound that holds; if only 22 holds, 16; if neither, the bound is loosened and read again before anything is seated.
 
 ### The second batch
 
@@ -186,6 +206,8 @@ Removed from here once collected and read. A native-games run's report is its `r
 | 47424583923 | R 1 on the curve's table, `--seeds lk-c2` | 17 |
 | 47424589960 | attacks alone at R 2, the same | 18 |
 | 47424595789 | the gauntlet at R 2, every table size | 19, 20, 21 |
+| RUN_B16 | bounded at 16 and 600, the curve's table, `--seeds lk-c2` | 22 |
+| RUN_B8 | bounded at 8 and 600, the same | 23 |
 
 ## Milestone 4: the WebAssembly build
 
