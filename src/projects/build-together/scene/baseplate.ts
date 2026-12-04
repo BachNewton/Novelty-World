@@ -232,8 +232,11 @@ function sunlitNode(profile: StudProfile, point: Vec3Node, sun: THREE.Vector3) {
   return lit;
 }
 
-/** What a ray `d` (pointing down) that would meet the bare ground at `ground` sees, as `stud-field.ts` traces it: sky, sun, shade. */
-function traceNode(profile: StudProfile, ground: Vec3Node, d: Vec3Node, sun: THREE.Vector3, groundShade: number, cells: number): Vec3Node {
+/**
+ * What a ray `d` (pointing down) that would meet the bare ground at `ground` sees, as `stud-field.ts` traces it: sky,
+ * sun, shade; and the point it sees, where a shadow falling on it is looked up.
+ */
+function traceNode(profile: StudProfile, ground: Vec3Node, d: Vec3Node, sun: THREE.Vector3, groundShade: number, cells: number): { seen: Vec3Node; point: Vec3Node } {
   const span = float(profile.top).div(d.y.negate()).toVar();
   const from = ground.sub(d.mul(span)).toVar();
   const step = vec2(select(d.x.greaterThanEqual(0), 1, -1), select(d.z.greaterThanEqual(0), 1, -1)).toVar();
@@ -269,7 +272,7 @@ function traceNode(profile: StudProfile, ground: Vec3Node, d: Vec3Node, sun: THR
   If(facing.greaterThan(0), () => {
     lit.assign(sunlitNode(profile, point, sun).mul(facing));
   });
-  return vec3(seen.y.mul(0.5).add(0.5), lit, seenShade);
+  return { seen: vec3(seen.y.mul(0.5).add(0.5), lit, seenShade), point };
 }
 
 export class Baseplate {
@@ -342,7 +345,7 @@ export class Baseplate {
       const sine = v.mul(v).mul(1 - LOWEST_SINE).add(LOWEST_SINE);
       const level = sqrt(float(1).sub(sine.mul(sine)));
       const d = vec3(level.mul(cos(turn)), sine.negate(), level.mul(sin(turn)));
-      return vec4(traceNode(profile, vec3(ground.x, 0, ground.y), d, sun, groundShade, TABLE_CELLS), 1);
+      return vec4(traceNode(profile, vec3(ground.x, 0, ground.y), d, sun, groundShade, TABLE_CELLS).seen, 1);
     })();
     this.baking = new THREE.QuadMesh(this.bakingMaterial);
 
@@ -352,6 +355,10 @@ export class Baseplate {
     // What each pixel shows, as light adds it up: how far its normal faces the sky (as a normal's height), how much
     // of the sun it takes against what that normal would take, and its shade.
     const look = property("vec3", "studLook");
+    // Where the pixel's surface is, in the ground's own space: the studs' surface the rays meet where they are drawn,
+    // the ground's plane where they are averaged. A shadow falling on the studs is looked up there, as it is on a
+    // real stud, so its edge lies on a drawn stud where it lies on the real one.
+    const seenAt = property("vec3", "studSeenAt");
     this.groundMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
     this.groundMaterial.colorNode = Fn(() => {
       // Everything in the ground's own space, which follows the camera: small numbers, exact anywhere in a world.
@@ -371,17 +378,22 @@ export class Baseplate {
       const sky = average.r.toVar();
       const sunTaken = average.g.toVar();
       const shade = average.b.toVar();
+      seenAt.assign(ground);
 
       If(averaged.lessThan(1), () => {
         // Seen at a slant, a pixel stretches over several studs along the view: it takes several rays spread along
         // that stretch, as many as keep each a fraction of a stud from the next, so the rows don't shimmer.
         const taps = clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS).toVar();
         const drawn = vec3(0, 0, 0).toVar();
+        const drawnAt = vec3(0, 0, 0).toVar();
         Loop({ start: int(0), end: int(taps), type: "int", condition: "<" }, ({ i }: { i: THREE.Node<"int"> }) => {
           const along = float(i).add(0.5).div(taps).sub(0.5);
-          drawn.addAssign(traceNode(profile, ground.add(vec3(stretch.x, 0, stretch.y).mul(along)), toGround, sun, groundShade, MOST_CELLS));
+          const traced = traceNode(profile, ground.add(vec3(stretch.x, 0, stretch.y).mul(along)), toGround, sun, groundShade, MOST_CELLS);
+          drawn.addAssign(traced.seen);
+          drawnAt.addAssign(traced.point);
         });
         drawn.divAssign(taps);
+        seenAt.assign(mix(drawnAt.div(taps), ground, averaged));
         sky.assign(mix(drawn.x, sky, averaged));
         sunTaken.assign(mix(drawn.y, sunTaken, averaged));
         shade.assign(mix(drawn.z, shade, averaged));
@@ -402,6 +414,7 @@ export class Baseplate {
     // The studs' own shadows are in the light the field takes; the real shadows of everything else fall on it too.
     // Three calls this with the shadow, though its type declarations give it no parameter.
     Object.assign(this.groundMaterial, { receivedShadowNode: Fn(([shadow]: [THREE.Node<"float">]) => shadow.mul(look.y)) });
+    this.groundMaterial.receivedShadowPositionNode = seenAt.add(modelPosition);
 
     const plane = new THREE.PlaneGeometry(GROUND_REACH * 2, GROUND_REACH * 2).rotateX(-Math.PI / 2);
     this.ground = new THREE.Mesh(plane, this.groundMaterial);

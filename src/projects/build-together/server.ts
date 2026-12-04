@@ -13,16 +13,18 @@ import {
   type WorldSummary,
   type WorldTally,
 } from "./protocol";
+import type { ChunkKey } from "./chunks";
+import type { Stroke } from "./paint";
 import type { Brick } from "./types";
-import type { ChunkKey, SavedChange } from "./world";
+import type { PaintChange, SavedChange } from "./world";
 
 /**
  * Where worlds are kept, as the route sees it: Supabase in production
  * (`supabase-store.ts`), memory in e2e runs (`memory-store.ts`). Every change
  * to one world is taken one at a time and given the world's next sequence
  * number, with no number skipped; a placed brick removes every brick it
- * overlaps. Every load and change comes with the world's tally read at the
- * same moment.
+ * overlaps, and a stroke of paint sets every cell of the ground it covers. Every
+ * load and change comes with the world's tally read at the same moment.
  */
 export interface WorldStore {
   list(limit: number): Promise<WorldSummary[]>;
@@ -31,7 +33,7 @@ export interface WorldStore {
   world(id: string): Promise<WorldSummary | null>;
   /** Deletes the world, its bricks and its log at once; false when there was no such world. */
   delete(id: string): Promise<boolean>;
-  /** The bricks of `chunks` and the world's tally, as of one moment. */
+  /** The bricks and painted ground of `chunks` and the world's tally, as of one moment. */
   load(world: string, chunks: ChunkKey[]): Promise<LoadResponse | null>;
   /** The world's head, and up to `limit` of the changes after `seq`, in order. */
   since(world: string, seq: number, limit: number): Promise<{ head: number; changes: SavedChange[] } | null>;
@@ -39,6 +41,7 @@ export interface WorldStore {
   place(world: string, brick: Brick): Promise<{ change: SavedChange; tally: WorldTally } | "duplicate" | null>;
   /** The change, or null when the brick was not there, beside the world's tally after it. */
   remove(world: string, id: string): Promise<{ change: SavedChange | null; tally: WorldTally } | null>;
+  paint(world: string, stroke: Stroke): Promise<{ change: PaintChange; tally: WorldTally } | null>;
 }
 
 export type Reply =
@@ -88,6 +91,10 @@ export async function handle(store: WorldStore, request: Request): Promise<{ sta
     case "remove": {
       const removed = await store.remove(request.world, request.id);
       return removed === null ? NO_WORLD : { status: 200, body: removed };
+    }
+    case "paint": {
+      const painted = await store.paint(request.world, request.stroke);
+      return painted === null ? NO_WORLD : { status: 200, body: painted };
     }
   }
 }

@@ -2,6 +2,7 @@ import {
   API_PATH,
   isRecord,
   parseBrick,
+  parseChunkPaint,
   parseSavedChange,
   parseWorldSummary,
   parseWorldTally,
@@ -107,8 +108,12 @@ export function isNoWorld(error: unknown): boolean {
 export async function loadChunks(api: WorldApi, world: string, chunks: string[]): Promise<LoadResponse> {
   const request: Request = { op: "load", world, chunks };
   const { body } = await call(api, request);
-  if (!isRecord(body) || !Array.isArray(body.bricks)) return malformed(request, body);
-  return { bricks: body.bricks.map((b) => parseBrick(b) ?? malformed(request, b)), tally: parseWorldTally(body.tally) ?? malformed(request, body) };
+  if (!isRecord(body) || !Array.isArray(body.bricks) || !Array.isArray(body.paint)) return malformed(request, body);
+  return {
+    bricks: body.bricks.map((b) => parseBrick(b) ?? malformed(request, b)),
+    paint: body.paint.map((p) => parseChunkPaint(p) ?? malformed(request, p)),
+    tally: parseWorldTally(body.tally) ?? malformed(request, body),
+  };
 }
 
 export async function changesSince(api: WorldApi, world: string, seq: number): Promise<SinceResponse> {
@@ -120,8 +125,8 @@ export async function changesSince(api: WorldApi, world: string, seq: number): P
   return { head: body.head, changes: body.changes.map((c) => changeOf(request, c)) };
 }
 
-/** Places or removes a brick. A refusal (409) is an answer, not an error. */
-export async function sendChange(api: WorldApi, request: Extract<Request, { op: "place" | "remove" }>): Promise<ChangeResponse> {
+/** Places or removes a brick, or paints the ground. A refusal (409) is an answer, not an error. */
+export async function sendChange(api: WorldApi, request: Extract<Request, { op: "place" | "remove" | "paint" }>): Promise<ChangeResponse> {
   const { status, body } = await call(api, request, (s) => s === 200 || s === 409);
   if (status === 409) return { refused: "duplicate" };
   const tally = isRecord(body) ? parseWorldTally(body.tally) : null;

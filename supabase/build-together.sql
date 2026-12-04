@@ -4,10 +4,11 @@
 --
 -- A world's changes are numbered 1, 2, 3... with none skipped: each change
 -- takes the world's row lock, so one world's changes are saved one at a time,
--- in the order they take the lock. The live bricks are kept apart from the log
--- of changes, so loading stays fast however long the log grows. Every load and
--- change returns the world's tally, read under the same lock or snapshot: its
--- last change's number, how many bricks it holds and when it last changed.
+-- in the order they take the lock. The live bricks and the ground's paint are
+-- kept apart from the log of changes, so loading stays fast however long the
+-- log grows. Every load and change returns the world's tally, read under the
+-- same lock or snapshot: its last change's number, how many bricks it holds
+-- and when it last changed.
 
 create table if not exists public.build_together_worlds (
   id text primary key default gen_random_uuid()::text,
@@ -47,8 +48,18 @@ create table if not exists public.build_together_bricks (
 
 create index if not exists build_together_bricks_chunk on public.build_together_bricks (world_id, chunk);
 
+-- The ground's paint: for each chunk with any, its 32×32 stud cells' colours,
+-- one character a cell (a palette colour's code, src/projects/build-together/paint.ts),
+-- row by row along x. A chunk never painted, or painted back to bare, has no row.
+create table if not exists public.build_together_paint (
+  world_id text not null references public.build_together_worlds (id) on delete cascade,
+  chunk text not null,
+  cells text not null check (char_length(cells) = 1024),
+  primary key (world_id, chunk)
+);
+
 -- Every change ever saved, in order: the brick placed (null for a removal) and
--- the ids it removed. A client that missed changes reads them from here.
+-- the ids it removed, or the stroke of paint. A client that missed changes reads them from here.
 create table if not exists public.build_together_changes (
   world_id text not null references public.build_together_worlds (id) on delete cascade,
   seq bigint not null,
@@ -58,6 +69,9 @@ create table if not exists public.build_together_changes (
   primary key (world_id, seq)
 );
 
+-- A stroke of paint, as the route checked it: {"color", "size", "stamps"}. Null for a brick's change.
+alter table public.build_together_changes add column if not exists paint jsonb;
+
 -- A brick id is placed at most once in a world, so a removed brick never comes back under its id.
 create unique index if not exists build_together_changes_placed
   on public.build_together_changes (world_id, (placed ->> 'id'))
@@ -66,6 +80,7 @@ create unique index if not exists build_together_changes_placed
 alter table public.build_together_worlds enable row level security;
 alter table public.build_together_bricks enable row level security;
 alter table public.build_together_changes enable row level security;
+alter table public.build_together_paint enable row level security;
 
 -- Read-only to everyone; every write is the route's, with the service role,
 -- which bypasses RLS. No insert, update or delete policy exists.
@@ -75,6 +90,8 @@ drop policy if exists "build_together_bricks read" on public.build_together_bric
 create policy "build_together_bricks read" on public.build_together_bricks for select using (true);
 drop policy if exists "build_together_changes read" on public.build_together_changes;
 create policy "build_together_changes read" on public.build_together_changes for select using (true);
+drop policy if exists "build_together_paint read" on public.build_together_paint;
+create policy "build_together_paint read" on public.build_together_paint for select using (true);
 
 -- Places a brick: removes every brick it shares a cell with (the last change
 -- wins), saves it and logs the change, under the world's next sequence number.
@@ -171,9 +188,61 @@ begin
 end;
 $$;
 
--- The bricks of the chunks asked for, with the world's tally they were read
--- at. One statement, so both are read at one moment. Null when there is no
--- such world.
+-- Paints the ground: sets every cell a stroke covers to its colour (the last
+-- change wins each cell) and logs the stroke, under the world's next sequence
+-- number. The route passes the stroke as it checked it, its colour's code
+-- (`p_fill`), bare ground's (`p_bare`), and the cells it covers as runs in each
+-- chunk's cells: [{"chunk": "cx,cz", "runs": [[start, length], ...]}, ...],
+-- starts counted from 0. A chunk left all bare loses its row. Returns
+-- {"change": <the change>, "tally": <the world's tally after it>}, or null when
+-- there is no such world.
+create or replace function public.build_together_paint(
+  p_world text,
+  p_stroke jsonb,
+  p_fill text,
+  p_bare text,
+  p_runs jsonb
+) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+  v_chunk record;
+  v_run jsonb;
+  v_cells text;
+  v_tally jsonb;
+begin
+  select seq into v_seq from build_together_worlds where id = p_world for update;
+  if not found then
+    return null;
+  end if;
+  v_seq := v_seq + 1;
+  for v_chunk in select r.chunk, r.runs from jsonb_to_recordset(p_runs) as r(chunk text, runs jsonb) loop
+    select cells into v_cells from build_together_paint where world_id = p_world and chunk = v_chunk.chunk;
+    if not found then
+      v_cells := repeat(p_bare, 1024);
+    end if;
+    for v_run in select value from jsonb_array_elements(v_chunk.runs) loop
+      v_cells := overlay(v_cells placing repeat(p_fill, (v_run ->> 1)::integer) from (v_run ->> 0)::integer + 1 for (v_run ->> 1)::integer);
+    end loop;
+    if v_cells = repeat(p_bare, 1024) then
+      delete from build_together_paint where world_id = p_world and chunk = v_chunk.chunk;
+    else
+      insert into build_together_paint (world_id, chunk, cells) values (p_world, v_chunk.chunk, v_cells)
+        on conflict (world_id, chunk) do update set cells = excluded.cells;
+    end if;
+  end loop;
+  insert into build_together_changes (world_id, seq, paint) values (p_world, v_seq, p_stroke);
+  update build_together_worlds set seq = v_seq, updated_at = now() where id = p_world
+    returning jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at) into v_tally;
+  return jsonb_build_object('change', jsonb_build_object('seq', v_seq, 'paint', p_stroke), 'tally', v_tally);
+end;
+$$;
+
+-- The bricks and the painted ground of the chunks asked for, with the world's
+-- tally they were read at. One statement, so all are read at one moment. Null
+-- when there is no such world.
 create or replace function public.build_together_load(p_world text, p_chunks text[]) returns jsonb
 language sql
 stable
@@ -187,6 +256,11 @@ as $$
       ))
       from build_together_bricks b
       where b.world_id = w.id and b.chunk = any (p_chunks)
+    ), '[]'::jsonb),
+    'paint', coalesce((
+      select jsonb_agg(jsonb_build_object('chunk', p.chunk, 'cells', p.cells))
+      from build_together_paint p
+      where p.world_id = w.id and p.chunk = any (p_chunks)
     ), '[]'::jsonb)
   )
   from build_together_worlds w
@@ -203,9 +277,13 @@ as $$
   select jsonb_build_object(
     'head', w.seq,
     'changes', coalesce((
-      select jsonb_agg(jsonb_build_object('seq', c.seq, 'placed', c.placed, 'removed', to_jsonb(c.removed)) order by c.seq)
+      select jsonb_agg(
+        case when c.paint is not null then jsonb_build_object('seq', c.seq, 'paint', c.paint)
+        else jsonb_build_object('seq', c.seq, 'placed', c.placed, 'removed', to_jsonb(c.removed)) end
+        order by c.seq
+      )
       from (
-        select seq, placed, removed from build_together_changes
+        select seq, placed, removed, paint from build_together_changes
         where world_id = w.id and seq > p_since
         order by seq
         limit p_limit
@@ -216,7 +294,7 @@ as $$
   where w.id = p_world
 $$;
 
--- Deletes a world for everyone: its bricks and its log go with it, by their
+-- Deletes a world for everyone: its bricks, its paint and its log go with it, by their
 -- foreign keys' cascade, in the one statement. It waits for the world's row
 -- lock, so a change being saved finishes first, and a change after it finds no
 -- world. Returns whether there was such a world.
@@ -233,6 +311,8 @@ revoke all on function public.build_together_place(text, jsonb, bigint[], intege
 grant execute on function public.build_together_place(text, jsonb, bigint[], integer, text, text[]) to service_role;
 revoke all on function public.build_together_remove(text, text) from public, anon, authenticated;
 grant execute on function public.build_together_remove(text, text) to service_role;
+revoke all on function public.build_together_paint(text, jsonb, text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.build_together_paint(text, jsonb, text, text, jsonb) to service_role;
 revoke all on function public.build_together_load(text, text[]) from public, anon, authenticated;
 grant execute on function public.build_together_load(text, text[]) to service_role;
 revoke all on function public.build_together_since(text, bigint, integer) from public, anon, authenticated;

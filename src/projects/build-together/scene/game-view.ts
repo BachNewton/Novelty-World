@@ -2,8 +2,9 @@ import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import type { Action, Mode } from "../controls";
-import { PLATE, STUD, type Vec3 } from "../grid";
-import { colorIndex, paletteColor } from "../palette";
+import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
+import { BARE, brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
+import { paletteColor } from "../palette";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, type Look } from "../look";
@@ -12,15 +13,16 @@ import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
 import { brickCells } from "../shapes";
 import type { Brick } from "../types";
-import { brickBox, bricksOverlap } from "../world";
+import { brickBox, bricksOverlap, isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
+import { BrushOutline } from "./brush-outline";
 import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
 import { BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
-import { SUN_FROM, Stage, type Backend } from "./stage";
+import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
@@ -45,15 +47,13 @@ const MAX_DT = 0.05;
 const SPAWN_SPREAD = 3;
 /** A player starts looking a little down, at the ground in reach in front of them. */
 const START_LOOK: Look = { yaw: 0, pitch: -0.4 };
-/** The ground's colour, from the palette. */
-const GROUND_COLOR = "Green";
 
 /** What the page tells tools: what is drawn, and where everyone is. Read-only but for `pose`, which tools use to aim. */
 export interface GameProbe {
   frames(): number;
   backend(): Backend;
-  /** What the last frame drew, as the renderer counts it, shadows included: draw calls and triangles. */
-  drawn(): { calls: number; triangles: number };
+  /** What the last frame drew, as the renderer counts it, shadows included: draw calls and triangles, and the shadow passes' share. */
+  drawn(): Drawn & { shadows: Drawn };
   /** Bricks drawn. */
   bricks(): number;
   /** The world's first chunks have loaded and the player is in it. */
@@ -66,6 +66,10 @@ export interface GameProbe {
   remotes(): RemoteView[];
   /** Puts the player's feet (Play) or camera (Design) at a world point, looking along `look`. For tools. */
   pose(at: Vec3, look: Look): void;
+  /** The square Design mode's brush would paint, while it is in hand over the ground. */
+  brush(): Square | null;
+  /** The colour shown on a stud cell of the ground, as a palette index. */
+  groundColor(cell: GroundCell): number;
 }
 
 export interface GameViewEvents {
@@ -76,8 +80,8 @@ export interface GameViewEvents {
   onLockChange(locked: boolean, mode: Mode): void;
   /** A press for the overlay: the picker or the menu. */
   onMenu(action: "picker" | "menu"): void;
-  /** Whether a brick is aimed at, and whether the held one can go where it aims, when either changes. */
-  onAim(aim: { brick: boolean; ghost: boolean }): void;
+  /** What is aimed at and what the hand can do there, when any of it changes. */
+  onAim(aim: Aim): void;
 }
 
 export interface GameView {
@@ -88,11 +92,25 @@ export interface GameView {
   dispose(): void;
 }
 
+/** What is aimed at: a brick, or the ground; whether the held brick can go there; whether Design's brush is over the ground. */
+export interface Aim {
+  brick: boolean;
+  ghost: boolean;
+  ground: boolean;
+  brush: boolean;
+}
+
 function toGrid(point: Vec3): Point3 {
   return { x: point.x / STUD, y: point.y / PLATE, z: point.z / STUD };
 }
 
 const cellKey = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+/** The stud cell of the ground a point on it lies in. */
+function groundCell(point: Vec3): GroundCell {
+  const { x, z } = cellAt(point);
+  return { x, z };
+}
 
 /** Whether a brick placed as `ghost` would take the place of one shown: a placed brick removes what it overlaps, so the hand never offers that. */
 function overlapsShown(session: WorldSession, ghost: Ghost): boolean {
@@ -142,7 +160,8 @@ async function build(
   const layer = new BrickLayer(kit);
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
-  const baseplate = new Baseplate(kit, new THREE.Color(paletteColor(colorIndex(GROUND_COLOR)).hex), SUN_FROM);
+  const baseplate = new Baseplate(kit, new THREE.Color(paletteColor(BARE).hex), SUN_FROM);
+  const brushOutline = new BrushOutline();
   const players = new RemotePlayers(kit, characters);
   const self = new Figure(ownCharacter, "");
   self.shadowOnly();
@@ -150,14 +169,16 @@ async function build(
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = 70;
   stage.camera.updateProjectionMatrix();
-  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, players.object);
+  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, brushOutline.object, players.object);
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
     for (const brick of diff.removed) layer.remove(brick.id);
     for (const brick of diff.added) layer.set(brick);
   });
-  const unsubscribeActions = session.onAction(({ by, change }) => players.acted(by, change.placed !== null));
+  const unsubscribeActions = session.onAction(({ by, change }) => {
+    if (!isPaintChange(change)) players.acted(by, change.placed !== null);
+  });
 
   // ---- The player --------------------------------------------------------------
 
@@ -179,7 +200,11 @@ async function build(
   let placing: Ghost | null = null;
   /** The ghost shown, to this player and the others: none while Design mode's eraser or eyedropper is in hand. */
   let shownGhost: Ghost | null = null;
-  let aimState = { brick: false, ghost: false };
+  let aimState: Aim = { brick: false, ghost: false, ground: false, brush: false };
+  /** The square Design mode's brush is over, and where on the ground its ray lands; null while it is out of hand or over nothing. */
+  let brushAt: { square: Square; point: Vec3 } | null = null;
+  /** The middle of the stroke's last square, while its button is held. */
+  let strokeFrom: GroundCell | null = null;
   let focusedAt: { x: number; z: number } | null = null;
 
   const occupied = (candidate: Ghost) => overlapsShown(session, candidate);
@@ -224,25 +249,44 @@ async function build(
       ? nearer(hit === null ? null : { brick: hit.id, point: hit.point, normal: hit.normal, distance: hit.distance }, groundHit(ray.origin, ray.direction, reach))
       : null;
     placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, occupied);
-    // Design mode's eraser and eyedropper show the brick they would act on lit up, and no ghost.
+    // Design mode's eraser, eyedropper and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
+    // The brush paints the ground, under any brick in the way.
+    const floor = tool === "paint" && loaded ? groundHit(ray.origin, ray.direction, reach) : null;
+    brushAt = floor === null ? null : { square: brushSquare(groundCell(floor.point), useHand.getState().brush), point: floor.point };
+    if (brushAt === null) brushOutline.hide();
+    else brushOutline.show(brushAt.square);
     shownGhost = tool === "place" ? placing : null;
     if (shownGhost === null) ghost.hide();
     else ghost.show(shownGhost);
-    const target = tool === "place" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
+    const target = tool === "place" || tool === "paint" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
     if (target === undefined) glow.hide();
     else glow.show(target, tool === "remove" ? "remove" : "take");
-    const nextAim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null };
-    if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost) {
+    const nextAim: Aim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null, ground: aimed !== null && aimed.brick === null, brush: brushAt !== null };
+    if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost || nextAim.ground !== aimState.ground || nextAim.brush !== aimState.brush) {
       aimState = nextAim;
       events.onAim(nextAim);
     }
   }
 
+  /** Paints from the end of the stroke so far to the square the brush is over now, or starts a stroke there. */
+  function paintTo(): void {
+    if (brushAt === null) {
+      // Off the ground the stroke stops; back on it, a new one starts where it lands.
+      strokeFrom = null;
+      return;
+    }
+    const { color, brush } = useHand.getState();
+    const at = groundCell(brushAt.point);
+    const stamps = strokeFrom === null ? [at] : stampsBetween(strokeFrom, at, brush);
+    strokeFrom = at;
+    if (stamps.length > 0) session.paint(color, brush, stamps);
+  }
+
   function act(action: Action): void {
     const hand = useHand.getState();
     // A click acts where the pointer is as it lands, not where it was when the last frame was drawn.
-    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper")) aim(input.pointer(), session.snapshot().loaded);
+    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint")) aim(input.pointer(), session.snapshot().loaded);
     switch (action) {
       case "place":
         if (placing === null) return;
@@ -255,12 +299,30 @@ async function build(
         if (mode === "play") self.once("pick-up");
         return;
       case "eyedropper": {
-        const brick = aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
+        if (aimed === null) return;
+        // On the ground it takes the cell's colour.
+        if (aimed.brick === null) {
+          hand.setColor(session.world.groundColor(groundCell(aimed.point)));
+          return;
+        }
+        const brick = session.world.brick(aimed.brick);
         if (brick === undefined) return;
         hand.holdShape(brick.shape);
         hand.setColor(brick.color);
         return;
       }
+      case "paint":
+        if (mode !== "design" || hand.tool !== "paint") return;
+        strokeFrom = null;
+        paintTo();
+        return;
+      case "brush":
+        if (mode === "design") hand.toggleBrush();
+        return;
+      case "smaller-brush":
+      case "larger-brush":
+        if (mode === "design") hand.stepBrush(action === "larger-brush" ? 1 : -1);
+        return;
       case "turn":
         hand.turnHeld();
         return;
@@ -341,6 +403,8 @@ async function build(
     camera.updateMatrixWorld();
 
     aim(frame.pointer, loaded);
+    if (!frame.stroke) strokeFrom = null;
+    else if (strokeFrom !== null && useHand.getState().tool === "paint") paintTo();
     baseplate.follow(camera);
 
     players.update(session.remotes, dt);
@@ -361,7 +425,7 @@ async function build(
         facing,
         gait: mode === "play" ? pace : "idle",
         look,
-        aim: mode === "design" && aimed !== null ? toGrid(aimed.point) : null,
+        aim: mode !== "design" ? null : brushAt !== null ? toGrid(brushAt.point) : aimed !== null ? toGrid(aimed.point) : null,
         ghost: shownGhost,
       },
       now,
@@ -376,6 +440,7 @@ async function build(
   layer.set(standIn);
   ghost.show(standIn);
   glow.show(standIn, "remove");
+  brushOutline.show({ x: 0, z: -4, size: 1 });
   const figure = new Figure(ownCharacter, "");
   figure.object.position.set(0, 0, -6);
   stage.scene.add(figure.object);
@@ -395,6 +460,7 @@ async function build(
   layer.remove(standIn.id);
   ghost.hide();
   glow.hide();
+  brushOutline.hide();
   figure.dispose();
   otherGhost.dispose();
   line.removeFromParent();
@@ -404,7 +470,7 @@ async function build(
   const probe: GameProbe = {
     frames: () => stage.frames,
     backend: () => stage.backend,
-    drawn: () => ({ calls: stage.renderer.info.render.drawCalls, triangles: stage.renderer.info.render.triangles }),
+    drawn: () => stage.drawn,
     bricks: () => layer.size,
     ready: () => session.snapshot().loaded && stage.frames > 0,
     mode: () => mode,
@@ -418,6 +484,8 @@ async function build(
       if (mode === "play") body = { x: at.x, y: at.y, z: at.z, vy: 0, onGround: false };
       else eye.set(at.x, at.y, at.z);
     },
+    brush: () => brushAt?.square ?? null,
+    groundColor: (cell) => session.world.groundColor(cell),
   };
 
   return {
@@ -432,6 +500,7 @@ async function build(
       self.dispose();
       ghost.dispose();
       glow.dispose();
+      brushOutline.dispose();
       baseplate.dispose();
       stage.dispose();
       kit.dispose();

@@ -23,10 +23,16 @@ export type Action =
   | "previous-shape"
   | "next-color"
   | "previous-color"
-  | "debug";
+  | "debug"
+  /** A stroke of the brush begins: it carries on while the button is held. */
+  | "paint"
+  /** Design mode's brush is taken up, or put down for the place tool. */
+  | "brush"
+  | "smaller-brush"
+  | "larger-brush";
 
 /** What Design mode's left click does: a builder on a trackpad picks it, without a right or middle button. */
-export type Tool = "place" | "remove" | "eyedropper";
+export type Tool = "place" | "remove" | "eyedropper" | "paint";
 
 /** Each action's control on the keyboard and the pad, for its prompt. */
 export const BINDINGS = {
@@ -43,10 +49,15 @@ export const BINDINGS = {
   run: { pad: "L3", key: "Shift", fills: false },
   rise: { pad: "RB", key: "Space", fills: false },
   sink: { pad: "LB", key: "C", fills: false },
+  brush: { pad: "R3", key: "B", fills: false },
+  paint: { pad: "RT", key: null, fills: false },
+  smallerBrush: { pad: null, key: "[", fills: false },
+  largerBrush: { pad: null, key: "]", fills: false },
+  brushSize: { pad: "DpadUpDown", key: null, fills: false },
 } as const satisfies Record<string, Binding>;
 
 /** The mouse button each of the hand's actions is on, for its prompt. */
-export const MOUSE = { place: "left", remove: "right" } as const;
+export const MOUSE = { place: "left", remove: "right", paint: "left" } as const;
 
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
@@ -55,6 +66,9 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   Escape: "menu",
   KeyF: "eyedropper",
   KeyE: "picker",
+  KeyB: "brush",
+  BracketLeft: "smaller-brush",
+  BracketRight: "larger-brush",
   // By its place on the keyboard, so it is the key left of 1 with or without Shift, whatever the layout.
   Backquote: "debug",
 };
@@ -85,8 +99,27 @@ const PAD_ACTIONS: Partial<Record<string, Action>> = {
   DpadRight: "next-color",
 };
 
-export function padAction(button: string): Action | null {
+/**
+ * What a pad button does as it goes down. In Design mode the right stick's click takes up the brush and puts it
+ * down; while it is in hand RT paints, and the d-pad's up and down size it, the shape held meaning nothing to it.
+ */
+export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
+  if (mode === "design") {
+    if (button === "RS") return "brush";
+    if (tool === "paint") {
+      if (button === "RT") return "paint";
+      if (button === "DpadUp") return "larger-brush";
+      if (button === "DpadDown") return "smaller-brush";
+    }
+  }
   return PAD_ACTIONS[button] ?? null;
+}
+
+/** What the wheel does: steps the shape held, or, while Design mode's brush is in hand, its size (up is larger). */
+export function wheelAction(deltaY: number, mode: Mode, tool: Tool): Action | null {
+  if (deltaY === 0) return null;
+  if (mode === "design" && tool === "paint") return deltaY < 0 ? "larger-brush" : "smaller-brush";
+  return deltaY > 0 ? "next-shape" : "previous-shape";
 }
 
 /** A mouse button by the DOM's number. */
@@ -100,7 +133,7 @@ export function mouseButton(button: number): MouseButton | null {
  * What a mouse button pressed over the world does as it goes down, or null when it waits for its release. In Play
  * mode, under pointer lock, the left places and the right removes. In Design mode the left uses the tool and the
  * right waits: held and dragged it looks round, so only a release that barely moved removes. The middle takes a
- * brick's shape and colour in both.
+ * brick's shape and colour, or the ground's colour, in both. The brush paints for as long as its button is held.
  */
 export function mouseDown(mode: Mode, button: MouseButton, tool: Tool): Action | null {
   if (button === "middle") return "eyedropper";
