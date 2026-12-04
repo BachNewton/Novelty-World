@@ -10,6 +10,7 @@ import type { Player } from "@/shared/lib/peer";
 import { useProfile } from "@/shared/lib/profile";
 import { useRoomList } from "@/shared/lib/room-list";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
+import { sendGpuReport } from "@/shared/lib/three/gpu-log";
 import { cn } from "@/shared/lib/utils";
 import type { Action, Mode, View } from "../controls";
 import { useHand } from "../hand";
@@ -59,6 +60,11 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const viewRef = useRef<GameView | null>(null);
   const [view, setView] = useState<GameView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // Diagnosis: every failure goes to the GPU reports too, so one on a console is read without copying it off the screen.
+  const fail = useCallback((message: string) => {
+    setFailure(message);
+    sendGpuReport(`Build Together: ${message}`).catch((error: unknown) => console.error(error));
+  }, []);
   const [mode, setMode] = useState<Mode>("play");
   const [playView, setPlayView] = useState<View>("first-person");
   const [inputKind, setInputKind] = useState<InputKind>(firstInputKind);
@@ -68,7 +74,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
   const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false });
   const [refusal, setRefusal] = useState<string | null>(null);
-  const pictures = useBrickPictures(setFailure);
+  const pictures = useBrickPictures(fail);
   useFrameStats();
 
   // The scene reads whether the world has the controls through refs: it is built once.
@@ -90,7 +96,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
         session,
         character,
         events: {
-          onFailure: setFailure,
+          onFailure: fail,
           onMode: setMode,
           onView: setPlayView,
           onKind: setInputKind,
@@ -111,14 +117,14 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
       viewRef.current = created;
       window.__buildTogether = created.probe satisfies GameProbe;
       setView(created);
-    })().catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
+    })().catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));
     return () => {
       cleanup.abort();
       made?.dispose();
       viewRef.current = null;
       delete window.__buildTogether;
     };
-  }, [session, character]);
+  }, [session, character, fail]);
 
   // An overlay takes the controls and frees the mouse; closing it locks the mouse again in Play mode, in the click
   // or key press that closed it (React runs this within that event). Closed from a pad, the lock is refused, and

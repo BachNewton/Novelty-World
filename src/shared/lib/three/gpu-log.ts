@@ -34,6 +34,7 @@ export async function sendGpuReport(reason: string): Promise<number> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       reason,
+      version: process.env.APP_VERSION,
       screen: { width: window.innerWidth, height: window.innerHeight, pixelRatio: window.devicePixelRatio },
       device: await deviceInfo(),
       events: gpuLog(),

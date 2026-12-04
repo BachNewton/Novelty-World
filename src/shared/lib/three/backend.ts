@@ -17,7 +17,11 @@ let xbox: Promise<boolean> | null = null;
 // apart: its user agent is a Windows PC's, and only the client hints' model says Xbox.
 function onXbox(): Promise<boolean> {
   const { userAgentData } = navigator as Navigator & { userAgentData?: UserAgentData };
-  xbox ??= userAgentData?.getHighEntropyValues(["model"]).then((hints) => hints.model === "Xbox") ?? Promise.resolve(false);
+  xbox ??= (userAgentData?.getHighEntropyValues(["model"]) ?? Promise.resolve({ model: "no client hints" })).then((hints) => {
+    const xbox = hints.model === "Xbox";
+    recordGpuEvent("Backend choice", "started", `model ${JSON.stringify(hints.model)}: ${xbox ? "WebGL 2" : "WebGPU first"}`);
+    return xbox;
+  });
   return xbox;
 }
 
