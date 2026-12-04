@@ -1,6 +1,7 @@
 import type { PlayerProfile } from "@/shared/lib/profile";
 import type { Answer, RiskEngine } from "../contract";
-import { isBotId, seatBot } from "./seat-bots";
+import { isBotId, seatable } from "./seat-bots";
+import { SEAT_PLAYERS } from "./seat-players";
 import { botInput, extendHistory, replayHistory, type History } from "./drive-input";
 import { applyAnswer, newOnlineGame, pendingSeat, STALE_DECISION, tookAnswer } from "./game";
 import type { Request, Response } from "./protocol";
@@ -102,6 +103,8 @@ export interface ServerDeps {
   newId: () => string;
   /** A fresh game seed. */
   newSeed: () => string;
+  /** The time in milliseconds, for a drive's own budget; the clock's when left out. */
+  now?: () => number;
 }
 
 /** The seat a person takes, with the Elo their device brought. */
@@ -190,6 +193,12 @@ export async function handle(deps: ServerDeps, request: Request): Promise<Respon
  *  of bot turns never meets a function's time limit. */
 export const DRIVE_DECISIONS = 300;
 
+/** How long one drive plays before it hands on, in milliseconds: a searching bot's decisions
+ *  take seconds, so a drive of them is bounded by the function's own limit, which is time (the
+ *  route's `maxDuration`), with room left for the slowest decision a seated bot makes. Where a
+ *  drive hands on changes nothing in the game: the next one acts on the decision then pending. */
+export const DRIVE_MS = 150_000;
+
 /**
  * Plays the bot seats while the game waits on one. Idempotent: it acts only
  * on the decision pending, and its answer names it, so a drive that runs
@@ -201,10 +210,12 @@ export const DRIVE_DECISIONS = 300;
  * a bot is deterministic, so asking it again gives the same move, and playing
  * another bot's move instead would hide the bug behind a game that plays on.
  */
-export async function drive(deps: Pick<ServerDeps, "engine" | "store">, id: string): Promise<"done" | "more"> {
-  const { engine, store } = deps;
+export async function drive(deps: Pick<ServerDeps, "engine" | "store" | "now">, id: string): Promise<"done" | "more"> {
+  const { engine, store, now = Date.now } = deps;
+  const started = now();
   let history: History | null = null;
   for (let made = 0; made < DRIVE_DECISIONS; made++) {
+    if (now() - started >= DRIVE_MS) return "more";
     const row = await store.read(id);
     if (!row) return "done";
     const toMove = botToMove(engine, row);
@@ -215,7 +226,7 @@ export async function drive(deps: Pick<ServerDeps, "engine" | "store">, id: stri
     history = (history && extendHistory(history, game)) ?? replayHistory(engine, game, await store.moves(id));
     const humans = row.seats.map((c) => c.kind === "human");
     const input = botInput(engine, game, history, humans, seat, `${id}/${game.decision.toString()}`);
-    const answer: Answer = { decision: game.decision, seat, move: seatBot(controller.bot).bot(input) };
+    const answer: Answer = { decision: game.decision, seat, move: SEAT_PLAYERS[seatable(controller.bot)](input) };
     const tried = applyAnswer(engine, game, answer);
     if (!tried.ok) {
       throw new Error(`Risk game ${id}: bot "${controller.bot}" at seat ${seat.toString()} made an illegal move at decision ${game.decision.toString()} (${tried.reason}): ${JSON.stringify(answer.move)}`);

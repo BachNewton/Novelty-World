@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RISK_BOTS } from "../bots";
-import { BOT_IDS, botName, DEFAULT_BOT, ELO, eloOf, fullName, isBotId, isRetired, RANKS, rankOf, RETIRED_BOTS, SEAT_BOTS, seatBot, strength, type BotId, type RetiredBotId } from "./seat-bots";
+import { SEAT_PLAYERS } from "./seat-players";
+import { BOT_IDS, botName, DEFAULT_BOT, ELO, eloOf, fullName, isBotId, isRetired, RANKS, rankOf, RETIRED_BOTS, seatBot, strength, type BotId, type RetiredBotId } from "./seat-bots";
 
 describe("the seatable bots", () => {
   it("take the lowest rungs of the ladder, one each, in order of measured Elo", () => {
@@ -24,7 +25,7 @@ describe("the seatable bots", () => {
   });
 
   it("are the measured bots themselves", () => {
-    for (const id of BOT_IDS) expect(SEAT_BOTS[id].bot).toBe(RISK_BOTS[id]);
+    for (const id of BOT_IDS) expect(SEAT_PLAYERS[id]).toBe(RISK_BOTS[id]);
   });
 
   it("seat the strongest by default", () => {

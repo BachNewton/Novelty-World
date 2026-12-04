@@ -4,10 +4,11 @@ import { randomBot } from "../bots/random";
 import { botInput, extendHistory, replayHistory } from "./drive-input";
 import { applyAnswer, newOnlineGame, pendingSeat, replay, STALE_DECISION, type OnlineGame } from "./game";
 import type { Request } from "./protocol";
-import { COMMIT_ATTEMPTS, commit, drive, DRIVE_DECISIONS, handle, type ServerDeps } from "./server";
+import { COMMIT_ATTEMPTS, commit, drive, DRIVE_DECISIONS, DRIVE_MS, handle, type ServerDeps } from "./server";
 import { SEARCHING } from "../eval/frozen-games";
 import { ENGINE } from "../play-engine";
-import { BOT_IDS, SEAT_BOTS, type BotId } from "./seat-bots";
+import { BOT_IDS, type BotId } from "./seat-bots";
+import { SEAT_PLAYERS } from "./seat-players";
 import { botToMove, type GameRow, type LoggedMove } from "./table";
 import { memoryStore, testDeps } from "./testing";
 
@@ -320,14 +321,26 @@ describe("driving bot seats", () => {
     if (result === "more") expect(after?.game?.decision).toBe(DRIVE_DECISIONS);
   });
 
+  it("hands on once its time is spent, with every decision it made landed", async () => {
+    const { deps, db } = await botGame(2);
+    const row = db.rows.get("GAME");
+    if (!row) throw new Error("No game");
+    db.rows.set("GAME", { ...row, seats: row.seats.map(() => ({ kind: "bot", bot: "greedy" })) });
+    // A clock that passes a third of the budget each time it is read: once at the start, once a decision.
+    let time = 0;
+    const now = () => (time += DRIVE_MS / 3);
+    expect(await drive({ ...deps, now }, "GAME")).toBe("more");
+    expect(db.rows.get("GAME")?.game?.decision).toBe(2);
+  });
+
   it("fails loudly on a bot's illegal move, rather than playing on", async () => {
     const { deps, db } = await botGame(2);
-    const real = SEAT_BOTS.greedy.bot;
-    SEAT_BOTS.greedy.bot = () => ({ kind: "end-turn" });
+    const real = SEAT_PLAYERS.greedy;
+    SEAT_PLAYERS.greedy = () => ({ kind: "end-turn" });
     try {
       await expect(drive(deps, "GAME")).rejects.toThrow(/bot "greedy" at seat \d made an illegal move at decision 0/);
     } finally {
-      SEAT_BOTS.greedy.bot = real;
+      SEAT_PLAYERS.greedy = real;
     }
     expect(db.rows.get("GAME")?.game?.decision).toBe(0);
   });
@@ -344,12 +357,12 @@ describe("driving bot seats", () => {
     // Every seat a bot, so the drive plays them all.
     db.rows.set("GAME", { ...row, seats: seats.map((bot) => ({ kind: "bot", bot })) });
     const asked: BotId[] = [];
-    const real = seats.map((id) => SEAT_BOTS[id].bot);
+    const real = seats.map((id) => SEAT_PLAYERS[id]);
     for (const id of new Set(seats)) {
       // A searching bot's decisions take seconds, past the timeout; this checks which bot a
       // seat asks, so greedy plays for it.
-      const bot = SEARCHING.has(id) ? SEAT_BOTS.greedy.bot : SEAT_BOTS[id].bot;
-      SEAT_BOTS[id].bot = (input) => {
+      const bot = SEARCHING.has(id) ? SEAT_PLAYERS.greedy : SEAT_PLAYERS[id];
+      SEAT_PLAYERS[id] = (input) => {
         asked.push(id);
         return bot(input);
       };
@@ -357,7 +370,7 @@ describe("driving bot seats", () => {
     try {
       await drive(deps, "GAME");
     } finally {
-      seats.forEach((id, i) => (SEAT_BOTS[id].bot = real[i]));
+      seats.forEach((id, i) => (SEAT_PLAYERS[id] = real[i]));
     }
     const log = db.moves.get("GAME") ?? [];
     expect(new Set(asked)).toEqual(new Set(seats));
