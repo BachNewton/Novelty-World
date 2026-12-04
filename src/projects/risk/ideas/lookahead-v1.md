@@ -127,6 +127,8 @@ Started on GitHub Actions from the branch `claude/risk-search-bot-bf020b` at com
 | 47228004322 | the curve, R 2 (`lookahead-v1~{"r":2}`), the same table | 11 | `--dir lk-c2` |
 | 47228024832 | the curve, R 6 (the plain `lookahead-v1`), the same table | 13 | `--dir lk-c6` |
 | 47228044621 | the curve, R 12 (`lookahead-v1~{"r":12}`), the same table | 14 | `--dir lk-c12` |
+| 47239684613 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0,"cap":350}`, on reading 1's table and seeds (`lk-r1`), from commit 63c3a698 (the bot's code as 8069c6be's) | 15 | `--dir lk-r1k6` |
+| 47239703493 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0}`, on the curve's table (`lk-c6k6`), from 63c3a698 | 16 | `--dir lk-c6k6` |
 
 GitHub runs twenty machines at a time across the account, so the runs share them in turn, in the order started. A native-games run's report counts the lone seat's wins; in reading 2 the lone seat is the raw net.
 
