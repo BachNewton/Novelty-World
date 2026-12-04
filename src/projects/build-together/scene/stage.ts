@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { CascadedShadow } from "./cascades";
 
 /**
  * The world's light and air, in one place every view reads: a pale sky that the distance fades into, a soft
@@ -13,12 +14,19 @@ const SKY_LIGHT = 1.8;
 const SUN_LIGHT = 2.2;
 /** The sun's direction, from the point it lights: high, and from the front left, so a brick's three faces differ. */
 export const SUN_FROM = new THREE.Vector3(-0.45, 1, 0.6).normalize();
-/** How far round the player the sun's shadows are drawn, and the shadow map's size across it. */
-const SHADOW_REACH = 30;
+/**
+ * The sun's shadow boxes round the player, nearest first, as half their width; each has a shadow map this many
+ * texels across. In first person the nearest makes a texel at the feet about two pixels of a 1440-tall screen, and
+ * each next is about three times as wide, so wherever a texel falls it is about one to three pixels across: a texel
+ * grows with the distance at which a pixel does. The last box's shadows reach 30 units in full, then fade out.
+ */
+const SHADOW_REACHES = [4, 12.5, 40];
 const SHADOW_MAP = 2048;
-/** One texel of the shadow map, in world units: the shadow's box moves by whole texels, so its edges hold still. */
-const SHADOW_TEXEL = (2 * SHADOW_REACH) / SHADOW_MAP;
-/** How far the sun stands back from the player along its own direction, within the shadow camera's depth. */
+/** The outer part of each box across which its shadow hands over to the next box's (the last's, to none). */
+const SHADOW_BLEND = 0.25;
+/** Each box's colour in the debug view, nearest first. */
+const SHADOW_BOX_COLORS = ["#ff4d6d", "#ffd23f", "#3ec1ff"];
+/** How far the sun stands back from the player along its own direction, within the shadow cameras' depth. */
 const SUN_DISTANCE = 80;
 /**
  * The layer of what only the sun's shadow sees: drawn into the shadow map, never by the view's camera (the player's
@@ -30,6 +38,12 @@ const HAZE_FROM = 90;
 const HAZE_TO = 300;
 
 export type Backend = "WebGPU" | "WebGL 2";
+
+/** What a frame drew, as the renderer counts it: draw calls and triangles. */
+export interface Drawn {
+  calls: number;
+  triangles: number;
+}
 
 /** The sky's fill, as every view of the game lights what it shows. */
 export function skyFill(): THREE.HemisphereLight {
@@ -47,7 +61,45 @@ export function sunlight(): THREE.DirectionalLight {
 const fromSun = new THREE.Matrix4().lookAt(SUN_FROM, new THREE.Vector3(), THREE.Object3D.DEFAULT_UP);
 const toSun = fromSun.clone().invert();
 const snapped = new THREE.Vector3();
-const toTexel = (value: number) => Math.round(value / SHADOW_TEXEL) * SHADOW_TEXEL;
+const corner = new THREE.Vector3();
+
+/** One texel of a box's shadow map, in world units. */
+const texelOf = (box: THREE.DirectionalLight) => (box.shadow.camera.right - box.shadow.camera.left) / SHADOW_MAP;
+
+/**
+ * A box of the sun's shadow, `reach` each way: a light of its own whose shadow camera is the box, never in the
+ * scene, since only its shadow is wanted.
+ */
+function shadowBox(reach: number): THREE.DirectionalLight {
+  const box = new THREE.DirectionalLight();
+  box.castShadow = true;
+  box.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  Object.assign(box.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 200 });
+  box.shadow.camera.updateProjectionMatrix();
+  // Hard shadows show any bias as a speck or a gap: a hundredth of a unit of depth, the same in every box, and a
+  // push of one of the box's own texels along the surface keep studs, slopes and figures from shadowing
+  // themselves without lifting a shadow off where a brick stands.
+  box.shadow.bias = -0.00005;
+  box.shadow.normalBias = texelOf(box);
+  box.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
+  return box;
+}
+
+type Outline = THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+
+/** Lays a box's outline where the box meets the ground: its square across the sun, slid along the sun's rays. */
+function outlineOnGround(box: THREE.DirectionalLight, outline: Outline): void {
+  const reach = box.shadow.camera.right;
+  const { x, y, z } = corner.copy(box.target.position).applyMatrix4(toSun);
+  const corners = outline.geometry.getAttribute("position");
+  // Round its four corners and back to the first: the WebGPU renderer draws no line loops.
+  [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].forEach(([across, up], i) => {
+    corner.set(x + across * reach, y + up * reach, z).applyMatrix4(fromSun);
+    corner.addScaledVector(SUN_FROM, -corner.y / SUN_FROM.y);
+    corners.setXYZ(i, corner.x, corner.y, corner.z);
+  });
+  corners.needsUpdate = true;
+}
 
 /**
  * The renderer, the scene, the camera and the light, and the frame loop that draws them. A view puts what it shows
@@ -61,12 +113,18 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, HAZE_TO + 50);
   readonly focus = new THREE.Vector3();
   private readonly sun = sunlight();
+  private readonly shadowBoxes = SHADOW_REACHES.map(shadowBox);
+  private readonly shadows = new CascadedShadow(this.sun, this.shadowBoxes, SHADOW_BLEND);
   private readonly resize: ResizeObserver;
   private readonly everyFrame: (() => void)[] = [];
   private frameCount = 0;
+  /** The shadow passes' share of what the frame drew: counted as the frame draws, and the last frame's. */
+  private shadowDrawing: Drawn = { calls: 0, triangles: 0 };
+  private shadowDrawnLast: Drawn = { calls: 0, triangles: 0 };
+  private shadowPassFrom: Drawn = { calls: 0, triangles: 0 };
   private disposed = false;
-  /** The debug view's helpers while it is on; out of the scene entirely while it is off. */
-  private debug: { shadow: THREE.CameraHelper; sun: THREE.DirectionalLightHelper } | null = null;
+  /** The debug view's lines while it is on; out of the scene entirely while it is off. */
+  private debug: { boxes: Outline[]; sun: THREE.DirectionalLightHelper } | null = null;
 
   /** `forceWebGL` draws on the WebGL 2 backend even where WebGPU is offered, to see what phones without WebGPU see. */
   constructor(
@@ -94,14 +152,21 @@ export class Stage {
     this.scene.fog = new THREE.Fog(sky, HAZE_FROM, HAZE_TO);
     this.scene.add(skyFill());
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-    Object.assign(this.sun.shadow.camera, { left: -SHADOW_REACH, right: SHADOW_REACH, top: SHADOW_REACH, bottom: -SHADOW_REACH, near: 1, far: 200 });
-    // Hard shadows show any bias as a speck or a gap: a hundredth of a unit of depth and a texel along the surface
-    // keep studs, slopes and figures from shadowing themselves without lifting a shadow off where a brick stands.
-    this.sun.shadow.bias = -0.00005;
-    this.sun.shadow.normalBias = SHADOW_TEXEL;
-    this.sun.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
+    // The sun's shadow is its boxes'. Three reads a light's own shadow node from here, though its type
+    // declarations don't name it.
+    Object.assign(this.sun.shadow, { shadowNode: this.shadows });
     this.scene.add(this.sun, this.sun.target);
+
+    // A shadow pass is a render of the scene through a shadow's camera, inside the frame's own render.
+    const counts = this.renderer.info.render;
+    this.scene.onBeforeRender = (_renderer, _scene, camera) => {
+      if (camera !== this.camera) this.shadowPassFrom = { calls: counts.drawCalls, triangles: counts.triangles };
+    };
+    this.scene.onAfterRender = (_renderer, _scene, camera) => {
+      if (camera === this.camera) return;
+      this.shadowDrawing.calls += counts.drawCalls - this.shadowPassFrom.calls;
+      this.shadowDrawing.triangles += counts.triangles - this.shadowPassFrom.triangles;
+    };
 
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(container);
@@ -125,6 +190,12 @@ export class Stage {
     return this.frameCount;
   }
 
+  /** What the last frame drew, shadows included, and what its shadow passes drew of that. */
+  get drawn(): Drawn & { shadows: Drawn } {
+    const { drawCalls, triangles } = this.renderer.info.render;
+    return { calls: drawCalls, triangles, shadows: { ...this.shadowDrawnLast } };
+  }
+
   /** Runs every frame, before the frame is drawn. */
   onFrame(update: () => void): void {
     this.everyFrame.push(update);
@@ -135,20 +206,31 @@ export class Stage {
   }
 
   /**
-   * The debug view: the sun's shadow box and the sun, drawn over everything, never hidden and casting nothing. Its
-   * lines are made when it opens and freed when it closes, so it costs nothing while off.
+   * The debug view: each of the sun's shadow boxes in its own colour, outlined where it meets the ground (where the
+   * shadows it draws fall on it), and the sun, drawn over everything, never hidden and casting nothing. Its lines
+   * are made when it opens and freed when it closes, so it costs nothing while off.
    */
   toggleDebug(): void {
     if (this.debug !== null) {
-      for (const helper of [this.debug.shadow, this.debug.sun]) {
-        helper.removeFromParent();
-        helper.dispose();
+      for (const outline of this.debug.boxes) {
+        outline.removeFromParent();
+        outline.geometry.dispose();
+        outline.material.dispose();
       }
+      this.debug.sun.removeFromParent();
+      this.debug.sun.dispose();
       this.debug = null;
       return;
     }
-    this.debug = { shadow: new THREE.CameraHelper(this.sun.shadow.camera), sun: new THREE.DirectionalLightHelper(this.sun, 2) };
-    for (const helper of [this.debug.shadow, this.debug.sun]) {
+    const boxes = SHADOW_BOX_COLORS.map((color) => {
+      const corners = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(5 * 3), 3));
+      const outline = new THREE.Line(corners, new THREE.LineBasicMaterial({ color }));
+      // Its corners move every frame: its bounds would be stale.
+      outline.frustumCulled = false;
+      return outline;
+    });
+    this.debug = { boxes, sun: new THREE.DirectionalLightHelper(this.sun, 2) };
+    for (const helper of [...this.debug.boxes, this.debug.sun]) {
       helper.traverse((part) => {
         if (!(part instanceof THREE.Line) || !(part.material instanceof THREE.LineBasicMaterial)) return;
         part.renderOrder = Number.MAX_SAFE_INTEGER;
@@ -170,21 +252,29 @@ export class Stage {
 
   private frame(): void {
     for (const update of this.everyFrame) update();
-    // The shadow's box moves by whole texels across the sun's frame, so a shadow's edge falls on the same texels from
-    // frame to frame rather than crawling as the player moves.
-    snapped.copy(this.focus).applyMatrix4(toSun);
-    snapped.set(toTexel(snapped.x), toTexel(snapped.y), toTexel(snapped.z)).applyMatrix4(fromSun);
-    this.sun.target.position.copy(snapped);
-    this.sun.position.copy(snapped).addScaledVector(SUN_FROM, SUN_DISTANCE);
+    this.sun.target.position.copy(this.focus);
+    this.sun.position.copy(this.focus).addScaledVector(SUN_FROM, SUN_DISTANCE);
+    // Each shadow box moves by whole texels of its own across the sun's frame, so a shadow's edge falls on the same
+    // texels from frame to frame rather than crawling as the player moves.
+    for (const box of this.shadowBoxes) {
+      const texel = texelOf(box);
+      snapped.copy(this.focus).applyMatrix4(toSun).divideScalar(texel).round().multiplyScalar(texel).applyMatrix4(fromSun);
+      box.target.position.copy(snapped);
+      box.position.copy(snapped).addScaledVector(SUN_FROM, SUN_DISTANCE);
+      // Out of the scene, so placed by hand.
+      box.updateMatrixWorld();
+      box.target.updateMatrixWorld();
+    }
     if (this.debug !== null) {
-      // The shadow's camera is placed as the shadow is drawn; placed now, the box drawn is this frame's.
+      const { boxes } = this.debug;
+      this.shadowBoxes.forEach((box, i) => outlineOnGround(box, boxes[i]));
       this.sun.updateMatrixWorld();
       this.sun.target.updateMatrixWorld();
-      this.sun.shadow.updateMatrices(this.sun);
-      this.debug.shadow.update();
       this.debug.sun.update();
     }
+    this.shadowDrawing = { calls: 0, triangles: 0 };
     this.renderer.render(this.scene, this.camera);
+    this.shadowDrawnLast = this.shadowDrawing;
     this.labels.render(this.scene, this.camera);
     this.frameCount += 1;
   }
@@ -194,6 +284,7 @@ export class Stage {
     if (this.debug !== null) this.toggleDebug();
     this.renderer.setAnimationLoop(null);
     this.resize.disconnect();
+    this.shadows.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();

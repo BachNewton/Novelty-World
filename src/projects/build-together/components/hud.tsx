@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Pipette, RotateCw, Users } from "lucide-react";
+import { Eraser, Hammer, Paintbrush, Pipette, RotateCw, Users } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
@@ -8,7 +8,9 @@ import type { InputKind } from "@/shared/lib/input";
 import { cn } from "@/shared/lib/utils";
 import { BINDINGS, MOUSE, type Mode, type Tool } from "../controls";
 import { useHand } from "../hand";
+import { BRUSH_SIZES, type BrushSize } from "../paint";
 import { PALETTE } from "../palette";
+import type { Aim } from "../scene/game-view";
 import type { BrickPictures } from "../scene/brick-pictures";
 import { pictureBackdrop, ShapePicture, shapeName } from "./shape-picture";
 
@@ -118,22 +120,51 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
   return <span className={cn("flex items-center gap-1.5", !active && "opacity-40")}>{control}{children}</span>;
 }
 
-/** Placing and removing on the input in use, each dimmed while there is nothing for it to do. */
-export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode; aim: { brick: boolean; ghost: boolean } }) {
+/** Placing (or, with Design's brush in hand, painting) and removing on the input in use, each dimmed while there is nothing for it to do. */
+export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode; aim: Aim }) {
+  const tool = useHand((s) => s.tool);
+  const brush = useHand((s) => s.brush);
   if (input === "touch") return null;
-  const glyph = (action: "place" | "remove") =>
+  const glyph = (action: "place" | "remove" | "paint") =>
     input === "pad" ? <Prompt binding={BINDINGS[action]} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
+  const painting = mode === "design" && tool === "paint";
   return (
     <div className={cn(PANEL, "flex items-center gap-4 px-3 py-1 text-sm")}>
-      <Hint control={glyph("place")} active={aim.ghost}>
-        Place
-      </Hint>
+      {painting ? (
+        <>
+          <Hint control={glyph("paint")} active={aim.brush}>
+            <Paintbrush className="size-4" aria-label="Paint" />
+          </Hint>
+          <span className="flex items-center gap-1.5">
+            {input === "pad" ? (
+              <Prompt binding={BINDINGS.brushSize} input={input} />
+            ) : (
+              <>
+                <Prompt binding={BINDINGS.smallerBrush} input={input} />
+                <Prompt binding={BINDINGS.largerBrush} input={input} />
+              </>
+            )}
+            <span aria-label={`Brush ${brush} by ${brush}`}>
+              {brush}×{brush}
+            </span>
+          </span>
+        </>
+      ) : (
+        <Hint control={glyph("place")} active={aim.ghost}>
+          Place
+        </Hint>
+      )}
       <Hint control={glyph("remove")} active={aim.brick}>
         Remove
       </Hint>
-      <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick}>
+      <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick || aim.ground}>
         <Pipette className="size-4" aria-label="Take its brick" />
       </Hint>
+      {mode === "design" && input === "pad" && (
+        <Hint control={<Prompt binding={BINDINGS.brush} input={input} />} active>
+          <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />
+        </Hint>
+      )}
       {mode === "design" && input === "pad" && (
         <span className="flex items-center gap-1.5">
           <Prompt binding={BINDINGS.sink} input={input} />
@@ -154,29 +185,62 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
 const TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
   { tool: "place", label: "Place", icon: <Hammer className="size-5" /> },
   { tool: "remove", label: "Remove", icon: <Eraser className="size-5" /> },
-  { tool: "eyedropper", label: "Take a brick's shape and colour", icon: <Pipette className="size-5" /> },
+  { tool: "eyedropper", label: "Take a brick's shape and colour, or the ground's colour", icon: <Pipette className="size-5" /> },
+  { tool: "paint", label: "Paint the ground", icon: <Paintbrush className="size-5" /> },
 ];
 
-/** Design mode's tools for the left click, for a builder without a right or middle button. */
-export function DesignTools() {
+/** How big each brush size's square is drawn in its button, in px: growing with the size, as far as a button allows. */
+const SIZE_SWATCH: Record<BrushSize, number> = { 1: 4, 2: 6, 4: 8, 8: 11, 16: 14, 32: 17, 64: 20 };
+
+/**
+ * Design mode's tools for the left click, for a builder without a right or middle button, and, with the brush in
+ * hand, its seven sizes beside them, each a square as big as its size, in the colour it paints.
+ */
+export function DesignTools({ input }: { input: InputKind }) {
   const tool = useHand((s) => s.tool);
   const setTool = useHand((s) => s.setTool);
+  const brush = useHand((s) => s.brush);
+  const setBrush = useHand((s) => s.setBrush);
+  const hex = PALETTE[useHand((s) => s.color)].hex;
   return (
-    <div role="radiogroup" aria-label="Left click" className={cn(PANEL, "pointer-events-auto flex flex-col gap-1 p-1")}>
-      {TOOLS.map((t) => (
-        <button
-          key={t.tool}
-          type="button"
-          role="radio"
-          aria-checked={t.tool === tool}
-          aria-label={t.label}
-          title={t.label}
-          onClick={() => setTool(t.tool)}
-          className={cn("flex items-center gap-1 rounded-md p-1.5", t.tool === tool ? "bg-brand-orange text-surface-primary" : "text-text-secondary hover:text-text-primary")}
-        >
-          {t.icon}
-        </button>
-      ))}
+    <div className="flex items-center gap-2">
+      <div role="radiogroup" aria-label="Left click" className={cn(PANEL, "pointer-events-auto flex flex-col gap-1 p-1")}>
+        {TOOLS.map((t) => (
+          <button
+            key={t.tool}
+            type="button"
+            role="radio"
+            aria-checked={t.tool === tool}
+            aria-label={t.label}
+            title={t.label}
+            onClick={() => setTool(t.tool)}
+            className={cn("relative flex items-center gap-1 rounded-md p-1.5", t.tool === tool ? "bg-brand-orange text-surface-primary" : "text-text-secondary hover:text-text-primary")}
+          >
+            {t.icon}
+            {t.tool === "paint" && <Prompt binding={BINDINGS.brush} input={input} className="absolute -right-1 -bottom-1 text-[0.5rem]" />}
+          </button>
+        ))}
+      </div>
+      {tool === "paint" && (
+        <div role="radiogroup" aria-label="Brush size" className={cn(PANEL, "pointer-events-auto flex flex-col items-center gap-1 p-1")}>
+          <Prompt binding={BINDINGS.largerBrush} input={input} className="text-xs" />
+          {[...BRUSH_SIZES].reverse().map((size) => (
+            <button
+              key={size}
+              type="button"
+              role="radio"
+              aria-checked={size === brush}
+              aria-label={`Brush ${size} by ${size}`}
+              title={`${size}×${size}`}
+              onClick={() => setBrush(size)}
+              className={cn("flex size-8 items-center justify-center rounded-md border-2", size === brush ? "border-brand-orange" : "border-transparent hover:border-border-default")}
+            >
+              <span className="block border border-text-primary" style={{ width: SIZE_SWATCH[size], height: SIZE_SWATCH[size], backgroundColor: hex }} />
+            </button>
+          ))}
+          <Prompt binding={BINDINGS.smallerBrush} input={input} className="text-xs" />
+        </div>
+      )}
     </div>
   );
 }

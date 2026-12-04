@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_COORD, MAX_WORLD_NAME, normalizeWorldName, parsePresence, parseRequest, parseSavedChange } from "./protocol";
+import { MAX_COORD, MAX_STAMPS, MAX_WORLD_NAME, normalizeWorldName, parsePresence, parseRequest, parseSavedChange } from "./protocol";
 
 const WORLD = "11111111-2222-4333-8444-555555555555";
 const BRICK = { id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", shape: "brick-2x4", x: 0, y: 0, z: 0, turn: 0, color: 0 };
@@ -57,12 +57,39 @@ describe("a load", () => {
 });
 
 describe("a saved change from another player", () => {
-  it("is a placement, or a removal of exactly one brick", () => {
+  it("is a placement, a removal of exactly one brick, or a stroke of paint", () => {
+    expect(parseSavedChange({ seq: 3, paint: { color: 1, size: 1, stamps: [{ x: 0, z: 0 }] } })).not.toBeNull();
+    expect(parseSavedChange({ seq: 3, paint: { color: 1, size: 5, stamps: [{ x: 0, z: 0 }] } })).toBeNull();
     expect(parseSavedChange({ seq: 3, placed: BRICK, removed: [] })).not.toBeNull();
     expect(parseSavedChange({ seq: 3, placed: null, removed: [BRICK.id] })).not.toBeNull();
     expect(parseSavedChange({ seq: 3, placed: null, removed: [] })).toBeNull();
     expect(parseSavedChange({ seq: 0, placed: BRICK, removed: [] })).toBeNull();
     expect(parseSavedChange({ seq: 3, placed: { ...BRICK, turn: 9 }, removed: [] })).toBeNull();
+  });
+});
+
+describe("a stroke of paint from a browser", () => {
+  const painting = (stroke: unknown) => parseRequest({ op: "paint", world: WORLD, stroke });
+  const STROKE = { color: 5, size: 8, stamps: [{ x: -3, z: 40 }] };
+
+  it("is rebuilt from its known fields only", () => {
+    expect(painting({ ...STROKE, extra: 1, stamps: [{ x: -3, z: 40, y: 2 }] })).toEqual({ op: "paint", world: WORLD, stroke: STROKE });
+  });
+
+  it("is refused with a colour off the palette, a size the brush hasn't, or too few or too many squares", () => {
+    for (const color of [-1, 24, 1.5]) expect(painting({ ...STROKE, color })).toBeNull();
+    for (const size of [0, 3, 128, "8"]) expect(painting({ ...STROKE, size })).toBeNull();
+    expect(painting({ ...STROKE, stamps: [] })).toBeNull();
+    expect(painting({ ...STROKE, size: 1, stamps: Array.from({ length: MAX_STAMPS + 1 }, (_, x) => ({ x, z: 0 })) })).toBeNull();
+    expect(painting({ ...STROKE, stamps: [{ x: 0.5, z: 0 }] })).toBeNull();
+  });
+
+  it("is refused when any cell of its squares is past the world's bounds, or it reaches too many chunks", () => {
+    // A 2×2's extra row and column lie toward −x and −z.
+    expect(painting({ ...STROKE, size: 2, stamps: [{ x: MAX_COORD, z: 1 - MAX_COORD }] })).not.toBeNull();
+    expect(painting({ ...STROKE, size: 2, stamps: [{ x: -MAX_COORD, z: 0 }] })).toBeNull();
+    expect(painting({ ...STROKE, size: 4, stamps: [{ x: MAX_COORD, z: 0 }] })).toBeNull();
+    expect(painting({ ...STROKE, size: 1, stamps: Array.from({ length: 65 }, (_, i) => ({ x: i * 32, z: 0 })) })).toBeNull();
   });
 });
 

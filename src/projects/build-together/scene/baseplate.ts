@@ -32,6 +32,7 @@ import {
   sqrt,
   texture,
   transformNormalToView,
+  uniform,
   uv,
   vec2,
   vec3,
@@ -40,6 +41,7 @@ import {
 import { PLATE, STUD } from "../grid";
 import { measureStud, shadowsKeepToTheirCells, type RingNormal, type StudProfile } from "../stud-field";
 import type { BrickKit } from "./brick-kit";
+import { PAINT_REACH, RING, type GroundPaint } from "./ground-paint";
 
 /**
  * The ground: one endless baseplate, its studs on the grid's cells, the top of the plate at y = 0, so a brick on
@@ -60,6 +62,12 @@ import type { BrickKit } from "./brick-kit";
  *   view is mostly the studs' sides, from above mostly their tops, and the fade changes nothing but the detail.
  *
  * Both follow the camera by whole studs, so the studs stay on the grid and nothing moves under the player.
+ *
+ * Every stud takes its cell's paint, one way in all three: a real stud its own cell's colour; a drawn stud the
+ * colour of the cell each of its pixel's rays meets (the stud's, or the plate's between them); the average the
+ * colours of the cells under the pixel's footprint, averaged as the rays would see them, along the view as the
+ * drawn rays are spread and at the height they meet on the whole, so a colour's edge lies where it lies on the
+ * drawn studs.
  */
 
 /** Where the real studs begin to sink, and where they are gone, in world units from the camera. */
@@ -212,6 +220,26 @@ function enterStud(profile: StudProfile, o: Vec3Node, d: Vec3Node, after: number
   return { t: best, normal, shade };
 }
 
+/**
+ * The paint as the ground's own space reads it: the ground and the real studs sit at a cell of the grid `ring`
+ * (that cell's place in the paint's square), so a cell `cell` of their own (a whole number of studs from them) is
+ * at `ring + cell` in the square. Beyond the paint's reach, bare.
+ */
+function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">) {
+  const inReach = (cell: THREE.Node<"vec2">) => max(abs(cell.x), abs(cell.y)).lessThan(PAINT_REACH);
+  const bare = vec3(paint.bare.r, paint.bare.g, paint.bare.b);
+  return {
+    /** The colour of one cell. */
+    cell: (cell: THREE.Node<"vec2">) => select(inReach(cell), texture(paint.texture, ring.add(cell).add(0.5).div(RING)).level(float(0)).rgb, bare),
+    /** The colours under a footprint: centred on `at` (in world units), reaching `along` and `across` it. */
+    area: (at: THREE.Node<"vec2">, along: THREE.Node<"vec2">, across: THREE.Node<"vec2">) => {
+      const scale = 1 / (STUD * RING);
+      const sampled = texture(paint.texture, ring.div(RING).add(at.mul(scale))).grad(along.mul(scale), across.mul(scale)).rgb;
+      return select(inReach(floor(at.div(STUD))), sampled, bare);
+    },
+  };
+}
+
 /** A stud's middle on cell `cell`, its base on the ground. */
 const studAt = (cell: THREE.Node<"vec2">) => vec3(cell.x.add(0.5).mul(STUD), 0, cell.y.add(0.5).mul(STUD));
 
@@ -232,8 +260,11 @@ function sunlitNode(profile: StudProfile, point: Vec3Node, sun: THREE.Vector3) {
   return lit;
 }
 
-/** What a ray `d` (pointing down) that would meet the bare ground at `ground` sees, as `stud-field.ts` traces it: sky, sun, shade. */
-function traceNode(profile: StudProfile, ground: Vec3Node, d: Vec3Node, sun: THREE.Vector3, groundShade: number, cells: number): Vec3Node {
+/**
+ * What a ray `d` (pointing down) that would meet the bare ground at `ground` sees, as `stud-field.ts` traces it: sky,
+ * sun, shade; and the point it sees, where a shadow falling on it is looked up.
+ */
+function traceNode(profile: StudProfile, ground: Vec3Node, d: Vec3Node, sun: THREE.Vector3, groundShade: number, cells: number): { seen: Vec3Node; point: Vec3Node } {
   const span = float(profile.top).div(d.y.negate()).toVar();
   const from = ground.sub(d.mul(span)).toVar();
   const step = vec2(select(d.x.greaterThanEqual(0), 1, -1), select(d.z.greaterThanEqual(0), 1, -1)).toVar();
@@ -269,7 +300,7 @@ function traceNode(profile: StudProfile, ground: Vec3Node, d: Vec3Node, sun: THR
   If(facing.greaterThan(0), () => {
     lit.assign(sunlitNode(profile, point, sun).mul(facing));
   });
-  return vec3(seen.y.mul(0.5).add(0.5), lit, seenShade);
+  return { seen: vec3(seen.y.mul(0.5).add(0.5), lit, seenShade), point };
 }
 
 export class Baseplate {
@@ -284,7 +315,10 @@ export class Baseplate {
   /** The distance of each instance from the studs' corner, nearest first, to draw only those the camera can still see up. */
   private readonly distances: number[];
 
-  constructor(kit: BrickKit, color: THREE.Color, sunFrom: THREE.Vector3) {
+  /** The paint's square's cell where the ground and its real studs are. */
+  private readonly ring = uniform(new THREE.Vector2());
+
+  constructor(kit: BrickKit, paint: GroundPaint, sunFrom: THREE.Vector3) {
     const sun = sunFrom.clone().normalize();
     const { stud, column, groundShade } = studOfPlate(kit.geometry("plate-1x1"));
     const colormap = kit.material.map;
@@ -302,8 +336,11 @@ export class Baseplate {
     const cell = floor(positionLocal.xz.div(STUD)).add(0.5).mul(STUD);
     const middle = modelWorldMatrix.mul(vec4(cell.x, 0, cell.y, 1)).xyz;
     const sunk = smoothstep(SINK_FROM, SINK_TO, middle.sub(cameraPosition).length()).mul(SINK_DEPTH);
-    this.studMaterial = new THREE.MeshStandardNodeMaterial({ map: colormap, color, roughness: 1, metalness: 0, side: THREE.FrontSide });
+    const painted = paintReader(paint, this.ring);
+    this.studMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.FrontSide });
     this.studMaterial.positionNode = positionLocal.sub(vec3(0, sunk, 0));
+    // A stud stands wholly inside its cell, so any point of it names the cell.
+    this.studMaterial.colorNode = texture(colormap, uv()).rgb.mul(painted.cell(floor(positionLocal.xz.div(STUD))));
 
     const cells = cellsWithin(SINK_TO / STUD + 1);
     this.distances = cells.map((c) => c.distance);
@@ -342,7 +379,10 @@ export class Baseplate {
       const sine = v.mul(v).mul(1 - LOWEST_SINE).add(LOWEST_SINE);
       const level = sqrt(float(1).sub(sine.mul(sine)));
       const d = vec3(level.mul(cos(turn)), sine.negate(), level.mul(sin(turn)));
-      return vec4(traceNode(profile, vec3(ground.x, 0, ground.y), d, sun, groundShade, TABLE_CELLS), 1);
+      // Its alpha is the height the ray meets the field at, which, averaged, says where along the view the averaged
+      // field's colours are read.
+      const traced = traceNode(profile, vec3(ground.x, 0, ground.y), d, sun, groundShade, TABLE_CELLS);
+      return vec4(traced.seen, traced.point.y);
     })();
     this.baking = new THREE.QuadMesh(this.bakingMaterial);
 
@@ -352,6 +392,10 @@ export class Baseplate {
     // What each pixel shows, as light adds it up: how far its normal faces the sky (as a normal's height), how much
     // of the sun it takes against what that normal would take, and its shade.
     const look = property("vec3", "studLook");
+    // Where the pixel's surface is, in the ground's own space: the studs' surface the rays meet where they are drawn,
+    // the ground's plane where they are averaged. A shadow falling on the studs is looked up there, as it is on a
+    // real stud, so its edge lies on a drawn stud where it lies on the real one.
+    const seenAt = property("vec3", "studSeenAt");
     this.groundMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
     this.groundMaterial.colorNode = Fn(() => {
       // Everything in the ground's own space, which follows the camera: small numbers, exact anywhere in a world.
@@ -371,20 +415,42 @@ export class Baseplate {
       const sky = average.r.toVar();
       const sunTaken = average.g.toVar();
       const shade = average.b.toVar();
+      seenAt.assign(ground);
+
+      // Seen at a slant, a pixel stretches over several studs along the view: it takes several rays spread along
+      // that stretch, as many as keep each a fraction of a stud from the next, so the rows don't shimmer.
+      const taps = clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS).toVar();
+      const spread = (i: THREE.Node<"int">) => ground.add(vec3(stretch.x, 0, stretch.y).mul(float(i).add(0.5).div(taps).sub(0.5)));
+      const color = vec3(0, 0, 0).toVar();
+      If(averaged.greaterThan(0), () => {
+        // The average's colours: the cells under each ray's share of the footprint, read where the rays meet the
+        // field on the whole, which a grazing view puts well short of the plate.
+        const short = select(length(acrossX).greaterThan(length(acrossY)), acrossY, acrossX);
+        const rise = average.a.div(toGround.y.negate().max(LOWEST_SINE));
+        Loop({ start: int(0), end: int(taps), type: "int", condition: "<" }, ({ i }: { i: THREE.Node<"int"> }) => {
+          const met = spread(i).sub(toGround.mul(rise));
+          color.addAssign(painted.area(met.xz, stretch.div(taps), short));
+        });
+        color.divAssign(taps);
+      });
 
       If(averaged.lessThan(1), () => {
-        // Seen at a slant, a pixel stretches over several studs along the view: it takes several rays spread along
-        // that stretch, as many as keep each a fraction of a stud from the next, so the rows don't shimmer.
-        const taps = clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS).toVar();
         const drawn = vec3(0, 0, 0).toVar();
+        const drawnAt = vec3(0, 0, 0).toVar();
+        const drawnColor = vec3(0, 0, 0).toVar();
         Loop({ start: int(0), end: int(taps), type: "int", condition: "<" }, ({ i }: { i: THREE.Node<"int"> }) => {
-          const along = float(i).add(0.5).div(taps).sub(0.5);
-          drawn.addAssign(traceNode(profile, ground.add(vec3(stretch.x, 0, stretch.y).mul(along)), toGround, sun, groundShade, MOST_CELLS));
+          const traced = traceNode(profile, spread(i), toGround, sun, groundShade, MOST_CELLS);
+          drawn.addAssign(traced.seen);
+          drawnAt.addAssign(traced.point);
+          // The cell of what the ray met: a stud's own, or the plate's between them.
+          drawnColor.addAssign(painted.cell(floor(traced.point.xz.div(STUD))));
         });
         drawn.divAssign(taps);
+        seenAt.assign(mix(drawnAt.div(taps), ground, averaged));
         sky.assign(mix(drawn.x, sky, averaged));
         sunTaken.assign(mix(drawn.y, sunTaken, averaged));
         shade.assign(mix(drawn.z, shade, averaged));
+        color.assign(mix(drawnColor.div(taps), color, averaged));
       });
 
       // A normal facing the sky as much as the field does, turned toward the sun, so the sky fill lights it as the
@@ -392,7 +458,7 @@ export class Baseplate {
       const height = sky.mul(2).sub(1);
       const facingMost = height.mul(sun.y).add(sqrt(max(float(0), float(1).sub(height.mul(height)))).mul(sunLevel));
       look.assign(vec3(height, sunTaken.div(max(facingMost, 1e-3)), shade));
-      return texture(colormap, vec2(column, shade)).rgb.mul(vec3(color.r, color.g, color.b));
+      return texture(colormap, vec2(column, shade)).rgb.mul(color);
     })();
     this.groundMaterial.normalNode = Fn(() => {
       const height = look.x;
@@ -402,6 +468,7 @@ export class Baseplate {
     // The studs' own shadows are in the light the field takes; the real shadows of everything else fall on it too.
     // Three calls this with the shadow, though its type declarations give it no parameter.
     Object.assign(this.groundMaterial, { receivedShadowNode: Fn(([shadow]: [THREE.Node<"float">]) => shadow.mul(look.y)) });
+    this.groundMaterial.receivedShadowPositionNode = seenAt.add(modelPosition);
 
     const plane = new THREE.PlaneGeometry(GROUND_REACH * 2, GROUND_REACH * 2).rotateX(-Math.PI / 2);
     this.ground = new THREE.Mesh(plane, this.groundMaterial);
@@ -426,6 +493,8 @@ export class Baseplate {
     const z = Math.round(at.z / STUD) * STUD;
     this.ground.position.set(x, 0, z);
     this.studs.position.set(x, 0, z);
+    const wrap = (cell: number) => ((cell % RING) + RING) % RING;
+    this.ring.value.set(wrap(Math.round(at.x / STUD)), wrap(Math.round(at.z / STUD)));
     // Only studs the camera is near enough to see standing are drawn: none from high above.
     const across = at.y < SINK_TO ? Math.sqrt(SINK_TO * SINK_TO - at.y * at.y) + STUD : 0;
     let count = 0;

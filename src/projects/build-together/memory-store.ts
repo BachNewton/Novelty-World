@@ -1,7 +1,9 @@
 import type { WorldSummary, WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
+import { chunkOf, type ChunkKey } from "./chunks";
+import { bareChunk, encodeCells, isBare, paintRuns, strokeRuns } from "./paint";
 import type { Brick } from "./types";
-import { chunkOf, SpatialIndex, type SavedChange } from "./world";
+import { SpatialIndex, type PaintChange, type SavedChange } from "./world";
 
 /**
  * The world store's local stand-in: worlds kept in the route's own memory, so
@@ -16,6 +18,8 @@ interface MemoryWorld {
   touched: number;
   bricks: Map<string, Brick>;
   index: SpatialIndex;
+  /** The ground's colours of each chunk with any paint. */
+  paint: Map<ChunkKey, Uint8Array>;
   changes: SavedChange[];
   /** Every id ever placed. */
   placed: Set<string>;
@@ -48,6 +52,7 @@ export function createMemoryStore(): WorldStore {
         touched: ++clock,
         bricks: new Map(),
         index: new SpatialIndex(),
+        paint: new Map(),
         changes: [],
         placed: new Set(),
       });
@@ -64,7 +69,11 @@ export function createMemoryStore(): WorldStore {
       if (world === undefined) return Promise.resolve(null);
       const wanted = new Set(chunks);
       const bricks = [...world.bricks.values()].filter((b) => wanted.has(chunkOf(b)));
-      return Promise.resolve({ bricks, tally: tally(world) });
+      const paint = chunks.flatMap((chunk) => {
+        const cells = world.paint.get(chunk);
+        return cells === undefined ? [] : [{ chunk, cells: encodeCells(cells) }];
+      });
+      return Promise.resolve({ bricks, paint, tally: tally(world) });
     },
     since(id, seq, limit) {
       const world = worlds.get(id);
@@ -95,6 +104,20 @@ export function createMemoryStore(): WorldStore {
       world.bricks.delete(brickId);
       world.index.remove(brick);
       const change: SavedChange = { seq: head(world) + 1, placed: null, removed: [brickId] };
+      changed(world, change);
+      return Promise.resolve({ change, tally: tally(world) });
+    },
+    paint(id, stroke) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      for (const [chunk, runs] of strokeRuns(stroke)) {
+        const cells = world.paint.get(chunk) ?? bareChunk();
+        paintRuns(cells, runs, stroke.color);
+        // A chunk painted back to bare is kept as nothing, as one never painted is.
+        if (isBare(cells)) world.paint.delete(chunk);
+        else world.paint.set(chunk, cells);
+      }
+      const change: PaintChange = { seq: head(world) + 1, paint: stroke };
       changed(world, change);
       return Promise.resolve({ change, tally: tally(world) });
     },

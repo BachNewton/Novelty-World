@@ -2,7 +2,7 @@
 
 import { readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
 import { lockPointer, type InputKind } from "@/shared/lib/input";
-import { keyAction, mouseButton, mouseDown, padAction, rightRelease, slotKey, type Action, type Mode, type Tool } from "./controls";
+import { keyAction, mouseButton, mouseDown, padAction, rightRelease, slotKey, wheelAction, type Action, type Mode, type Tool } from "./controls";
 import { SLOTS } from "./hand";
 
 /**
@@ -27,6 +27,8 @@ export interface InputFrame {
   jump: boolean;
   /** Where the pointer is, in normalised device coordinates, or null to aim at the middle of the view. */
   pointer: { x: number; y: number } | null;
+  /** Design mode's painting button is held: the left mouse button or RT. A stroke goes on while it is. */
+  stroke: boolean;
 }
 
 /** The on-screen controls' way in. */
@@ -84,6 +86,8 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
   let pointer: { x: number; y: number } | null = null;
   /** Design mode's right button: where it went down, while it is held. */
   let rightFrom: { x: number; y: number } | null = null;
+  /** Design mode's left button is held. */
+  let leftHeld = false;
   const touch = { x: 0, y: 0, jump: false };
   const isLocked = () => document.pointerLockElement === surface;
 
@@ -118,6 +122,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
   const onBlur = () => {
     keys.clear();
     rightFrom = null;
+    leftHeld = false;
   };
 
   const ndc = (e: PointerEvent | MouseEvent) => {
@@ -145,11 +150,16 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
         rightFrom = { x: e.clientX, y: e.clientY };
         surface.setPointerCapture(e.pointerId);
       }
+      if (button === "left") {
+        leftHeld = true;
+        surface.setPointerCapture(e.pointerId);
+      }
     }
     const action = mouseDown(mode, button, events.tool());
     if (action !== null) act(action);
   };
   const onPointerUp = (e: PointerEvent) => {
+    if (e.button === 0) leftHeld = false;
     if (mode !== "design" || e.button !== 2 || rightFrom === null) return;
     const from = rightFrom;
     rightFrom = null;
@@ -169,8 +179,9 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
-    if (!enabled || e.deltaY === 0) return;
-    act(e.deltaY > 0 ? "next-shape" : "previous-shape");
+    if (!enabled) return;
+    const action = wheelAction(e.deltaY, mode, events.tool());
+    if (action !== null) act(action);
   };
   const onContextMenu = (e: Event) => e.preventDefault();
   const onPointerLockChange = () => {
@@ -197,7 +208,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       if (!enabled || !edge.pressed || edge.name === null) return;
       events.onKind("pad");
       if (edge.name === "LS") padRun = !padRun;
-      const action = padAction(edge.name);
+      const action = padAction(edge.name, mode, events.tool());
       if (action !== null) act(action);
     },
   });
@@ -206,7 +217,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
 
   return {
     read(dt) {
-      const frame: InputFrame = { move: { x: 0, y: 0 }, rise: 0, look: { turn: 0, tilt: 0 }, run: false, jump: false, pointer: null };
+      const frame: InputFrame = { move: { x: 0, y: 0 }, rise: 0, look: { turn: 0, tilt: 0 }, run: false, jump: false, pointer: null, stroke: false };
       if (!enabled) return frame;
       frame.move.x = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft") + touch.x;
       frame.move.y = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown") + touch.y;
@@ -216,6 +227,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       frame.look = look;
       look = { turn: 0, tilt: 0 };
       frame.pointer = mode === "design" ? pointer : null;
+      frame.stroke = mode === "design" && leftHeld;
       const controls = pad === null ? null : readPad(pad).controls;
       if (controls !== null) {
         frame.move.x += controls.leftStick.x;
@@ -224,8 +236,9 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
         frame.run ||= padRun;
         frame.look.turn += controls.rightStick.x * STICK_TURN_SPEED * dt;
         frame.look.tilt += controls.rightStick.y * STICK_TILT_SPEED * dt;
-        const { A, RB, LB } = controls.buttons;
+        const { A, RB, LB, RT } = controls.buttons;
         frame.jump ||= A.pressed;
+        frame.stroke ||= mode === "design" && RT.pressed;
         frame.rise += (RB.pressed ? 1 : 0) - (LB.pressed ? 1 : 0);
         // A pad aims at the middle of the view in either mode.
         if (Math.hypot(controls.rightStick.x, controls.rightStick.y) > 0) pointer = null;
@@ -257,6 +270,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     setMode(next) {
       mode = next;
       rightFrom = null;
+      leftHeld = false;
       pointer = null;
       if (next === "design" && isLocked()) document.exitPointerLock();
     },
@@ -266,6 +280,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
         keys.clear();
         look = { turn: 0, tilt: 0 };
         rightFrom = null;
+        leftHeld = false;
         touch.x = 0;
         touch.y = 0;
         touch.jump = false;

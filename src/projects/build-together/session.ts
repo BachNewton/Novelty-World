@@ -1,9 +1,13 @@
 import { createRoom, relayUrlFromSearch, type Player, type Room, type RoomEvents, type RoomState } from "@/shared/lib/peer";
 import type { PlayerProfile } from "@/shared/lib/profile";
 import { changesSince, fetchApi, findWorld, isNoWorld, loadChunks, sendChange, type WorldApi } from "./api";
+import { CHUNK_STUDS, chunksAround, type ChunkKey } from "./chunks";
+import { strokeChunks, type BrushSize, type GroundCell, type Stroke } from "./paint";
 import {
   GAME,
   MAX_LOAD_CHUNKS,
+  MAX_STAMPS,
+  MAX_STROKE_CHUNKS,
   PRESENCE_INTERVAL_MS,
   parseGuestMessage,
   parseBrick,
@@ -17,10 +21,7 @@ import {
 } from "./protocol";
 import {
   BrickWorld,
-  CHUNK_STUDS,
-  chunksAround,
   type BrickDiff,
-  type ChunkKey,
   type Pending,
   type PendingChange,
   type SavedChange,
@@ -70,12 +71,14 @@ export interface PlayerAction {
 }
 
 /** One of this player's changes the route refused or couldn't take: it has been undone. */
-export interface Rejection {
-  kind: "place" | "remove";
-  /** The brick placed or removed. */
-  id: string;
-  reason: string;
-}
+export type Rejection =
+  | {
+      kind: "place" | "remove";
+      /** The brick placed or removed. */
+      id: string;
+      reason: string;
+    }
+  | { kind: "paint"; reason: string };
 
 export interface SessionSnapshot {
   room: RoomState;
@@ -90,7 +93,7 @@ export interface SessionSnapshot {
 }
 
 /** The world as shown, for drawing, collisions and picking. Read it any time; `onBricks` says what changed. */
-export type WorldView = Pick<BrickWorld, "brick" | "bricks" | "inBox" | "at" | "isPending">;
+export type WorldView = Pick<BrickWorld, "brick" | "bricks" | "inBox" | "at" | "isPending" | "groundColor" | "groundOf" | "heldChunks">;
 
 export interface WorldSession {
   readonly world: WorldView;
@@ -105,6 +108,12 @@ export interface WorldSession {
   place(brick: GhostBrick): string | null;
   /** Removes the brick shown under `id`, if there is one. */
   remove(id: string): void;
+  /**
+   * Paints the ground: squares of `size` at `stamps`, shown at once. A stroke's stamps arrive frame by frame; those
+   * made while an earlier change is on its way to the route gather into the next request, so a stroke is sent as
+   * a request a round trip, not one a frame.
+   */
+  paint(color: number, size: BrushSize, stamps: readonly GroundCell[]): void;
   /** The player's presence, every frame; `now` is the frame's time in ms. Sent, stamped with `now`, when it changes, at most every `PRESENCE_INTERVAL_MS`. */
   setPresence(presence: Presence, now: number): void;
   /** After an error: carry on loading and catching up. */
@@ -129,7 +138,13 @@ export interface WorldSessionOptions {
   api?: WorldApi;
 }
 
-type OwnRequest = Extract<Request, { op: "place" | "remove" }>;
+type OwnRequest = Extract<Request, { op: "place" | "remove" | "paint" }>;
+
+/** One request to the route of this player's own, and the changes it saves, shown while they wait. */
+interface Queued {
+  request: OwnRequest;
+  pendings: Pending[];
+}
 
 function listeners<T>() {
   const set = new Set<(value: T) => void>();
@@ -174,7 +189,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   let reloadQueue: ChunkKey[] = [];
   let catchingUp = false;
   let catchUpAgain = false;
-  const queue: { request: OwnRequest; pending: Pending }[] = [];
+  const queue: Queued[] = [];
   let sending = false;
   /** This player's saved changes not yet passed to the room: it was between hosts. */
   let outbox: SavedChange[] = [];
@@ -197,7 +212,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   }
 
   function show(diff: BrickDiff): void {
-    if (diff.added.length > 0 || diff.removed.length > 0 || diff.settled.length > 0) brickListeners.emit(diff);
+    if (diff.added.length > 0 || diff.removed.length > 0 || diff.settled.length > 0 || diff.painted.length > 0) brickListeners.emit(diff);
   }
 
   function failed(what: string, cause: unknown): void {
@@ -247,7 +262,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
       (reply) => {
         loading = false;
         const wasLoaded = world.appliedSeq !== null;
-        show(world.receiveLoad(keys, reply.tally.seq, reply.bricks));
+        show(world.receiveLoad(keys, reply.tally.seq, reply.bricks, reply.paint));
         if (heardTally(reply.tally) || !wasLoaded) notify();
         pumpLoads();
         if (world.hasGap()) catchUp();
@@ -316,8 +331,34 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   function enqueue(request: OwnRequest, change: PendingChange): void {
     const { pending, diff } = world.addPending(change);
     show(diff);
-    queue.push({ request, pending });
+    queue.push({ request, pendings: [pending] });
     pumpChanges();
+  }
+
+  /**
+   * Adds the first of `stamps` to a stroke while it stays within a request's limits: the stroke waiting to be sent
+   * when `join` and it is in the same colour and size, else a new one. Returns the stamps it took.
+   */
+  function gather(color: number, size: BrushSize, stamps: readonly GroundCell[], join: boolean): GroundCell[] {
+    const last = queue.at(-1);
+    const waiting = join && last?.request.op === "paint" && last.request.stroke.color === color && last.request.stroke.size === size ? last : null;
+    const stroke: Stroke = waiting?.request.op === "paint" ? waiting.request.stroke : { color, size, stamps: [] };
+    const taken: GroundCell[] = [];
+    for (const stamp of stamps) {
+      if (stroke.stamps.length >= MAX_STAMPS) break;
+      stroke.stamps.push(stamp);
+      if (strokeChunks(stroke).size > MAX_STROKE_CHUNKS) {
+        stroke.stamps.pop();
+        break;
+      }
+      taken.push(stamp);
+    }
+    if (taken.length === 0) return taken;
+    const { pending, diff } = world.addPending({ kind: "paint", stroke: { color, size, stamps: taken } });
+    show(diff);
+    if (waiting === null) queue.push({ request: { op: "paint", world: worldId, stroke }, pendings: [pending] });
+    else waiting.pendings.push(pending);
+    return taken;
   }
 
   /** Sends this player's changes one at a time, so the route saves them in the order they were made. */
@@ -326,11 +367,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     const next = queue.shift();
     if (next === undefined) return;
     sending = true;
-    const { request, pending } = next;
-    const id = request.op === "place" ? request.brick.id : request.id;
+    const { request, pendings } = next;
     const reject = (reason: string) => {
-      show(world.settlePending(pending, null));
-      rejectedListeners.emit({ kind: request.op, id, reason });
+      for (const pending of pendings) show(world.settlePending(pending, null));
+      if (request.op === "paint") rejectedListeners.emit({ kind: "paint", reason });
+      else rejectedListeners.emit({ kind: request.op, id: request.op === "place" ? request.brick.id : request.id, reason });
     };
     sendChange(api, request).then(
       (reply) => {
@@ -342,7 +383,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
             show(world.receive(reply.change));
             pass(reply.change);
           }
-          show(world.settlePending(pending, reply.tally.seq));
+          for (const pending of pendings) show(world.settlePending(pending, reply.tally.seq));
           if (heardTally(reply.tally)) notify();
           if (world.hasGap()) catchUp();
         }
@@ -489,6 +530,16 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     remove(id) {
       if (gone !== null || world.brick(id) === undefined) return;
       enqueue({ op: "remove", world: worldId, id }, { kind: "remove", id });
+    },
+    paint(color, size, stamps) {
+      if (gone !== null) return;
+      for (let rest = [...stamps]; rest.length > 0; ) {
+        let taken = gather(color, size, rest, true);
+        // A new stroke always takes its first stamp: a square of the largest brush reaches nine chunks at most.
+        if (taken.length === 0) taken = gather(color, size, rest, false);
+        rest = rest.slice(taken.length);
+      }
+      pumpChanges();
     },
     setPresence(next, now) {
       presence = next;

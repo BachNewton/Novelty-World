@@ -1,8 +1,10 @@
 import type { createAdminClient } from "@/shared/lib/supabase/server-admin";
-import { isRecord, parseBrick, parseSavedChange, parseWorldTally, type WorldSummary, type WorldTally } from "./protocol";
+import { chunkOf } from "./chunks";
+import { BARE, colorCode, strokeRuns } from "./paint";
+import { isRecord, parseBrick, parseChunkPaint, parseSavedChange, parseWorldTally, type WorldSummary, type WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
 import { brickColumns } from "./shapes";
-import { brickBox, chunkOf, chunksReaching, columnKey, type SavedChange } from "./world";
+import { brickBox, chunksReaching, columnKey, isPaintChange, type SavedChange } from "./world";
 
 /** The world store on Supabase (`supabase/build-together.sql`), with the service role: server code only. */
 
@@ -73,8 +75,12 @@ export function supabaseStore(db: Db): WorldStore {
     async load(world, chunks) {
       const data = await rpc("build_together_load", { p_world: world, p_chunks: chunks });
       if (data === null) return null;
-      if (!isRecord(data) || !Array.isArray(data.bricks)) return malformed("a load", data);
-      return { bricks: data.bricks.map((b) => parseBrick(b) ?? malformed("a brick", b)), tally: tally(data.tally) };
+      if (!isRecord(data) || !Array.isArray(data.bricks) || !Array.isArray(data.paint)) return malformed("a load", data);
+      return {
+        bricks: data.bricks.map((b) => parseBrick(b) ?? malformed("a brick", b)),
+        paint: data.paint.map((p) => parseChunkPaint(p) ?? malformed("a chunk's paint", p)),
+        tally: tally(data.tally),
+      };
     },
     async since(world, seq, limit) {
       const data = await rpc("build_together_since", { p_world: world, p_since: seq, p_limit: limit });
@@ -102,6 +108,21 @@ export function supabaseStore(db: Db): WorldStore {
       if (data === null) return null;
       if (!isRecord(data)) return malformed("a removal", data);
       return { change: data.change === null ? null : change(data.change), tally: tally(data.tally) };
+    },
+    async paint(world, stroke) {
+      // The database paints the very cells the client does: each chunk's runs, worked out here.
+      const runs = [...strokeRuns(stroke)].map(([chunk, chunkRuns]) => ({ chunk, runs: chunkRuns }));
+      const data = await rpc("build_together_paint", {
+        p_world: world,
+        p_stroke: stroke,
+        p_fill: colorCode(stroke.color),
+        p_bare: colorCode(BARE),
+        p_runs: runs,
+      });
+      if (data === null) return null;
+      if (!isRecord(data)) return malformed("a stroke of paint", data);
+      const saved = change(data.change);
+      return { change: isPaintChange(saved) ? saved : malformed("a stroke of paint", data), tally: tally(data.tally) };
     },
   };
 }

@@ -1,7 +1,9 @@
+import type { ChunkKey } from "./chunks";
+import { brushSquare, decodeCells, isBrushSize, strokeChunks, type ChunkPaint, type GroundCell, type Stroke } from "./paint";
 import { isPaletteIndex } from "./palette";
 import { isShapeId } from "./shapes";
 import type { Brick, Turn } from "./types";
-import type { ChunkKey, SavedChange } from "./world";
+import type { SavedChange } from "./world";
 
 /**
  * What travels between a client and the game's route (`/api/build-together`),
@@ -24,6 +26,10 @@ export const MAX_LOAD_CHUNKS = 1024;
 export const CATCH_UP_LIMIT = 500;
 /** How many worlds the list shows: the most recently changed. */
 export const WORLD_LIST_LIMIT = 200;
+/** Most squares one stroke of paint stamps: a stroke longer than this is sent as several. */
+export const MAX_STAMPS = 256;
+/** Most chunks one stroke of paint reaches: the biggest brush dragged far is sent as several. */
+export const MAX_STROKE_CHUNKS = 64;
 /** Longest character id a message may name. */
 const MAX_CHARACTER = 64;
 
@@ -92,10 +98,44 @@ function parseSeq(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+function parseStamp(value: unknown): GroundCell | null {
+  if (!isRecord(value)) return null;
+  const { x, z } = value;
+  return typeof x === "number" && Number.isInteger(x) && typeof z === "number" && Number.isInteger(z) ? { x, z } : null;
+}
+
+/**
+ * A stroke of paint, rebuilt from its known fields, or null if any is wrong: a palette colour, one of the brush's
+ * sizes, and between one and `MAX_STAMPS` squares, every cell of them within `MAX_COORD` of the origin, reaching
+ * no more than `MAX_STROKE_CHUNKS` chunks.
+ */
+export function parseStroke(value: unknown): Stroke | null {
+  if (!isRecord(value)) return null;
+  const { color, size } = value;
+  if (typeof color !== "number" || !isPaletteIndex(color) || !isBrushSize(size)) return null;
+  if (!Array.isArray(value.stamps) || value.stamps.length === 0 || value.stamps.length > MAX_STAMPS) return null;
+  const stamps: GroundCell[] = [];
+  for (const raw of value.stamps) {
+    const stamp = parseStamp(raw);
+    if (stamp === null) return null;
+    const square = brushSquare(stamp, size);
+    const inside = (corner: number) => corner >= -MAX_COORD && corner + size - 1 <= MAX_COORD;
+    if (!inside(square.x) || !inside(square.z)) return null;
+    stamps.push(stamp);
+  }
+  const stroke = { color, size, stamps };
+  return strokeChunks(stroke).size > MAX_STROKE_CHUNKS ? null : stroke;
+}
+
 export function parseSavedChange(value: unknown): SavedChange | null {
   if (!isRecord(value)) return null;
   const seq = parseSeq(value.seq);
-  if (seq === null || seq === 0 || !Array.isArray(value.removed) || !value.removed.every(isId)) return null;
+  if (seq === null || seq === 0) return null;
+  if ("paint" in value) {
+    const paint = parseStroke(value.paint);
+    return paint === null ? null : { seq, paint };
+  }
+  if (!Array.isArray(value.removed) || !value.removed.every(isId)) return null;
   const placed = value.placed === null ? null : parseBrick(value.placed);
   if (placed === null && value.placed !== null) return null;
   if (placed === null && value.removed.length !== 1) return null;
@@ -104,7 +144,7 @@ export function parseSavedChange(value: unknown): SavedChange | null {
 
 const CHUNK_KEY = /^(-?\d{1,6}),(-?\d{1,6})$/;
 
-function isChunkKey(value: unknown): value is ChunkKey {
+export function isChunkKey(value: unknown): value is ChunkKey {
   if (typeof value !== "string") return false;
   const match = CHUNK_KEY.exec(value);
   // Canonical only ("-0" or "01" would name a chunk no brick is filed under).
@@ -124,21 +164,24 @@ export type Request =
   /** The changes after sequence number `seq`. */
   | { op: "since"; world: string; seq: number }
   | { op: "place"; world: string; brick: Brick }
-  | { op: "remove"; world: string; id: string };
+  | { op: "remove"; world: string; id: string }
+  /** Paints the ground: the last stroke the server takes wins each cell. */
+  | { op: "paint"; world: string; stroke: Stroke };
 
 export type ListResponse = { worlds: WorldSummary[] };
 export type CreateResponse = { world: WorldSummary } | { refused: "taken" };
 export type WorldResponse = { world: WorldSummary };
 /** Whether there was such a world to delete: deleting one already gone is no error. */
 export type DeleteResponse = { deleted: boolean };
-/** The bricks of the chunks asked for, as of the moment `tally` was read. */
-export type LoadResponse = { bricks: Brick[]; tally: WorldTally };
+/** The bricks and the painted ground of the chunks asked for, as of the moment `tally` was read. A chunk without paint is bare. */
+export type LoadResponse = { bricks: Brick[]; paint: ChunkPaint[]; tally: WorldTally };
 /** Either the changes, or word that the client is too far behind for them and should load afresh. */
 export type SinceResponse = { head: number; changes: SavedChange[] } | { head: number; reload: true };
 /**
  * A change saved, or nothing to change (the brick was already gone): either
  * way the world shows the result once it has applied `tally.seq`, the world's
  * last change after it. A placed brick whose id was placed before is refused.
+ * A stroke of paint is always saved.
  */
 export type ChangeResponse = { change: SavedChange | null; tally: WorldTally } | { refused: "duplicate" };
 export type ErrorResponse = { error: string };
@@ -172,9 +215,21 @@ export function parseRequest(value: unknown): Request | null {
     }
     case "remove":
       return isId(value.world) && isId(value.id) ? { op: "remove", world: value.world, id: value.id } : null;
+    case "paint": {
+      const stroke = parseStroke(value.stroke);
+      return isId(value.world) && stroke !== null ? { op: "paint", world: value.world, stroke } : null;
+    }
     default:
       return null;
   }
+}
+
+/** A painted chunk as a load returns it, or null unless its every cell is a palette colour. */
+export function parseChunkPaint(value: unknown): ChunkPaint | null {
+  if (!isRecord(value)) return null;
+  const { chunk, cells } = value;
+  if (!isChunkKey(chunk) || typeof cells !== "string" || decodeCells(cells) === null) return null;
+  return { chunk, cells };
 }
 
 export function parseWorldTally(value: unknown): WorldTally | null {

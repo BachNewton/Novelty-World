@@ -1,40 +1,29 @@
 import { brickColumns, SHAPES, turnedSize } from "./shapes";
+import { chunkKey, chunkOf, CHUNK_STUDS, type ChunkKey } from "./chunks";
+import {
+  BARE,
+  bareChunk,
+  cellIndex,
+  decodeCells,
+  paintRuns,
+  strokeCovers,
+  strokeRuns,
+  type ChunkPaint,
+  type GroundCell,
+  type Run,
+  type Stroke,
+} from "./paint";
 import type { Brick, Cell } from "./types";
 
 /**
- * A world as one client holds it: the bricks of the chunks round its player,
- * kept current by the server's saved changes, applied in sequence order, with
- * the player's own changes shown at once while they wait to be saved.
+ * A world as one client holds it: the bricks and the ground's paint of the
+ * chunks round its player, kept current by the server's saved changes, applied
+ * in sequence order, with the player's own changes shown at once while they
+ * wait to be saved.
  *
  * Pure: no I/O and no clock. The session (`session.ts`) feeds it what arrives
  * from the server and the relay, and asks it what to fetch.
  */
-
-/** A chunk is a column of the world this many studs square: the size of the toy system's big baseplate. */
-export const CHUNK_STUDS = 32;
-
-/** A chunk's name, `"cx,cz"`: on the wire, in the database and as a map key. */
-export type ChunkKey = string;
-
-export function chunkKey(cx: number, cz: number): ChunkKey {
-  return `${cx},${cz}`;
-}
-
-/** The chunk a brick belongs to: the one holding its corner stud. */
-export function chunkOf(brick: Pick<Brick, "x" | "z">): ChunkKey {
-  return chunkKey(Math.floor(brick.x / CHUNK_STUDS), Math.floor(brick.z / CHUNK_STUDS));
-}
-
-/** Every chunk within `radius` studs of `point` along each axis. */
-export function chunksAround(point: { x: number; z: number }, radius: number): ChunkKey[] {
-  const keys: ChunkKey[] = [];
-  const cx0 = Math.floor((point.x - radius) / CHUNK_STUDS);
-  const cx1 = Math.floor((point.x + radius) / CHUNK_STUDS);
-  const cz0 = Math.floor((point.z - radius) / CHUNK_STUDS);
-  const cz1 = Math.floor((point.z + radius) / CHUNK_STUDS);
-  for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) keys.push(chunkKey(cx, cz));
-  return keys;
-}
 
 /** A box of grid cells, from its lowest corner cell, in studs across and plates up. */
 export interface Box extends Cell {
@@ -176,24 +165,38 @@ export class SpatialIndex {
   }
 }
 
-/** A change as the server saved it: the world's `seq`-th, placing a brick (removing what it overlapped) or removing one. */
-export interface SavedChange {
+/** A change to bricks as the server saved it: the world's `seq`-th, placing a brick (removing what it overlapped) or removing one. */
+export interface BrickChange {
   seq: number;
   placed: Brick | null;
   /** The ids it removed: what the placed brick overlapped, or the one brick removed. */
   removed: string[];
 }
 
-/** What a step changed in the bricks shown. */
+/** A stroke of paint on the ground as the server saved it: the world's `seq`-th change. */
+export interface PaintChange {
+  seq: number;
+  paint: Stroke;
+}
+
+export type SavedChange = BrickChange | PaintChange;
+
+export function isPaintChange(change: SavedChange): change is PaintChange {
+  return "paint" in change;
+}
+
+/** What a step changed in the bricks and the ground shown. */
 export interface BrickDiff {
   added: Brick[];
   removed: Brick[];
-  /** This player's changes that stopped being pending, saved or refused, by the brick placed or removed. */
+  /** This player's changes to bricks that stopped being pending, saved or refused, by the brick placed or removed. */
   settled: string[];
+  /** The chunks whose ground may show other colours now. */
+  painted: ChunkKey[];
 }
 
 /** One of this player's own changes, shown before it is saved. */
-export type PendingChange = { kind: "place"; brick: Brick } | { kind: "remove"; id: string };
+export type PendingChange = { kind: "place"; brick: Brick } | { kind: "remove"; id: string } | { kind: "paint"; stroke: Stroke };
 
 /** A pending change as the world holds it: handed back to `settlePending`. */
 export interface Pending {
@@ -210,11 +213,24 @@ function sameBrick(a: Brick, b: Brick): boolean {
   );
 }
 
+/** A stroke's runs, worked out once each: a stroke is applied once saved, and again in every pending overlay. */
+const runsOf = new WeakMap<Pick<Stroke, "size" | "stamps">, Map<ChunkKey, Run[]>>();
+function cachedRuns(stroke: Stroke): Map<ChunkKey, Run[]> {
+  let runs = runsOf.get(stroke);
+  if (runs === undefined) {
+    runs = strokeRuns(stroke);
+    runsOf.set(stroke, runs);
+  }
+  return runs;
+}
+
 export class BrickWorld {
   /** The saved bricks of the chunks held. */
   private readonly saved = new Map<string, Brick>();
   private readonly index = new SpatialIndex();
   private readonly byChunk = new Map<ChunkKey, Set<string>>();
+  /** The saved colours of the ground of the chunks held that have any paint; a chunk held without is bare. */
+  private readonly paint = new Map<ChunkKey, Uint8Array>();
   private readonly chunks = new Map<ChunkKey, ChunkState>();
   /** The last change applied, every one before it applied too; null until the first load says where the world is. */
   private seq: number | null = null;
@@ -225,8 +241,10 @@ export class BrickWorld {
   private pending: Pending[] = [];
   /** While a step runs: each brick it touched, as it was shown before. */
   private before: Map<string, Brick | undefined> | null = null;
-  /** While a step runs: the pending changes it resolved. */
+  /** While a step runs: the pending changes to bricks it resolved. */
   private settled: string[] = [];
+  /** While a step runs: the chunks whose ground it may have changed. */
+  private painted = new Set<ChunkKey>();
 
   /** The last sequence number applied, or null while the world waits for its first load. */
   get appliedSeq(): number | null {
@@ -261,7 +279,7 @@ export class BrickWorld {
     return fetch;
   }
 
-  /** Lets go of chunks: their bricks leave, and a load still on its way for them is ignored. */
+  /** Lets go of chunks: their bricks and paint leave, and a load still on its way for them is ignored. */
   dropChunks(keys: Iterable<ChunkKey>): BrickDiff {
     return this.step(() => {
       for (const key of keys) {
@@ -274,8 +292,8 @@ export class BrickWorld {
 
   /**
    * Starts over from the server, as if joining again: every chunk held is
-   * loaded afresh, and its bricks stay shown until that load replaces them.
-   * Returns the chunks to fetch, in one load.
+   * loaded afresh, and its bricks and paint stay shown until that load
+   * replaces them. Returns the chunks to fetch, in one load.
    */
   rejoin(): ChunkKey[] {
     this.seq = null;
@@ -285,12 +303,13 @@ export class BrickWorld {
   }
 
   /**
-   * The bricks of `keys` as the server read them at sequence number `at`.
-   * The first load sets where the world is, and the changes received while it
-   * was on its way that are newer are applied on top. A later load's chunks are
-   * brought up to the world's changes applied meanwhile that are newer than it.
+   * The bricks and painted ground of `keys` as the server read them at
+   * sequence number `at`. The first load sets where the world is, and the
+   * changes received while it was on its way that are newer are applied on
+   * top. A later load's chunks are brought up to the world's changes applied
+   * meanwhile that are newer than it.
    */
-  receiveLoad(keys: readonly ChunkKey[], at: number, bricks: readonly Brick[]): BrickDiff {
+  receiveLoad(keys: readonly ChunkKey[], at: number, bricks: readonly Brick[], paint: readonly ChunkPaint[] = []): BrickDiff {
     return this.step(() => {
       const accepted = new Set<ChunkKey>();
       for (const key of keys) {
@@ -303,6 +322,15 @@ export class BrickWorld {
         const key = chunkOf(brick);
         if (!keys.includes(key)) throw new Error(`build together: loaded brick ${brick.id} is outside the chunks asked for`);
         if (accepted.has(key)) this.addSaved(brick);
+      }
+      for (const { chunk, cells } of paint) {
+        if (!keys.includes(chunk)) throw new Error(`build together: loaded paint for chunk ${chunk} is outside the chunks asked for`);
+        const decoded = decodeCells(cells);
+        if (decoded === null) throw new Error(`build together: loaded paint for chunk ${chunk} is malformed`);
+        if (accepted.has(chunk)) {
+          this.paint.set(chunk, decoded);
+          this.painted.add(chunk);
+        }
       }
       if (this.seq === null) {
         this.seq = at;
@@ -335,12 +363,21 @@ export class BrickWorld {
     this.settle();
   }
 
-  /** The next change in order. A placed brick goes in only where its chunk was loaded before it. */
+  /** Whether a chunk was loaded before change `seq`, so the change is not in it yet. */
+  private loadedBefore(key: ChunkKey, seq: number): boolean {
+    const state = this.chunks.get(key);
+    return state?.loading === false && state.at < seq;
+  }
+
+  /** The next change in order. A placed brick or a stroke goes in only where its chunk was loaded before it. */
   private apply(change: SavedChange): void {
-    for (const id of change.removed) this.removeSaved(id);
-    if (change.placed !== null) {
-      const state = this.chunks.get(chunkOf(change.placed));
-      if (state?.loading === false && state.at < change.seq) this.addSaved(change.placed);
+    if (isPaintChange(change)) {
+      for (const [key, runs] of cachedRuns(change.paint)) {
+        if (this.loadedBefore(key, change.seq)) this.paintSaved(key, runs, change.paint.color);
+      }
+    } else {
+      for (const id of change.removed) this.removeSaved(id);
+      if (change.placed !== null && this.loadedBefore(chunkOf(change.placed), change.seq)) this.addSaved(change.placed);
     }
     this.seq = change.seq;
     if (this.isLoading()) this.replay.push(change);
@@ -348,6 +385,10 @@ export class BrickWorld {
 
   /** A change newer than a freshly loaded chunk, for that chunk only. */
   private applyTo(change: SavedChange, keys: ReadonlySet<ChunkKey>): void {
+    if (isPaintChange(change)) {
+      for (const [key, runs] of cachedRuns(change.paint)) if (keys.has(key)) this.paintSaved(key, runs, change.paint.color);
+      return;
+    }
     for (const id of change.removed) {
       const brick = this.saved.get(id);
       if (brick !== undefined && keys.has(chunkOf(brick))) this.removeSaved(id);
@@ -391,10 +432,15 @@ export class BrickWorld {
   private dropPending(pending: Pending): void {
     this.touchPending(pending.change);
     this.pending = this.pending.filter((p) => p !== pending);
-    this.settled.push(pending.change.kind === "place" ? pending.change.brick.id : pending.change.id);
+    const { change } = pending;
+    if (change.kind !== "paint") this.settled.push(change.kind === "place" ? change.brick.id : change.id);
   }
 
   private touchPending(change: PendingChange): void {
+    if (change.kind === "paint") {
+      for (const key of cachedRuns(change.stroke).keys()) this.painted.add(key);
+      return;
+    }
     if (change.kind === "remove") {
       this.touch(change.id);
       return;
@@ -434,7 +480,7 @@ export class BrickWorld {
   }
 
   isPending(id: string): boolean {
-    return this.pending.some((p) => (p.change.kind === "place" ? p.change.brick.id : p.change.id) === id);
+    return this.pending.some((p) => (p.change.kind === "place" ? p.change.brick.id : p.change.kind === "remove" ? p.change.id : null) === id);
   }
 
   /** Every brick shown. */
@@ -459,6 +505,29 @@ export class BrickWorld {
   /** The brick shown filling `cell`, if any. */
   at(cell: Cell): Brick | undefined {
     return this.inBox({ ...cell, sx: 1, sy: 1, sz: 1 })[0];
+  }
+
+  /** The colour shown on a cell of the ground: this player's newest pending stroke over it, else the saved colour. */
+  groundColor(cell: GroundCell): number {
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const change = this.pending[i].change;
+      if (change.kind === "paint" && strokeCovers(change.stroke, cell)) return change.stroke.color;
+    }
+    return this.paint.get(chunkOf(cell))?.[cellIndex(cell)] ?? BARE;
+  }
+
+  /** The colours shown on a chunk's ground, one a cell in the chunk's order, or null where all of it is bare. */
+  groundOf(key: ChunkKey): Uint8Array | null {
+    const saved = this.paint.get(key);
+    let shown: Uint8Array | null = null;
+    for (const { change } of this.pending) {
+      if (change.kind !== "paint") continue;
+      const runs = cachedRuns(change.stroke).get(key);
+      if (runs === undefined) continue;
+      shown ??= saved === undefined ? bareChunk() : saved.slice();
+      paintRuns(shown, runs, change.stroke.color);
+    }
+    return shown ?? (saved === undefined ? null : saved.slice());
   }
 
   // ---- Bookkeeping ------------------------------------------------------
@@ -490,9 +559,20 @@ export class BrickWorld {
     this.byChunk.get(chunkOf(brick))?.delete(id);
   }
 
+  private paintSaved(key: ChunkKey, runs: readonly Run[], color: number): void {
+    let cells = this.paint.get(key);
+    if (cells === undefined) {
+      cells = bareChunk();
+      this.paint.set(key, cells);
+    }
+    paintRuns(cells, runs, color);
+    this.painted.add(key);
+  }
+
   private clearChunk(key: ChunkKey): void {
     for (const id of [...(this.byChunk.get(key) ?? [])]) this.removeSaved(id);
     this.byChunk.delete(key);
+    if (this.paint.delete(key)) this.painted.add(key);
   }
 
   private touch(id: string): void {
@@ -500,16 +580,17 @@ export class BrickWorld {
     if (!this.before.has(id)) this.before.set(id, this.brick(id));
   }
 
-  /** Runs a change to the world and reports what it changed in the bricks shown. */
+  /** Runs a change to the world and reports what it changed in the bricks and the ground shown. */
   private step(run: () => void): BrickDiff {
     const outer = this.before;
     this.before ??= new Map();
     run();
-    if (outer !== null) return { added: [], removed: [], settled: [] };
+    if (outer !== null) return { added: [], removed: [], settled: [], painted: [] };
     const touched = this.before;
     this.before = null;
-    const diff: BrickDiff = { added: [], removed: [], settled: this.settled };
+    const diff: BrickDiff = { added: [], removed: [], settled: this.settled, painted: [...this.painted] };
     this.settled = [];
+    this.painted = new Set();
     for (const [id, was] of touched) {
       const now = this.brick(id);
       if (was !== undefined && now !== undefined && sameBrick(was, now)) continue;

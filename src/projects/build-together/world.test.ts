@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryStore } from "./memory-store";
+import { BARE, decodeCells, encodeCells, type BrushSize, type GroundCell, type Stroke } from "./paint";
+import { colorIndex } from "./palette";
 import { brickCells, brickColumns, SHAPES, type ShapeId } from "./shapes";
 import type { Brick, Turn } from "./types";
-import { brickBox, bricksOverlap, BrickWorld, chunkOf, chunksReaching, CHUNK_STUDS, SpatialIndex, type SavedChange } from "./world";
+import { chunkOf, CHUNK_STUDS } from "./chunks";
+import { brickBox, bricksOverlap, BrickWorld, chunksReaching, SpatialIndex, type PaintChange, type SavedChange } from "./world";
 
 let next = 0;
 function brick(x: number, y: number, z: number, shape: ShapeId = "brick-2x4", turn: Turn = 0): Brick {
@@ -139,7 +142,7 @@ describe("applying saved changes in order", () => {
     const a = brick(0, 0, 0);
     world.receive(place(1, a));
     world.receive(remove(2, a.id));
-    expect(world.receive(place(1, a))).toEqual({ added: [], removed: [], settled: [] });
+    expect(world.receive(place(1, a))).toEqual({ added: [], removed: [], settled: [], painted: [] });
     expect(world.brick(a.id)).toBeUndefined();
   });
 
@@ -221,7 +224,7 @@ describe("loading more chunks", () => {
     expect(ids(world.bricks())).toEqual([a.id]);
     const b = brick(4, 0, 0);
     const diff = world.receiveLoad([HOME], 900, [a, b]);
-    expect(diff).toEqual({ added: [b], removed: [], settled: [] });
+    expect(diff).toEqual({ added: [b], removed: [], settled: [], painted: [] });
     expect(world.appliedSeq).toBe(900);
   });
 });
@@ -232,11 +235,11 @@ describe("this player's own changes", () => {
     const world = loaded(0, [a]);
     const b = brick(1, 0, 0, "brick-1x1");
     const { pending, diff } = world.addPending({ kind: "place", brick: b });
-    expect(diff).toEqual({ added: [b], removed: [a], settled: [] });
+    expect(diff).toEqual({ added: [b], removed: [a], settled: [], painted: [] });
     expect(world.isPending(b.id)).toBe(true);
 
-    expect(world.receive(place(1, b, [a.id]))).toEqual({ added: [], removed: [], settled: [] });
-    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [b.id] });
+    expect(world.receive(place(1, b, [a.id]))).toEqual({ added: [], removed: [], settled: [], painted: [] });
+    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [b.id], painted: [] });
     expect(world.isPending(b.id)).toBe(false);
     expect(ids(world.bricks())).toEqual([b.id]);
   });
@@ -246,7 +249,7 @@ describe("this player's own changes", () => {
     const world = loaded(0, [a]);
     const b = brick(1, 0, 0, "brick-1x1");
     const { pending } = world.addPending({ kind: "place", brick: b });
-    expect(world.settlePending(pending, null)).toEqual({ added: [a], removed: [b], settled: [b.id] });
+    expect(world.settlePending(pending, null)).toEqual({ added: [a], removed: [b], settled: [b.id], painted: [] });
   });
 
   it("keeps a saved change pending until the world has applied up to it", () => {
@@ -281,5 +284,99 @@ describe("the spatial index", () => {
     index.add(long);
     expect(index.overlapping(brick(-2, -2, -1, "plate-1x1"))).toEqual([long]);
     expect(index.overlapping(brick(-1, -2, -1, "plate-1x1"))).toEqual([]);
+  });
+});
+
+describe("painting the ground", () => {
+  const RED = colorIndex("Red");
+  const BLUE = colorIndex("Blue");
+  const GREEN = colorIndex("Green");
+  const stroke = (color: number, size: BrushSize, ...stamps: GroundCell[]): Stroke => ({ color, size, stamps });
+  const paint = (seq: number, s: Stroke): PaintChange => ({ seq, paint: s });
+  // The four chunks round the origin, so strokes cross chunk edges and negative coordinates.
+  const AROUND = [chunkOf({ x: 0, z: 0 }), chunkOf({ x: -1, z: 0 }), chunkOf({ x: 0, z: -1 }), chunkOf({ x: -1, z: -1 })];
+
+  function holding(keys: string[], at = 0): BrickWorld {
+    const world = new BrickWorld();
+    world.requestChunks(keys);
+    world.receiveLoad(keys, at, []);
+    return world;
+  }
+
+  it("the last stroke the server took wins each cell, in whatever order they arrive, as the store keeps it", async () => {
+    const strokes = [stroke(RED, 8, { x: 1, z: 1 }, { x: 3, z: 1 }), stroke(BLUE, 4, { x: 0, z: 0 }), stroke(GREEN, 1, { x: -1, z: 0 }, { x: 0, z: -1 })];
+    const store = createMemoryStore();
+    const saved = await store.create("Paint");
+    if (saved === "taken") throw new Error("unreachable");
+    const changes: PaintChange[] = [];
+    for (const s of strokes) {
+      const done = await store.paint(saved.id, s);
+      if (done === null) throw new Error("unreachable");
+      changes.push(done.change);
+    }
+    const world = holding(AROUND);
+    for (const change of [...changes].reverse()) world.receive(change);
+
+    expect(world.groundColor({ x: -1, z: 0 })).toBe(GREEN);
+    expect(world.groundColor({ x: 0, z: 0 })).toBe(BLUE);
+    expect(world.groundColor({ x: -2, z: -2 })).toBe(BLUE);
+    expect(world.groundColor({ x: 2, z: 2 })).toBe(RED);
+    expect(world.groundColor({ x: -3, z: -3 })).toBe(RED);
+    expect(world.groundColor({ x: 7, z: 4 })).toBe(BARE);
+    const loaded = await store.load(saved.id, AROUND);
+    for (const key of AROUND) {
+      const kept = loaded?.paint.find((p) => p.chunk === key);
+      expect(world.groundOf(key)).toEqual(kept === undefined ? null : decodeCells(kept.cells));
+    }
+  });
+
+  it("keeps a chunk painted back to bare as nothing", async () => {
+    const store = createMemoryStore();
+    const saved = await store.create("Bare");
+    if (saved === "taken") throw new Error("unreachable");
+    await store.paint(saved.id, stroke(RED, 2, { x: 0, z: 0 }));
+    await store.paint(saved.id, stroke(BARE, 4, { x: 0, z: 0 }));
+    expect((await store.load(saved.id, AROUND))?.paint).toEqual([]);
+  });
+
+  it("shows this player's stroke at once, then whatever the server took after it", () => {
+    const world = holding([HOME]);
+    const mine = stroke(RED, 2, { x: 5, z: 5 });
+    const { pending, diff } = world.addPending({ kind: "paint", stroke: mine });
+    expect(diff.painted).toEqual([HOME]);
+    expect(world.groundColor({ x: 4, z: 4 })).toBe(RED);
+    // Saved as 1, and someone's stroke over it saved as 2, arriving first.
+    world.receive(paint(2, stroke(BLUE, 1, { x: 4, z: 4 })));
+    world.settlePending(pending, 1);
+    expect(world.groundColor({ x: 4, z: 4 })).toBe(RED);
+    world.receive(paint(1, mine));
+    expect(world.groundColor({ x: 4, z: 4 })).toBe(BLUE);
+    expect(world.groundColor({ x: 5, z: 5 })).toBe(RED);
+  });
+
+  it("reports the chunks a load brings paint to, so they are drawn", () => {
+    const world = new BrickWorld();
+    world.requestChunks([HOME]);
+    const cells = new Uint8Array(32 * 32).fill(RED);
+    expect(world.receiveLoad([HOME], 0, [], [{ chunk: HOME, cells: encodeCells(cells) }]).painted).toEqual([HOME]);
+  });
+
+  it("brings a chunk loaded later up to the strokes applied meanwhile, and never applies an older one over a newer", () => {
+    const EAST = chunkOf({ x: CHUNK_STUDS, z: 0 });
+    const world = holding([HOME]);
+    world.requestChunks([EAST]);
+    // While the load is out: 1 paints across both chunks; the load, read at 1, holds it.
+    world.receive(paint(1, stroke(RED, 4, { x: CHUNK_STUDS, z: 0 })));
+    world.receive(paint(2, stroke(BLUE, 1, { x: CHUNK_STUDS, z: 0 })));
+    const cells = new Uint8Array(32 * 32).fill(BARE);
+    cells[0] = RED;
+    cells[1] = RED;
+    world.receiveLoad([EAST], 1, [], [{ chunk: EAST, cells: encodeCells(cells) }]);
+    expect(world.groundColor({ x: CHUNK_STUDS, z: 0 })).toBe(BLUE);
+    expect(world.groundColor({ x: CHUNK_STUDS + 1, z: 0 })).toBe(RED);
+    expect(world.groundColor({ x: CHUNK_STUDS - 1, z: 0 })).toBe(RED);
+    // A stroke the load already holds, arriving late, changes nothing.
+    world.receive(paint(1, stroke(RED, 4, { x: CHUNK_STUDS, z: 0 })));
+    expect(world.groundColor({ x: CHUNK_STUDS, z: 0 })).toBe(BLUE);
   });
 });

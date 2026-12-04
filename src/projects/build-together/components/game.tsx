@@ -15,7 +15,7 @@ import type { Action, Mode } from "../controls";
 import { useHand } from "../hand";
 import { GAME, type WorldSummary } from "../protocol";
 import type { BrickPictures } from "../scene/brick-pictures";
-import type { GameProbe, GameView } from "../scene/game-view";
+import type { Aim, GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
 import { ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, OthersHere } from "./hud";
@@ -65,7 +65,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const [chosenOverlay, setOverlay] = useState<Overlay>("none");
   // A deleted world takes over the screen, whatever was open.
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
-  const [aim, setAim] = useState({ brick: false, ghost: false });
+  const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false });
   const [refusal, setRefusal] = useState<string | null>(null);
   const pictures = useBrickPictures(webgl, setFailure);
   useFrameStats();
@@ -144,7 +144,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   useEffect(() => {
     let clear: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = session.onRejected((rejection) => {
-      setRefusal(`${rejection.kind === "place" ? "Placing" : "Removing"} a brick was refused: ${rejection.reason}`);
+      setRefusal(`${rejection.kind === "paint" ? "Painting the ground" : rejection.kind === "place" ? "Placing a brick" : "Removing a brick"} was refused: ${rejection.reason}`);
       clearTimeout(clear);
       // Shown for a few seconds: the timer is the toast's own lifetime.
       clear = setTimeout(() => setRefusal(null), REFUSAL_MS);
@@ -180,7 +180,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
           )}
           {mode === "design" && inputKind === "keyboard-mouse" && (
             <div className="absolute top-1/2 left-2 -translate-y-1/2">
-              <DesignTools />
+              <DesignTools input={inputKind} />
             </div>
           )}
           {(mode === "play" || inputKind === "pad") && <Crosshair />}

@@ -5,12 +5,14 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { nextTurn, type Held } from "./building";
 import { CHARACTERS } from "./characters";
 import type { Tool } from "./controls";
+import { BRUSH_SIZES, type BrushSize } from "./paint";
 import { PALETTE, colorIndex } from "./palette";
 import { SHAPES, type ShapeId } from "./shapes";
 
 /**
  * What this player has chosen, kept in this browser: their character, and the brick in hand: the hotbar's shapes,
- * which slot is held, the colour and the turn, and Design mode's tool.
+ * which slot is held, the colour and the turn, and Design mode's tool and brush size. The brush paints in the colour
+ * held.
  */
 
 export const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];
@@ -35,6 +37,7 @@ interface HandState {
   color: number;
   turn: Held["turn"];
   tool: Tool;
+  brush: BrushSize;
   setCharacter(character: string): void;
   selectSlot(slot: number): void;
   /** Steps the held slot along the hotbar, wrapping. */
@@ -45,6 +48,11 @@ interface HandState {
   stepColor(by: 1 | -1): void;
   turnHeld(): void;
   setTool(tool: Tool): void;
+  /** Takes up the brush, or puts it down for the place tool. */
+  toggleBrush(): void;
+  setBrush(size: BrushSize): void;
+  /** Steps the brush a size larger or smaller, stopping at the ends. */
+  stepBrush(by: 1 | -1): void;
 }
 
 const wrap = (value: number, length: number) => ((value % length) + length) % length;
@@ -58,6 +66,7 @@ export const useHand = create<HandState>()(
       color: colorIndex("Red"),
       turn: 0,
       tool: "place",
+      brush: 4,
       setCharacter: (character) => set({ character }),
       selectSlot: (slot) => set({ slot }),
       stepSlot: (by) => set((s) => ({ slot: wrap(s.slot + by, s.slots.length) })),
@@ -72,11 +81,15 @@ export const useHand = create<HandState>()(
       stepColor: (by) => set((s) => ({ color: wrap(s.color + by, PALETTE.length) })),
       turnHeld: () => set((s) => ({ turn: nextTurn(s.turn) })),
       setTool: (tool) => set({ tool }),
+      toggleBrush: () => set((s) => ({ tool: s.tool === "paint" ? "place" : "paint" })),
+      setBrush: (brush) => set({ brush }),
+      stepBrush: (by) =>
+        set((s) => ({ brush: BRUSH_SIZES[Math.max(0, Math.min(BRUSH_SIZES.length - 1, BRUSH_SIZES.indexOf(s.brush) + by))] })),
     }),
     {
       name: "build-together:hand",
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ character, slots, slot, color, turn, tool }) => ({ character, slots, slot, color, turn, tool }),
+      partialize: ({ character, slots, slot, color, turn, tool, brush }) => ({ character, slots, slot, color, turn, tool, brush }),
     },
   ),
 );
