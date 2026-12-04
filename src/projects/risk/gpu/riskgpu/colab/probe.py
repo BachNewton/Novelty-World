@@ -44,7 +44,7 @@ ALLOWANCE_MCCU = 6000
 RATES = {"V5E1": 3.26, "T4": 1.24}
 WINDOW = timedelta(hours=24)
 RETRY_AFTER_LIMITED = timedelta(minutes=30)
-# How long a refusal with the allowance left says anything: such spells have lasted an hour or two.
+# How long a refusal with the allowance left holds the next ask back to the half-hourly cadence; past it the record says ask.
 REFUSAL_HOLDS = timedelta(hours=2)
 TPUS = {"V5E1", "V6E1"}
 GPUS = {"T4", "L4", "G4", "A100", "H100"}

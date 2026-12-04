@@ -178,3 +178,11 @@
 {"at": "2026-12-03T23:04:29Z", "kind": "ask", "accelerator": "V5E1", "via": "browser", "answer": "refused", "message": "Cannot connect to TPU backend. You cannot currently connect to a TPU due to usage limits in Colab.", "note": "by hand in the notebook UI (Google's TPU example, runtime type v5e-1 TPU, Connect), 25 min after the script's 22:39 refusal"}
 {"at": "2026-12-03T23:12:48Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
 {"at": "2026-12-03T23:12:47Z", "kind": "ask", "accelerator": "V5E1", "via": "browser", "answer": "refused", "message": "Cannot connect to TPU backend. You cannot currently connect to a TPU due to usage limits in Colab.", "note": "by hand in the notebook UI, seconds after the script's 23:12:48 refusal (that time is WSL's clock, 10 to 15 s ahead of Windows')"}
+{"at": "2026-12-03T23:46:09Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T00:19:30Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T00:52:47Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 4.4, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T01:26:04Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T01:59:25Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T02:32:46Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T03:06:07Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-04T03:39:28Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
