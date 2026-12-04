@@ -206,6 +206,15 @@ What weakens the curve. Every fit ran eight epochs at a batch of 16,384, so the 
 
 What follows. Both hold: a gain a decision on held-out games shows in wins about in proportion, the seeded curve's sizes can be read as wins, and a bulk recording is costed and briefed (plan step 3). The first holds alone: the gain is real and under half its proportion, and a recording is costed against that. Neither: the teacher is closed on this recipe.
 
+**84 read: both held, and the gain in wins is about in proportion.** `search.py --head` (the head scores the candidates in place of the rollouts, its rows built by the function `qfit.py` fits with; `runs/readings/p84-head-picker/`), seed 1's head on all of e2, in bf16 as e2 was recorded, both runs on the same 2,048 deals:
+
+| | Wins of decisive | Share | Capped |
+|---|---|---|---|
+| The picker, threshold 0.005 | 445 of 2,016 | 22.1% [20.3, 23.9] | 32 |
+| The same seat with a threshold nothing clears | 371 of 2,017 | 18.4% [16.8, 20.1] | 31 |
+
+The picker overruled 18.9% of the 257,209 decisions it considered (17.2% on qfit's held-out decisions). The control overruled none, and on 64 of the deals ended every game in the raw net's final state, so it is the raw net; it reads under par by nearly two of its standard errors, which five identical seats should not, and no cause was found (the lone seat sat in three of the five seats one game more than in the other two). Against par the picker is 2.1 points up; against its own control on the same deals, 3.7 (standard error 1.3 as if unpaired). Proportion asked for 4: the search's 2.4 thousandths a decision read 15.8 points over par, and the head's 0.65 [0.50, 0.81] on held-out decisions is 27% of that. The head's picks agreed with qfit's on 19,981 of 20,000 held-out decisions rebuilt through the play path.
+
 **Two things the older record reads as closed.**
 
 - **A league of strong nets.** k3's reading, that the league's weak opponents hold the policy up, was taken on the trainer before its bootstrap was repaired, in a league of two anchors and the run's own snapshots, and has not been repeated. In t4c's last fifty iterations 38% of all seats are greedy and GD's personas, which win one seat in a hundred, 9% the two old anchors, and 18% the run's own snapshots: a table of four strong opponents, the panel's table, is under one training table in a hundred. The value head carries that league: among its equals d4-500's value reads about 0.2 above the outcome through the middle of its range (`runs/readings4/value/calibrate-d4-500-mirror.log`). On the repaired trainer this arm is untested.
