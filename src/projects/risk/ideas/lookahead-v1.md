@@ -178,12 +178,14 @@ The dearest tenth of turns hold 60% of the rows and the dearest hundredth 19%. T
 
 | # | Prediction | Confidence |
 |---|---|---|
-| 22 | Bounded at 16 searches a turn and 600 rows a search (`lookahead-v1~{"r":2,"turnSearches":16,"searchRows":600}`, at most 9,696 rows a turn), on the curve's table and R 2's seeds: within 2.5 points of R 2's 37.9%, so 35.4% or more | 75% |
+| 22 | Bounded at 16 searches a turn and 600 rows a search (`lookahead-v1~{"r":2,"turnSearches":16,"searchRows":600}`, at most 9,696 rows a turn), on the curve's table and R 2's seeds: within 2.5 points of R 2's 37.9%, so 35.4% or more | 75%: **held**, 35.9% |
 | 23 | Bounded at 8 and 600 (at most 4,848 rows a turn), the same: 35.4% or more | 55% |
 
 What follows: the seat takes the tighter bound that holds; if only 22 holds, 16; if neither, the bound is loosened and read again before anything is seated.
 
 The seat's bound was fixed at 16 and 600 before either was read, so its gauntlets could start: of the two it is the one that leaves seven searches in eight as they were, and 22's run reads it. 23's run was stopped unread; the tighter bound is a cheaper version's question.
+
+**22 read** (run 47428771181): bounded at 16 and 600 the bot won 180 of 502 decisive games, 35.9% [31.8, 40.1], +140 Elo a seat, 2.0 points under the unbounded R 2 on the same seeds, where the difference's standard error is 3.0. Its longest turn took 50 s on a runner's core where the unbounded bot's took 476 s; the mean fell from 2.28 s to 1.91 s, the median stayed at 0.9 s and nine in ten were under 5.0 s. So the bound takes the tail and costs nothing a reading of this size can see; a cost of a point or two is not ruled out.
 
 ### The second batch
 
@@ -209,7 +211,6 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| 47428771181 | bounded at 16 and 600 (learned-v4's settings), the curve's table, `--seeds lk-c2` | 22, 25 |
 | 47430903971 | learned-v4 alone among four learned-v3.1 in the crate, fresh seeds (`lk-v4`), 515 games | 25 |
 | 47430875699 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
 | 47430890017 | the same on train seeds | 24, 26, 27 |
