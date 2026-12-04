@@ -209,12 +209,12 @@ Removed from here once collected and read. A native-games run's report is its `r
 |---|---|---|
 | 47424583923 | R 1 on the curve's table, `--seeds lk-c2` | 17 |
 | 47428771181 | bounded at 16 and 600 (learned-v4's settings), the curve's table, `--seeds lk-c2` | 22, 25 |
-| RUN_S2 | learned-v4 alone among four learned-v3.1 in the crate, fresh seeds (`lk-v4`), 515 games | 25 |
-| RUN_GH5 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
-| RUN_GT5 | the same on train seeds | 24, 26, 27 |
-| RUN_GT4 | the same at 4 players, train seeds | 27, 28 |
-| RUN_GT3 | the same at 3 players | 27, 28 |
-| RUN_GT6 | the same at 6 players | 27, 28 |
+| 47430903971 | learned-v4 alone among four learned-v3.1 in the crate, fresh seeds (`lk-v4`), 515 games | 25 |
+| 47430875699 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
+| 47430890017 | the same on train seeds | 24, 26, 27 |
+| 47430917776 | the same at 4 players, train seeds | 27, 28 |
+| 47430929620 | the same at 3 players | 27, 28 |
+| 47430943876 | the same at 6 players | 27, 28 |
 
 ## The seat: learned-v4
 
