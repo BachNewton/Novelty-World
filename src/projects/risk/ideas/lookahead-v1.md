@@ -4,11 +4,15 @@ The design of `lookahead-v1` (`native/src/bots/lookahead_v1/`, the net in `nativ
 
 ## Where it stands
 
-- **Done**: milestone 1 (the net in Rust, held to the trainer, to learned-v3.1 and between the native and `wasm32` builds) and milestone 2 (the search, built and tested, its first local reading taken). Milestone 4's build and its checks are done: the wasm build makes the native build's moves, and a turn's cost is measured natively, in Node and in a browser worker at two budgets.
-- **In flight**: milestone 3's readings on GitHub Actions ("Runs in flight", below), each with its prediction written before it started and the command that collects it. They share the account's twenty machines in the order started, so they answer through the morning.
-- **Read so far**: reading 1, the searcher alone among four raw t4c, 40.2% [36.0, 44.7] of decisive games where the GPU tool read 35.8% [31.7, 40.2]: the build keeps the GPU tool's gain ("Reading 1, read").
-- **Open**: the native searcher makes more reinforce decisions late in a game than the GPU tool's, at float32 as in bf16 ("Milestone 2, read"; to turn 60 the two read alike, and reading 1 shows no cost); the budget milestone 3 chooses; and seating, which is the owner's ruling, with what it takes written below.
-- **The next session, first**: collect the runs in the table and mark predictions 8 to 16 held or failed. Then pick the budget from the curve (the cheapest that keeps the gain against learned-v3.1), cost a turn at it with `native/wasm/turn-cost.mjs` (its requests from `risk-native lookahead-requests`), and brief the owner on the seat.
+- **Done**: milestone 1 (the net in Rust, held to the trainer, to learned-v3.1 and between the native and `wasm32` builds) and milestone 2 (the search, built and tested). Milestone 3's first readings are all read ("Milestone 3, read"). Milestone 4's build and its checks are done: the wasm build makes the native build's moves, and a turn's cost is measured natively, in Node and in a browser worker at two budgets.
+- **Read**, at 5 players on train seeds:
+  - In the harness the plain bot is better than learned-v3.1 and than rule-v7.1 in both mixtures, +174 win Elo over learned-v3.1 (give or take 28): alone among four learned-v3.1 it wins 38.5% [29.9, 47.9], and four of it against one win 94.2% [89.1, 97.1].
+  - About half of that is the net's and half the search's: raw t4c alone among four learned-v3.1 wins 27.7% [24.0, 31.8], the plain bot 39.0% [34.8, 43.3].
+  - A third of the rollouts (R 2) keeps nine tenths of the search's gain, 37.9% [33.7, 42.2]. Six candidates add nothing in games at twice the rows.
+  - Four searchers against one raw t4c win 88.7% [85.6, 91.2], where par is 80% and a seat's step 90%.
+- **In flight**: the second batch on Actions ("Runs in flight"): two cheaper budgets, and the gauntlet at R 2 at every table size.
+- **Open**: a searched turn's cost has no bound (at R 2 the median turn took 0.9 s on a runner's core and the longest 476 s); the table sizes other than 5; holdout seeds; and seating, which is the owner's ruling, with what it takes written below. The native searcher's extra reinforce decisions late in a game ("Milestone 2, read") cost it nothing a reading can see.
+- **Next**: bound a turn's work in the bot and read that it keeps the gain; fix the budget from the second batch; then the bar's gauntlets at that budget ("Its bar"), and the seat's brief to the owner with a turn's cost beside it.
 
 ## Why
 
@@ -103,15 +107,15 @@ The readings, in order, each on Actions. Their predictions are written here befo
 | # | Prediction | Confidence |
 |---|---|---|
 | 7 | Reading 1's interval holds 35.8% (the GPU's point), and its point is above 30% | 80%: **failed** on its first half by 0.2 of a point (36.0 to 44.7), **held** on its second (40.2%) |
-| 8 | Reading 2: the searchers win 85% or more of decisive games (par 80%; a seat's step, +150 Elo a seat, is 90%) | 55% |
-| 9 | Against learned-v3.1: better in both mixtures (a step: alone among four, 30% or more) | 60% |
-| 10 | Against rule-v7.1: better in both mixtures | 80% |
-| 11 | The budget curve: R 2 keeps half or more of R 6's gain against learned-v3.1 | 40% |
-| 12 | The curve's base: raw t4c alone among four learned-v3.1, cap 600, wins 22% to 31% (alone among four d4-500 at the GPU's cap of 600 the same seat read 26.5%) | 60% |
-| 13 | The searcher at R 6 alone among four learned-v3.1, cap 600: 35% or more, a seat's step over par | 55% |
-| 14 | R 12 reads 3 points or more above R 6 (the GPU tool's R 24 against R 6 is p73, not yet read) | 35% |
-| 15 | Six candidates by 6 rollouts with no margin (`lookahead-v1~{"k":6,"margin":0,"cap":350}`), alone among four raw t4c at cap 350, reads 3 points or more above reading 1's three by 6 (on `learned-bot.md`'s key of fixed positions six by 6 keeps 4.09 thousandths of a game a searched decision where three by 6 keeps 2.63, and dropping the margin adds 0.2) | 50% |
-| 16 | The same arm alone among four learned-v3.1 in the crate, cap 600, reads 3 points or more above the curve's R 6 | 45% |
+| 8 | Reading 2: the searchers win 85% or more of decisive games (par 80%; a seat's step, +150 Elo a seat, is 90%) | 55%: **held**, 88.7% |
+| 9 | Against learned-v3.1: better in both mixtures (a step: alone among four, 30% or more) | 60%: **held**, 38.5% alone |
+| 10 | Against rule-v7.1: better in both mixtures | 80%: **held** |
+| 11 | The budget curve: R 2 keeps half or more of R 6's gain against learned-v3.1 | 40%: **held**, nine tenths |
+| 12 | The curve's base: raw t4c alone among four learned-v3.1, cap 600, wins 22% to 31% (alone among four d4-500 at the GPU's cap of 600 the same seat read 26.5%) | 60%: **held**, 27.7% |
+| 13 | The searcher at R 6 alone among four learned-v3.1, cap 600: 35% or more, a seat's step over par | 55%: **held**, 39.0% |
+| 14 | R 12 reads 3 points or more above R 6 (the GPU tool's R 24 against R 6 is p73, not yet read) | 35%: **held** on the point, 3.1, which is one standard error |
+| 15 | Six candidates by 6 rollouts with no margin (`lookahead-v1~{"k":6,"margin":0,"cap":350}`), alone among four raw t4c at cap 350, reads 3 points or more above reading 1's three by 6 (on `learned-bot.md`'s key of fixed positions six by 6 keeps 4.09 thousandths of a game a searched decision where three by 6 keeps 2.63, and dropping the margin adds 0.2) | 50%: **failed**, 1.1 |
+| 16 | The same arm alone among four learned-v3.1 in the crate, cap 600, reads 3 points or more above the curve's R 6 | 45%: **failed**, −0.3 |
 
 What follows: 7 failing says the port's search is not the GPU tool's, and the two are compared decision by decision before anything else is read. 8 failing with 7 holding says the gain leans on opponents that don't search, and a seat's case rests on the bots it would meet. 9 and 10 holding make it a candidate for a seat, and the owner's ruling, with its runtime (milestone 4) beside it; 9 failing while 10 holds says the search gains against weaker bots and not against the net it improves on at a long cap, and the cap's part in it (the clock) is read first.
 
@@ -121,22 +125,67 @@ Collected from its shards' files (`risk-native games ... --games-from`, GitHub's
 
 As context (the runners' wall clock, one core each): the searcher's turns took 4.4 s at the median, nine in ten under 16.5 s, the longest 247 s; its decisions 0.91 s on average. The raw seats' turns took 21 ms at the median.
 
+### Milestone 3, read
+
+Every run played its 515 games with no error; each report is its run's `risk-native-results` artifact, and the gauntlet's result is imported (`eval/gauntlets.jsonl`). Intervals are Wilson's, 95%, on decisive games; Elo is a seat's, from the lone seat's share.
+
+| Reading | Lone seat's wins of decisive | Share | Elo a seat | Capped |
+|---|---|---|---|---|
+| 2: raw t4c alone among four searchers, cap 350 (run 47227822737) | 57 of 503 | 11.3%, so the searchers 88.7% [85.6, 91.2], par 80% | +117 [+69, +165] for the searchers | 12 |
+| Raw t4c alone among four learned-v3.1 in the crate, cap 600 (47227984959) | 140 of 505 | 27.7% [24.0, 31.8] | +74 | 10 |
+| R 2, the same table (47228004322) | 189 of 499 | 37.9% [33.7, 42.2] | +155 | 16 |
+| R 6, the plain bot (47228024832) | 195 of 500 | 39.0% [34.8, 43.3] | +163 | 15 |
+| R 12 (47228044621) | 212 of 503 | 42.1% [37.9, 46.5] | +186 | 12 |
+| Six by 6, no margin, the same table (47239703493) | 197 of 509 | 38.7% [34.6, 43.0] | +161 | 6 |
+| Six by 6, no margin, alone among four raw t4c, cap 350, reading 1's seeds (47239684613) | 206 of 498 | 41.4% [37.1, 45.7], where reading 1 read 40.2% | +180 | 17 |
+
+The gauntlet (47227807589: the plain bot through the harness's native seam, 5 players, train seeds, cap 600; each pairing stopped by its SPRT):
+
+| Pairing | Verdict | Win share | Games |
+|---|---|---|---|
+| Alone among four learned-v3.1 | better | 38.5% [29.9, 47.9], par 20% | 42 to 67 |
+| Four against one learned-v3.1 | better | 94.2% [89.1, 97.1], par 80% | 131 to 8 |
+| Alone among four rule-v7.1 | better | 70.3% [54.2, 82.5] | 26 to 11 |
+| Four against one rule-v7.1 | better | 99.0% [94.6, 99.8] | 99 to 1 |
+
+Its fit puts lookahead-v1 173.6 win Elo over learned-v3.1 (standard error 28) and rule-v7.1 421 under; games of several of it against one other bot capped 1 of 240.
+
+What they say:
+
+- **It is a candidate for a seat at 5 players.** 9 and 10 hold, and the harness and the crate agree: alone among four learned-v3.1 it reads 38.5% on the harness's 109 decisive games and 39.0% on the crate's 500, so the crate's stand-in for learned-v3.1 plays as learned-v3.1 does at a table.
+- **Half of the edge is the net's.** Raw t4c is already 74 Elo a seat over learned-v3.1 alone among four at cap 600; the search adds 81 to 112 over that at R 2 to R 12 (10.2 to 14.4 points, each known to 3).
+- **The search's gain is nearly flat in rollouts.** R 6 over R 2 is 1.1 points and R 12 over R 6 is 3.1, each with a standard error of 3.1: a slow rise at best. R 2 costs a third of R 6's rows (372 a turn against 1,085), so it is the budget to cost, and whether fewer still keep the gain is the next reading.
+- **Six candidates don't carry into games.** At about twice the rows they read 1.1 points over three on one table and 0.3 under on the other. The key of fixed positions (`learned-bot.md`) put six by 6 at half as much again as three by 6: the key scores a pick by the net's own value after a round of its own play, and that scale didn't order these two in games.
+- **In numbers the gain holds.** Four searchers against one raw t4c win 88.7%, a seat's step (90%) inside the interval, where alone among four the same search reads +172. 8 holds, so the gain doesn't lean on opponents that don't search.
+- **A turn's time has a long tail**, on a runner's one core, as context: at R 2 the median turn took 0.93 s, nine in ten under 5.5 s and the longest 476 s; at R 6, 2.7 s, 17.4 s and 3,417 s; at R 12, 5.4 s, 35.6 s and 3,212 s. A late turn of a seat that holds most of the board has many decisions, and each rollout from it plays every seat's long turn. Nothing in the bot bounds it, and a seat needs a bound ("The turn's bound").
+
+### The turn's bound
+
+A searched turn's work has no ceiling: a decision is searched whatever the turn has already cost, and a rollout runs to the searcher's next turn however long the seats between take. A seat at a real table needs one, set as work, never time, and read from the seat's input alone, so the bot stays a pure function of it.
+
+### The second batch
+
+Started from `main`, each on the curve's table (the bot alone among four learned-v3.1 in the crate, 5 players, cap 600) and R 2's seeds (`lk-c2`), so each arm meets R 2's deals:
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 17 | One rollout a candidate (`lookahead-v1~{"r":1}`) reads 34.5% or more: two thirds of R 2's 10.2 points over the raw net | 45% |
+| 18 | Attacks alone searched at R 2 (`lookahead-v1~{"r":2,"kinds":"attack"}`) reads 34.5% or more (on the key attacks carry 71% of the gain; natively they are a fifth of the searched decisions) | 55% |
+| 19 | The gauntlet at R 2 at every table size (`lookahead-v1~{"r":2} --field learned-v3.1,rule-v7.1`, 3 to 6 players, both mixtures, train seeds): better than rule-v7.1 at all eight tables | 85% |
+| 20 | The same gauntlet: better than learned-v3.1 at 5 players in both mixtures, as the plain bot was | 80% |
+| 21 | The same gauntlet: worse than learned-v3.1 at none of the six tables of 3, 4 and 6 players; and better at all six | 70%; 40% |
+
+What follows: 17 or 18 holding names a cheaper budget, which is read once more beside R 2 with the turn's bound before it is the seat's; both failing leaves R 2. 19 failing at a table, or 21's first half, says the bot is not a seat at every table size as built, and the raw net is read at that table first, to tell the net's fault from the search's. 20 failing would contradict the curve's R 2 reading, and the two are compared before either is believed.
+
 ### Runs in flight
 
-Started on GitHub Actions from the branch `claude/risk-search-bot-bf020b` at commit 8069c6be, the plain label (t4c's average, K 3, R 6, margin 0.02, the `own` leaf, reinforce and attack searched). Removed from here once collected and read.
+Removed from here once collected and read. A native-games run's report is its `risk-native-results` artifact (`gh run download <run id> --repo BachNewton/Novelty-World --name risk-native-results --dir <dir>`), and counts the lone seat's wins; a gauntlet's is `risk-results`, brought in with `npm run risk:import -- <dir>` (`docs/actions.md`), with `git diff --stat` read after. If a native-games run's report job never runs, the same report is made from its shards' files: `gh run download <run id> --repo BachNewton/Novelty-World --pattern 'risk-native-games-*' --dir native-games`, then `risk-native games <the run's arguments> --games-from native-games`.
 
-| Run | Reading | Prediction | Collect |
-|---|---|---|---|
-| 47227822737 | 2: raw t4c alone among four searchers, the same table (the searchers' share is the rest of the decisive games), 515 games | 8 | as above, `--dir lk-r2` |
-| 47227807589 | 3: the gauntlet, `lookahead-v1 --field learned-v3.1,rule-v7.1 --players 5`, both mixtures, train seeds, cap 600 | 9, 10 | `gh run download 47227807589 --repo BachNewton/Novelty-World --name risk-results --dir results`, then `npm run risk:import -- results` (`docs/actions.md`), and `git diff --stat` after |
-| 47227984959 | the curve's base: raw t4c (`lookahead-v1~{"skipMass":0}`) alone among four learned-v3.1 in the crate (`lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0}`), 5 players, 515 games, cap 600 | 12 | as reading 1, `--dir lk-c0` |
-| 47228004322 | the curve, R 2 (`lookahead-v1~{"r":2}`), the same table | 11 | `--dir lk-c2` |
-| 47228024832 | the curve, R 6 (the plain `lookahead-v1`), the same table | 13 | `--dir lk-c6` |
-| 47228044621 | the curve, R 12 (`lookahead-v1~{"r":12}`), the same table | 14 | `--dir lk-c12` |
-| 47239684613 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0,"cap":350}`, on reading 1's table and seeds (`lk-r1`), from commit 63c3a698 (the bot's code as 8069c6be's) | 15 | `--dir lk-r1k6` |
-| 47239703493 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0}`, on the curve's table (`lk-c6k6`), from 63c3a698 | 16 | `--dir lk-c6k6` |
-
-GitHub runs twenty machines at a time across the account, so the runs share them in turn, in the order started. At 01:50 UTC GitHub had an open incident with Actions, every run stood queued, and reading 1's games had all played while its report job waited. If a native-games run's report job never runs, its report is made locally from its shards' files, which are the same report: `gh run download <run id> --repo BachNewton/Novelty-World --pattern 'risk-native-games-*' --dir native-games`, then `risk-native games <the run's arguments> --games-from native-games` (`docs/actions.md`; the shards' files may sit one folder deeper, one per artifact, so point `--games-from` at the folder holding them). A native-games run's report counts the lone seat's wins; in reading 2 the lone seat is the raw net.
+| Run | Reading | Prediction |
+|---|---|---|
+| RUN_C1 | R 1 on the curve's table, `--seeds lk-c2` | 17 |
+| RUN_C2A | attacks alone at R 2, the same | 18 |
+| RUN_G2 | the gauntlet at R 2, every table size | 19, 20, 21 |
 
 ## Milestone 4: the WebAssembly build
 
@@ -154,7 +203,7 @@ Built: the crate's `wasm/` package, the same library for `wasm32-unknown-unknown
 | R 2 | 372 | 1.06 s | 2.52 (1.45 to 3.94) | 2.37 (1.41 to 2.50) |
 | R 6 | 1,085 | 4.19 s | 2.00 (1.82 to 2.27) | 1.84 (1.75 to 2.04) |
 
-The budget milestone 3 chooses is still being read (the curve's runs are in flight), so the two are the brackets: the plain budget, and the cheapest the curve tests.
+The curve points at R 2, the cheaper of the two ("Milestone 3, read"); the second batch reads whether less still keeps the gain.
 
 ### What seating it would take (the owner's ruling)
 
@@ -166,4 +215,12 @@ A bot is a pure function of its seat's input, and its move goes through the rout
 
 ## Its bar
 
-None is fixed yet: a seat is judged where seats are (both mixtures, every table, opponents outside its own line, in the harness), and the bar is fixed here before the gauntlets that read it, on the line's rule (`learned-bot.md`): a step a person would feel, about 150 Elo a seat over the seated best.
+Fixed after the 5-player gauntlet on train seeds and before any other table or seed set is read, on the line's rule (`learned-bot.md`): a step a person would feel, about 150 Elo a seat over the seated best. The bot is judged at the budget it would be seated at, with the turn's bound in it, in the harness:
+
+- **Against learned-v3.1 at 5 players**, on train and on holdout seeds: better in both mixtures, and at the point 37% or more alone among four and 90% or more four against one (150 Elo a seat in each). The gauntlet's SPRT stops on a few hundred games, so the size is read on 500 games or more a mixture.
+- **Against learned-v3.1 at 3, 4 and 6 players**: worse at none of the six tables. A seat plays every table size.
+- **Against rule-v7.1**: better at all eight tables.
+- **Its games end**: tables of several of it against one other bot cap no more often than learned-v3.1's do (9 of 383 against rule-v7.1).
+- **A turn's work is bounded**, and the bound's cost in the readings above is none a reading can see.
+
+At the plain budget on train seeds the first is met at 5 players (38.5% and 39.0% alone, 94.2% in numbers). Clearing the bar makes it a candidate; seating is the owner's ruling, with a turn's cost and where it would run beside it.
