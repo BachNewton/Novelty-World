@@ -1,7 +1,7 @@
 /**
- * The ground's stud, pure: the kit's stud measured from its model into a round profile (a side, a bevelled shoulder
- * and a flat top, each with the model's own normals and shades), which the ground's shader draws as an endless
- * field (`scene/baseplate.ts`).
+ * The ground's stud, pure: the kit's stud measured from its model (a many-sided side, a bevelled shoulder and a flat
+ * top, each with the model's own normals and shades), which the ground's shader draws as an endless field
+ * (`scene/baseplate.ts`), the very shape the real studs near the camera are.
  */
 
 export interface Vec3 {
@@ -16,13 +16,16 @@ export interface RingNormal {
   up: number;
 }
 
-/** The stud, round: its base on the ground at y = 0, centred on its axis. */
+/** The stud: its base on the ground at y = 0, centred on its axis. */
 export interface StudProfile {
-  /** The side's radius, from the base up to the shoulder. */
+  /** How many sides it has, and the angle round from +x (toward +z) of the corner they start from. */
+  sides: number;
+  corner: number;
+  /** The side's radius to its corners, from the base up to the shoulder. */
   radius: number;
   /** Where the side meets the bevel. */
   shoulder: number;
-  /** The flat top's height and radius. */
+  /** The flat top's height and radius to its corners. */
   top: number;
   topRadius: number;
   /** The normals at the base, the shoulder and the top's edge; the flat top faces straight up. */
@@ -37,8 +40,7 @@ export interface StudProfile {
 
 /**
  * The stud of the kit's model, given as its triangles' vertices (positions and normals in xyz, base at y = 0,
- * centred on its axis) and each vertex's shade. Its rings are polygons; each is taken as the circle inside it, so the
- * round stud lies wholly within the model's and a real stud standing hides it.
+ * centred on its axis) and each vertex's shade. Its rings are polygons with their corners at one set of angles.
  */
 export function measureStud(positions: ArrayLike<number>, normals: ArrayLike<number>, shades: ArrayLike<number>): StudProfile {
   const vertices = Array.from({ length: shades.length }, (_, i) => ({
@@ -57,12 +59,14 @@ export function measureStud(positions: ArrayLike<number>, normals: ArrayLike<num
   const rim = (level: number) => ring(level).filter((v) => v.up < 0.999);
 
   const sides = new Set(ring(levels[0]).map((v) => Math.round(((v.angle + 2 * Math.PI) % (2 * Math.PI)) * 1e3))).size;
-  const toCircle = Math.cos(Math.PI / sides);
-  const radiusOf = (level: number) => Math.max(...ring(level).map((v) => v.radius)) * toCircle;
+  const step = (2 * Math.PI) / sides;
+  const radiusOf = (level: number) => Math.max(...ring(level).map((v) => v.radius));
   const normalOf = (level: number): RingNormal => ({ out: mean(rim(level).map((v) => v.out)), up: mean(rim(level).map((v) => v.up)) });
   const shadeOf = (level: number) => mean(ring(level).map((v) => v.shade));
 
   return {
+    sides,
+    corner: ((ring(levels[0])[0].angle % step) + step) % step,
     radius: radiusOf(levels[0]),
     shoulder: levels[1],
     top: levels[2],

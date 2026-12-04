@@ -346,6 +346,7 @@ async function build(
         return;
       case "debug":
         stage.toggleDebug();
+        baseplate.showHandOvers(stage.debugging);
         return;
     }
   }

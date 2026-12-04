@@ -76,10 +76,9 @@ function shadowBox(reach: number): THREE.DirectionalLight {
   box.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
   Object.assign(box.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 200 });
   box.shadow.camera.updateProjectionMatrix();
-  // Hard shadows show any bias as a speck or a gap: a hundredth of a unit of depth, the same in every box, and a
-  // push of one of the box's own texels along the surface keep studs, slopes and figures from shadowing
-  // themselves without lifting a shadow off where a brick stands.
-  box.shadow.bias = -0.00005;
+  // Hard shadows show any bias as a speck or a gap. The depth's is the shadow's own, by which way a face is turned
+  // (`cascades.ts`); a push of one of the box's own texels along the surface keeps the facets of a round stud, which
+  // the light shades smoothly, from speckling where they turn from the sun.
   box.shadow.normalBias = texelOf(box);
   box.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
   return box;
@@ -114,7 +113,7 @@ export class Stage {
   readonly focus = new THREE.Vector3();
   private readonly sun = sunlight();
   private readonly shadowBoxes = SHADOW_REACHES.map(shadowBox);
-  private readonly shadows = new CascadedShadow(this.sun, this.shadowBoxes, SHADOW_BLEND);
+  private readonly shadows = new CascadedShadow(this.sun, SUN_FROM, this.shadowBoxes, SHADOW_BLEND);
   private readonly resize: ResizeObserver;
   private readonly everyFrame: (() => void)[] = [];
   private frameCount = 0;

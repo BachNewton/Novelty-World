@@ -1,5 +1,20 @@
 import * as THREE from "three/webgpu";
-import { Fn, abs, clamp, float, lightShadowMatrix, max, mix, shadow, shadowPositionWorld, vec4 } from "three/tsl";
+import { Fn, abs, cameraPosition, clamp, cross, dFdx, dFdy, dot, float, lightShadowMatrix, max, min, mix, normalize, positionWorld, select, shadow, shadowPositionWorld, sqrt, vec3, vec4 } from "three/tsl";
+
+/**
+ * How far, in texels of the map looked up, a point's depth is pushed before it is compared. The map holds only the
+ * faces turned from the sun (the models are closed), so a face turned to it never meets itself there, only what
+ * stands behind it: pushed away from the sun by `TOWARD` texels, every shadow reaches the foot of whatever casts it,
+ * where a texel's depth, taken at its middle, can lie up to that far past the foot. A face turned away, or so nearly
+ * edge-on that the face behind it is a hair away, compares with itself and is pulled toward the sun by `AWAY` texels
+ * and `AWAY_SLOPE` for each unit its depth falls across a texel, so it never speckles with its own shadow.
+ */
+const TOWARD = 1.5;
+const AWAY = 1;
+const AWAY_SLOPE = 2;
+/** How squarely a face meets the sun (the cosine) to count as turned to it; the steepest slope a face is allowed. */
+const SQUARELY = 0.25;
+const STEEPEST = 20;
 
 // Three's declarations leave the kind of a shadow's value, and of the point it is looked up at, unknown.
 const shadowValue = (node: THREE.Node) => node as unknown as THREE.Node<"float">;
@@ -19,17 +34,31 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
   private readonly maps: THREE.ShadowNode[];
 
   /**
-   * `boxes`, smallest first, each a light whose shadow camera is its box; `blend`, the part of each box's
-   * half-width, at its edge, over which it hands over to the next.
+   * `toSun`, the sun's direction; `boxes`, smallest first, each a light whose shadow camera is its box; `blend`, the
+   * part of each box's half-width, at its edge, over which it hands over to the next.
    */
   constructor(
     sun: THREE.DirectionalLight,
+    toSun: THREE.Vector3,
     private readonly boxes: readonly THREE.DirectionalLight[],
     private readonly blend: number,
   ) {
     super(sun);
     // The stage places the boxes before the frame is drawn: nothing is left to do as it draws.
     this.updateBeforeType = THREE.NodeUpdateType.NONE;
+    // The face itself, as the map holds it, not the smooth normal the light shades it by: turned toward the camera,
+    // since only faces seen are drawn, and against the sun.
+    const face = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
+    const seen = select(dot(face, cameraPosition.sub(positionWorld)).lessThan(0), float(-1), float(1));
+    const facing = dot(face, vec3(toSun.x, toSun.y, toSun.z)).mul(seen).toVar();
+    const slope = min(sqrt(max(float(1).sub(facing.mul(facing)), 0)).div(max(abs(facing), 1e-3)), STEEPEST);
+    const texels = select(facing.greaterThan(SQUARELY), float(TOWARD), slope.mul(AWAY_SLOPE).add(AWAY).negate());
+    for (const box of boxes) {
+      const camera = box.shadow.camera;
+      const texel = (camera.right - camera.left) / box.shadow.mapSize.x;
+      // In the map's depth, which runs from its near plane to its far one. Three's declarations don't name it.
+      Object.assign(box.shadow, { biasNode: texels.mul(texel / (camera.far - camera.near)) });
+    }
     this.maps = boxes.map((box) => shadow(box, box.shadow));
   }
 
