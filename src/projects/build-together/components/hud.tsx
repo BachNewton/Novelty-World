@@ -40,15 +40,17 @@ export function ConnectionStatus({ status }: { status: RoomStatus }) {
   );
 }
 
-/** Who else is in the world: how many, and their names. */
-export function OthersHere({ players, selfId }: { players: readonly Player[]; selfId: string | null }) {
+/** Everyone in the world, the player first: how many, and their names. */
+export function PlayersHere({ players, selfId, selfName }: { players: readonly Player[]; selfId: string | null; selfName: string }) {
   const others = players.filter((p) => p.peerId !== selfId);
+  const names = [selfName, ...others.map((p) => p.name)];
   return (
-    <div data-testid="players" title={others.map((p) => p.name).join(", ")} aria-label={`${others.length} others here`} className="flex flex-wrap items-center gap-1.5 text-sm text-text-secondary">
+    <div data-testid="players" title={names.join(", ")} aria-label={`${names.length} here`} className="flex flex-wrap items-center gap-1.5 text-sm text-text-secondary">
       <span className="flex items-center gap-1 font-semibold">
         <Users className="size-4" aria-hidden />
-        {others.length}
+        {names.length}
       </span>
+      <span className="rounded-full border border-brand-orange bg-surface-tertiary px-2 py-0.5 text-text-primary">{selfName}</span>
       {others.map((p) => (
         <span key={p.peerId} className="rounded-full bg-surface-tertiary px-2 py-0.5 text-text-primary">
           {p.name}
@@ -121,8 +123,9 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
 }
 
 /**
- * Placing (or, with Design's brush in hand, painting) and removing on the input in use, each dimmed while there is
- * nothing for it to do, and in Design mode how its camera turns, slides and zooms.
+ * Placing (or, with Design's brush in hand, painting) on the input in use, and in Play mode removing, each dimmed
+ * while there is nothing for it to do. Design mode shows neither its remove nor its camera: its tools show the one,
+ * and an editor's camera is known by hand.
  */
 export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode; aim: Aim }) {
   const tool = useHand((s) => s.tool);
@@ -157,9 +160,11 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
           Place
         </Hint>
       )}
-      <Hint control={glyph("remove")} active={aim.brick}>
-        Remove
-      </Hint>
+      {mode === "play" && (
+        <Hint control={glyph("remove")} active={aim.brick}>
+          Remove
+        </Hint>
+      )}
       <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick || aim.ground}>
         <Pipette className="size-4" aria-label="Take its brick" />
       </Hint>
@@ -167,19 +172,6 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
         <Hint control={<Prompt binding={BINDINGS.brush} input={input} />} active>
           <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />
         </Hint>
-      )}
-      {mode === "design" && input === "pad" && (
-        <span className="flex items-center gap-1.5">
-          <Prompt binding={BINDINGS.zoomOut} input={input} />
-          <Prompt binding={BINDINGS.zoomIn} input={input} />
-          Zoom
-        </span>
-      )}
-      {mode === "design" && input === "keyboard-mouse" && (
-        <span className="flex items-center gap-1.5 text-text-secondary">
-          <ControlGlyph control={{ mouse: "right" }} /> drag to orbit · middle drag to slide · wheel or <Prompt binding={BINDINGS.zoomIn} input={input} />
-          <Prompt binding={BINDINGS.zoomOut} input={input} /> to zoom
-        </span>
       )}
     </div>
   );

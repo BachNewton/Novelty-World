@@ -18,7 +18,7 @@ import type { BrickPictures } from "../scene/brick-pictures";
 import type { Aim, GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
-import { ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, OthersHere } from "./hud";
+import { ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
 import { Picker } from "./picker";
 import { TouchControls } from "./touch-controls";
 
@@ -223,7 +223,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
       )}
 
       {overlay === "picker" && <Picker input={inputKind} pictures={pictures} onClose={() => setOverlay("none")} />}
-      {overlay === "menu" && <Menu name={world.name} players={snapshot.room.players} selfId={snapshot.room.selfId} input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
+      {overlay === "menu" && <Menu name={world.name} players={snapshot.room.players} selfId={snapshot.room.selfId} selfName={profile.name} input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
       {snapshot.gone !== null && <Gone name={world.name} by={snapshot.gone.by} input={inputKind} onLeave={onLeave} />}
     </div>
   );
@@ -284,15 +284,15 @@ function Gone({ name, by, input, onLeave }: { name: string; by: string | null; i
   );
 }
 
-/** The world's name and who else is in it, and the ways back to building and out to the lobby. */
-function Menu({ name, players, selfId, input, onResume, onLeave }: { name: string; players: readonly Player[]; selfId: string | null; input: InputKind; onResume: () => void; onLeave: () => void }) {
+/** The world's name and who is in it, and the ways back to building and out to the lobby. */
+function Menu({ name, players, selfId, selfName, input, onResume, onLeave }: { name: string; players: readonly Player[]; selfId: string | null; selfName: string; input: InputKind; onResume: () => void; onLeave: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   usePadNavigation(root, { reveal: input === "pad" });
   return (
     <div ref={root} className="absolute inset-0 z-20 flex items-center justify-center bg-surface-primary/60 p-4">
       <div role="dialog" aria-label="Menu" className={cn("flex w-72 max-w-full flex-col gap-2 rounded-lg border border-border-default bg-surface-secondary p-4")}>
         <h2 className="truncate text-lg font-bold text-text-primary">{name}</h2>
-        <OthersHere players={players} selfId={selfId} />
+        <PlayersHere players={players} selfId={selfId} selfName={selfName} />
         <Button data-pad-start="" data-pad-back="" onClick={onResume}>
           Back to building
         </Button>

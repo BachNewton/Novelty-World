@@ -66,9 +66,9 @@ test("a brick placed by one player appears for another, whose lobby saw it live,
 
   await listed.click();
   await entered(ben);
-  // Who else is here is in the menu.
+  // Who is here is in the menu, the player first.
   await ben.keyboard.press("Escape");
-  await expect(ben.getByRole("dialog", { name: "Menu" }).getByTestId("players")).toHaveAttribute("title", "Ada");
+  await expect(ben.getByRole("dialog", { name: "Menu" }).getByTestId("players")).toHaveAttribute("title", "Ben, Ada");
   await ben.waitForFunction(() => (window as unknown as Paged).__buildTogether?.bricks() === 1);
   await ben.waitForFunction(() => (window as unknown as Paged).__buildTogether?.remotes().some((r) => r.name === "Ada" && r.drawnAt !== null) === true);
 
