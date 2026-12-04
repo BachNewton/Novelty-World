@@ -53,7 +53,7 @@ async function asked(question: () => unknown): Promise<unknown> {
   }
 }
 
-interface UserAgentData {
+export interface UserAgentData {
   getHighEntropyValues(hints: string[]): Promise<Record<string, unknown>>;
 }
 

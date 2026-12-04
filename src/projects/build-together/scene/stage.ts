@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { disposeRenderer, forceWebGL } from "@/shared/lib/three/backend";
+import { disposeRenderer } from "@/shared/lib/three/backend";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { CascadedShadow } from "./cascades";
 
@@ -129,8 +129,10 @@ export class Stage {
   constructor(
     private readonly container: HTMLElement,
     onFailure: (message: string) => void,
+    /** Draws on the WebGL 2 backend from the start (`forceWebGL`). */
+    webgl: boolean,
   ) {
-    this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: forceWebGL() });
+    this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: webgl });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     // Hard shadows: one unfiltered depth comparison a pixel, crisp as the bricks are, where a filter blurs the edge.

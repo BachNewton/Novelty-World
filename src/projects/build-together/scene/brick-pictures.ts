@@ -61,7 +61,7 @@ export class BrickPictures {
   }
 
   static async create(): Promise<BrickPictures> {
-    const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: forceWebGL() });
+    const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: await forceWebGL() });
     let kit: BrickKit | null = null;
     try {
       renderer.setPixelRatio(1);

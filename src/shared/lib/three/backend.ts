@@ -1,18 +1,24 @@
 import type { WebGPURenderer } from "three/webgpu";
-import { recordGpuEvent, sendGpuReport } from "./gpu-log";
+import { recordGpuEvent, sendGpuReport, type UserAgentData } from "./gpu-log";
 
 /**
  * Whether a `WebGPURenderer` should skip WebGPU and draw on its WebGL 2 backend from the start: by choice, with
- * `?webgl` in the address, or in a browser where trying WebGPU breaks 3D for the page.
+ * `?webgl` in the address, or on an Xbox.
  */
-export function forceWebGL(): boolean {
-  return new URLSearchParams(window.location.search).has("webgl") || webGPUBreaksWebGL();
+export async function forceWebGL(): Promise<boolean> {
+  return new URLSearchParams(window.location.search).has("webgl") || (await onXbox());
 }
 
-// Edge on Xbox: merely trying WebGPU leaves the site with no WebGL 2 context either (getContext returns null), and
-// it stays that way until Edge is quit, so the fallback three.js makes after WebGPU fails can never succeed there.
-function webGPUBreaksWebGL(): boolean {
-  return navigator.userAgent.includes("Xbox");
+let xbox: Promise<boolean> | null = null;
+
+// Edge on Xbox offers WebGPU, which Microsoft doesn't support there and which half works: what it draws can't be
+// read back off its canvas, and a page's third WebGPU device takes the graphics down, after which Edge refuses the
+// site WebGL too until it is quit. three.js's fallback only covers a browser with no WebGPU, so this one is told
+// apart: its user agent is a Windows PC's, and only the client hints' model says Xbox.
+function onXbox(): Promise<boolean> {
+  const { userAgentData } = navigator as Navigator & { userAgentData?: UserAgentData };
+  xbox ??= userAgentData?.getHighEntropyValues(["model"]).then((hints) => hints.model === "Xbox") ?? Promise.resolve(false);
+  return xbox;
 }
 
 /** How many renderers this page load has started, for the GPU log. */

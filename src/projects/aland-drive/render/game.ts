@@ -1,5 +1,4 @@
 import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicNodeMaterial, NoColorSpace, Object3D, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, RGBAFormat, Scene, Sphere, TimestampQuery, Vector2, Vector3, WebGPURenderer, type Node, type Texture } from "three/webgpu";
-import { forceWebGL } from "@/shared/lib/three/backend";
 import { all, attribute, cameraPosition, dFdx, dFdy, exp, float, Fn, fwidth, greaterThanEqual, If, int, ivec2, lessThan, max, mix, positionGeometry, positionWorld, select, smoothstep, texture, textureLoad, varying, vec2, vec3 } from "three/tsl";
 import { sharedUniform } from "../art/shared-uniform";
 import { themeColor } from "@/shared/lib/three/theme-color";
@@ -789,7 +788,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     console.error(error);
     events.onFailure(error);
   };
-  const renderer = new WebGPURenderer({ antialias: true, reversedDepthBuffer: true, trackTimestamp: true, forceWebGL: forceWebGL() });
+  const renderer = new WebGPURenderer({ antialias: true, reversedDepthBuffer: true, trackTimestamp: true });
   // three's own handler only logs and stops drawing: the drive would carry on counting frames on a dead device.
   const threeDeviceLost = renderer.onDeviceLost.bind(renderer);
   let gpuLost = false;

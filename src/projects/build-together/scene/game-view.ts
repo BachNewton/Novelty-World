@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
-import { startRenderer } from "@/shared/lib/three/backend";
+import { forceWebGL, startRenderer } from "@/shared/lib/three/backend";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../chase";
 import { actsIn, type Action, type Mode, type View } from "../controls";
@@ -138,7 +138,7 @@ export async function createGameView(
   options: { session: WorldSession; character: string; events: GameViewEvents },
 ): Promise<GameView> {
   const { events } = options;
-  const stage = new Stage(container, events.onFailure);
+  const stage = new Stage(container, events.onFailure, await forceWebGL());
   const characters = new CharacterLibrary();
   let kit: BrickKit | null = null;
   try {

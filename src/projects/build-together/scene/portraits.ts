@@ -15,7 +15,7 @@ const WIDTH = 160;
 const HEIGHT = 200;
 
 export async function drawPortraits(characters = new CharacterLibrary()): Promise<Map<string, string>> {
-  const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: forceWebGL() });
+  const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: await forceWebGL() });
   renderer.setPixelRatio(1);
   renderer.setSize(WIDTH, HEIGHT);
   renderer.toneMapping = THREE.NeutralToneMapping;

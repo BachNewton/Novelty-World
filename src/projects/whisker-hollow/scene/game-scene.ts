@@ -1,5 +1,4 @@
 import * as THREE from "three/webgpu";
-import { forceWebGL } from "@/shared/lib/three/backend";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { themeColor } from "@/shared/lib/three/theme-color";
 import { heightOf, speciesOrThrow } from "../cast";
@@ -105,7 +104,7 @@ export class GameScene {
     private readonly callbacks: SceneCallbacks,
     private readonly overview: boolean,
   ) {
-    this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: forceWebGL() });
+    this.renderer = new THREE.WebGPURenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
