@@ -39,6 +39,10 @@ const USAGE: &str = "usage:
                     [--players P] [--turns T] [--workers W]
                                                  the searcher alone among the field: its wins, and its
                                                  search's overrules and rows of the net
+  risk-native lookahead-requests --bot <label> --field <label> --seed S --players P --turns A-B --out <file.json>
+                                                 the lone seat 0's decisions in its turns A to B, as
+                                                 requests a WebAssembly host asks (`serve::decide_once`)
+  risk-native decide-file <requests.json>        answer every request, timing the answers alone, as JSON
   risk-native sweep-report <results.jsonl...> [--json <out.json>]
                                                  sum sweep results by point: cap rates, win shares, Elo";
 
@@ -68,6 +72,8 @@ fn main() -> ExitCode {
         Some("sweep-report") if args.len() > 1 => sweep::report(&args[1..]),
         Some("net-bench") => net_bench(&args[1..]),
         Some("lookahead-stats") => lookahead::stats(&args[1..]),
+        Some("lookahead-requests") => lookahead::requests(&args[1..]),
+        Some("decide-file") if args.len() == 2 => lookahead::decide_file(&args[1]),
         _ => Err(USAGE.to_string()),
     };
     match result {

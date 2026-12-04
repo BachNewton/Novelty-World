@@ -62,8 +62,24 @@ Checked by crate tests (`native/src/bots/lookahead_v1/tests.rs`): searching noth
 
 | # | Prediction | Confidence |
 |---|---|---|
-| 5 | At K 3, R 6, margin 0.02, the `own` leaf, cap 350, the search overrules t4c's first choice at 15% to 25% of searched decisions (the GPU tool: 18.7%) | 75% |
-| 6 | It spends 340 to 410 rows of the net a searched decision (the GPU tool: 373.9) | 75% |
+| 5 | At K 3, R 6, margin 0.02, the `own` leaf, cap 350, the search overrules t4c's first choice at 15% to 25% of searched decisions (the GPU tool: 18.7%) | 75%: **failed**, 8.9% |
+| 6 | It spends 340 to 410 rows of the net a searched decision (the GPU tool: 373.9) | 75%: **failed**, 223.5 |
+
+### Milestone 2, read
+
+`risk-native lookahead-stats --bot 'lookahead-v1~{"cap":350}' --field 'lookahead-v1~{"skipMass":0,"cap":350}' --players 5 --seeds lk-stats --count 10 --turns 350`, beside the GPU tool's `p70-t4c-own` (512 games), each a game's figures:
+
+| | Native, 10 games | GPU tool, 512 games |
+|---|---|---|
+| Attack decisions searched | 84, 26.5% overruled | 83, 26.4% overruled |
+| Reinforce decisions searched | 321, 4.2% overruled | 112, 13.0% overruled |
+| Overrules a game, reinforce and attack | 13.6 and 22.2 | 14.6 and 21.9 |
+| Rows a searched decision (rollouts, leaves) | 223.5 (214.0, 9.6) | 373.9 (359.5, 14.4) |
+| The lone seat's wins | 5 of 10 | 35.8% of 483 |
+
+The attack search reads as the GPU tool's. The reinforce search overrules as often a game but makes three times the decisions, so its share of overrules and its rows a decision both read low; 5 and 6 fail on that, not on the attack search. The raw net makes 77 reinforce decisions a game natively, the GPU's raw seat 78, so it is the search's own choices: in a traced game, overrules to half a phase's armies (or one) leave armies to place, and the raw first choice on the rest tends to place in halves again, about six placements a turn where the GPU's searcher makes two or three. Why the GPU tool's searcher picks those halves less often is not found: the candidate grid, the margin, the leaf and the scores read the same in the two codes, and the GPU's readings ran its net in bf16. Reading 1 says whether the gain survives it; if 7 fails, the two searches are compared on the same positions, decision by decision, first.
+
+The trace also showed the common random numbers at work: two placements on neighbouring territories of a held continent, marched to the same front in the same dice, reach the same state in five copies of six, so their means are equal to the bit.
 
 ## Milestone 3: measuring it
 

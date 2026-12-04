@@ -129,3 +129,82 @@ pub fn stats(args: &[String]) -> Result<(), String> {
     );
     Ok(())
 }
+
+/// The searcher's decisions in some of its turns, as requests (`serve::once_request`): seat 0 is
+/// the searcher, the rest the field, and every decision of seat 0's turns from A to B is kept.
+pub fn requests(args: &[String]) -> Result<(), String> {
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let bot = flag("--bot").ok_or("lookahead-requests needs --bot")?;
+    let field = flag("--field").ok_or("lookahead-requests needs --field")?;
+    let seed = flag("--seed").ok_or("lookahead-requests needs --seed")?;
+    let out = flag("--out").ok_or("lookahead-requests needs --out")?;
+    let players: usize = flag("--players")
+        .map_or(Ok(5), |p| p.parse())
+        .map_err(|e| format!("--players: {e}"))?;
+    let turns = flag("--turns").ok_or("lookahead-requests needs --turns A-B")?;
+    let (a, b) = turns.split_once('-').ok_or("--turns is A-B")?;
+    let (a, b): (u32, u32) = (
+        a.parse().map_err(|_| "--turns A")?,
+        b.parse().map_err(|_| "--turns B")?,
+    );
+    let searcher = bots::bot(&bot).ok_or_else(|| format!("no native bot \"{bot}\""))?;
+    let rest = bots::bot(&field).ok_or_else(|| format!("no native bot \"{field}\""))?;
+    let mut kept = Vec::new();
+    drive(
+        &seed,
+        players,
+        b,
+        |_, input| {
+            if input.seat == 0 {
+                if (a..=b).contains(&input.view.turn) {
+                    kept.push(risk_native::serve::once_request(&bot, input));
+                }
+                Ok(searcher.decide(input))
+            } else {
+                Ok(rest.decide(input))
+            }
+        },
+        |_| {},
+    )?;
+    std::fs::write(
+        &out,
+        serde_json::to_string(&kept).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "{} decisions of seat 0 in turns {a} to {b} -> {out}",
+        kept.len()
+    );
+    Ok(())
+}
+
+/// Answers every request of a file in order, timing the answers alone (the file read and parsed
+/// first): `{"answers": [...], "seconds": s}`.
+pub fn decide_file(path: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    let requests: Vec<serde_json::Value> =
+        serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let texts: Vec<String> = requests.iter().map(|r| r.to_string()).collect();
+    let mut seated = std::collections::HashMap::new();
+    // The net is read before the clock starts, as a host loads its module first.
+    if let Some(first) = requests.first() {
+        let label = first["label"].as_str().ok_or("a request has no label")?;
+        seated.insert(label.to_string(), bots::bot(label).ok_or("no such bot")?);
+    }
+    let started = std::time::Instant::now();
+    let answers = texts
+        .iter()
+        .map(|t| risk_native::serve::decide_once(t, &mut seated))
+        .collect::<Result<Vec<_>, _>>()?;
+    let seconds = started.elapsed().as_secs_f64();
+    println!(
+        "{}",
+        serde_json::json!({ "answers": answers, "seconds": seconds })
+    );
+    Ok(())
+}

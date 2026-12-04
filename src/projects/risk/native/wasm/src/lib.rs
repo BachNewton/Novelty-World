@@ -9,6 +9,8 @@ use std::cell::RefCell;
 thread_local! {
     static ANSWER: RefCell<String> = const { RefCell::new(String::new()) };
     static BENCH: RefCell<Option<(Net, Vec<BenchPosition>)>> = const { RefCell::new(None) };
+    static SEATED: RefCell<std::collections::HashMap<String, Box<dyn risk_native::bot::Bot>>> =
+        RefCell::new(std::collections::HashMap::new());
 }
 
 /// A buffer of `len` bytes the host writes into, freed by the call it is handed to.
@@ -103,4 +105,22 @@ pub extern "C" fn bench_run(batch: usize) -> f64 {
         let (net, positions) = b.as_ref().expect("bench_load first");
         run(net, positions, batch)
     })
+}
+
+/// One decision (`serve::decide_once`): the input is its request, the answer `{"move", "work"}`
+/// or `{"error"}`. Bots stay seated between calls, so a net is read once.
+///
+/// # Safety
+/// `at` and `len` are a buffer from `alloc`, filled by the host.
+#[no_mangle]
+pub unsafe extern "C" fn decide(at: *mut u8, len: usize) {
+    let request = take(at, len);
+    let out = SEATED.with(|s| risk_native::serve::decide_once(&request, &mut s.borrow_mut()));
+    answer(
+        match out {
+            Ok(v) => v,
+            Err(e) => serde_json::json!({ "error": e }),
+        }
+        .to_string(),
+    );
 }

@@ -133,3 +133,65 @@ fn the_wasm32_build_computes_the_native_builds_bits() {
         }
     }
 }
+
+/// The search makes the native build's moves in the wasm32 build: the same decisions of a game
+/// asked of both, the move and the rows of the net it cost.
+#[test]
+fn the_wasm32_build_makes_the_native_builds_moves() {
+    use risk_native::engine::Options;
+    use risk_native::serve::{decide_once, once_request};
+    let module = build_wasm();
+    let raw = risk_native::bots::bot(r#"lookahead-v1~{"skipMass":0}"#).unwrap();
+    let mut requests = Vec::new();
+    risk_native::runner::drive(
+        "wasm-moves",
+        5,
+        150,
+        |decision, input| {
+            let searched = matches!(input.options, Options::Reinforce(_) | Options::Attack(_));
+            if input.seat == 0
+                && searched
+                && input.view.turn > 6
+                && decision % 3 == 0
+                && requests.len() < 6
+            {
+                let label = if requests.len() < 2 {
+                    "lookahead-v1"
+                } else {
+                    r#"lookahead-v1~{"k":2,"r":3}"#
+                };
+                requests.push(once_request(label, input));
+            }
+            Ok(raw.decide(input))
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(requests.len(), 6);
+    let mut seated = std::collections::HashMap::new();
+    let native: Vec<serde_json::Value> = requests
+        .iter()
+        .map(|r| decide_once(&r.to_string(), &mut seated).unwrap())
+        .collect();
+    let file = std::env::temp_dir().join(format!("wasm-moves-{}.json", std::process::id()));
+    std::fs::write(&file, serde_json::to_string(&requests).unwrap()).unwrap();
+    let out = Command::new("node")
+        .arg(native_dir().join("wasm/host.mjs"))
+        .arg(&module)
+        .arg("decide")
+        .arg(&file)
+        .output()
+        .expect("node runs");
+    std::fs::remove_file(&file).unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let wasm: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(
+        native.iter().any(|a| a["work"].as_u64() > Some(1)),
+        "some decision was searched: {native:?}"
+    );
+    assert_eq!(wasm, native);
+}

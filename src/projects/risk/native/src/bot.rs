@@ -22,4 +22,10 @@ pub struct BotInput<'a> {
 
 pub trait Bot {
     fn decide(&self, input: &BotInput) -> Move;
+
+    /// The work a bot with a work budget has spent so far, in its own unit (lookahead-v1's: rows of
+    /// the net); None for a bot without one.
+    fn work(&self) -> Option<u64> {
+        None
+    }
 }

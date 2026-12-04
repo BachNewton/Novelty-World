@@ -287,6 +287,11 @@ struct Copy {
 }
 
 impl Bot for LookaheadV1 {
+    fn work(&self) -> Option<u64> {
+        let t = self.tally.borrow();
+        Some(t.rows_decision + t.rows_rollout + t.rows_leaf)
+    }
+
     fn decide(&self, input: &BotInput) -> Move {
         let k = &self.knobs;
         let net = &*self.net;
