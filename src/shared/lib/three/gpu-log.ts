@@ -27,7 +27,7 @@ export function recordGpuEvent(renderer: string, kind: GpuEvent["kind"], detail:
   appStorage.set(KEY, [...gpuLog(), event].slice(-KEEP));
 }
 
-/** Sends the log to the site with `reason`, answering with the report's number. */
+/** Sends the log to the site with `reason` and what the device says it is, answering with the report's number. */
 export async function sendGpuReport(reason: string): Promise<number> {
   const response = await fetch("/api/gpu-report", {
     method: "POST",
@@ -35,11 +35,59 @@ export async function sendGpuReport(reason: string): Promise<number> {
     body: JSON.stringify({
       reason,
       screen: { width: window.innerWidth, height: window.innerHeight, pixelRatio: window.devicePixelRatio },
-      webgpu: "gpu" in navigator,
+      device: await deviceInfo(),
       events: gpuLog(),
     }),
   });
   const body = (await response.json()) as { id?: number; error?: string };
   if (!response.ok || body.id === undefined) throw new Error(`the GPU report wasn't kept: ${body.error ?? response.statusText}`);
   return body.id;
+}
+
+/** What a part of the device info said, or why it couldn't say. */
+async function asked(question: () => unknown): Promise<unknown> {
+  try {
+    return await question();
+  } catch (error) {
+    return `couldn't ask: ${error instanceof Error ? error.message : String(error)}`;
+  }
+}
+
+interface UserAgentData {
+  getHighEntropyValues(hints: string[]): Promise<Record<string, unknown>>;
+}
+
+interface WebGPUAdapter {
+  info: { vendor: string; architecture: string; device: string; description: string };
+}
+
+/**
+ * What the device says it is, beyond a user agent that can hide it (Edge on Xbox gives a Windows PC's): the user
+ * agent's client hints, the WebGPU adapter and the WebGL renderer, each the GPU's own name where the browser tells it.
+ */
+async function deviceInfo(): Promise<Record<string, unknown>> {
+  const { userAgentData } = navigator as Navigator & { userAgentData?: UserAgentData };
+  // The installed WebGPU typings declare `gpu` on every navigator and an adapter without `info`; browsers differ on both.
+  const { gpu } = navigator as unknown as { gpu?: { requestAdapter(): Promise<WebGPUAdapter | null> } };
+  return {
+    userAgentHints: await asked(() =>
+      userAgentData?.getHighEntropyValues(["platform", "platformVersion", "model", "architecture", "bitness", "formFactors", "fullVersionList"]) ?? "none",
+    ),
+    webgpuAdapter: await asked(async () => {
+      if (gpu === undefined) return "no WebGPU";
+      const adapter = await gpu.requestAdapter();
+      if (adapter === null) return "no adapter";
+      const { vendor, architecture, device, description } = adapter.info;
+      return { vendor, architecture, device, description };
+    }),
+    webglRenderer: await asked(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      if (gl === null) return "no WebGL 2 context";
+      const names = gl.getExtension("WEBGL_debug_renderer_info");
+      const said = names === null ? { renderer: gl.getParameter(gl.RENDERER) as unknown } : { vendor: gl.getParameter(names.UNMASKED_VENDOR_WEBGL) as unknown, renderer: gl.getParameter(names.UNMASKED_RENDERER_WEBGL) as unknown };
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return said;
+    }),
+    cores: navigator.hardwareConcurrency,
+  };
 }
