@@ -1,7 +1,7 @@
 """Can a net learn what a search sees? (`ideas/learned-bot.md`, q1.)
 
     python -m riskgpu.selfplay.qfit --data runs/search-records/e2 --ckpt runs/selfplay/d0/snap-300.pt
-        [--key runs/readings4/rep-e2.pt] [--epochs 8] [--out qfit.json]
+        [--key runs/readings4/rep-e2.pt] [--epochs 8] [--out qfit.json] [--save-head head.pt]
 
 run from `src/projects/risk/gpu/`. A measuring tool: it trains nothing that plays.
 
@@ -76,6 +76,17 @@ def candidate_features(net, t: torch.Tensor, main: torch.Tensor, amount: torch.T
     return torch.cat([src_tok, dst_tok, kind, amt, lp], -1)
 
 
+def features(net, t: torch.Tensor, main: torch.Tensor, amount: torch.Tensor, p_main: torch.Tensor,
+             p_amount: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """`(state [N, 2 * width], cand [N, K, 2 * width + PRIOR])` in half precision, what a head reads,
+    from the trunk's tokens `t` and the candidates as the search's grid holds them: the one path for
+    the fit's rows and for a head picking in play (`search.py --head`)."""
+    t = t.float()
+    state = torch.cat([t[:, -1], t[:, TERRITORIES]], 1).half()
+    cand = candidate_features(net, t, main.to(torch.int64), amount.to(torch.int64), p_main.float(), p_amount.float())
+    return state, cand.half()
+
+
 @torch.no_grad()
 def extract(net, data: Recording, idx: torch.Tensor, board: Board, device: str, chunk: int, cands: dict | None = None):
     """`(state [N, 2 * width], cand [N, K, 2 * width + PRIOR])` in half precision on the device, for
@@ -86,11 +97,10 @@ def extract(net, data: Recording, idx: torch.Tensor, board: Board, device: str, 
         b = data.inputs(part, board, device, net.clock)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             t = net.trunk(b["node"], b["slot"], b["glob"])
-        t = t.float()
         x = b["x"] if cands is None else {k: v[at:at + chunk].to(device) for k, v in cands.items()}
-        states.append(torch.cat([t[:, -1], t[:, TERRITORIES]], 1).half())
-        feats.append(candidate_features(net, t, x["cand_main"].to(torch.int64), x["cand_amount"].to(torch.int64),
-                                        x["p_main"].float(), x["p_amount"].float()).half())
+        state, cand = features(net, t, x["cand_main"], x["cand_amount"], x["p_main"], x["p_amount"])
+        states.append(state)
+        feats.append(cand)
     return torch.cat(states), torch.cat(feats)
 
 
@@ -110,6 +120,18 @@ class Head(nn.Module):
             x = cand[..., 2 * self.width:]
         f = self.net(x.float())[..., 0]
         return f[:, 1:] - f[:, :1]
+
+
+def save_head(path: str, head: Head, meta: dict) -> None:
+    torch.save({"head": head.state_dict(), "width": head.width, "tokens": head.tokens,
+                "hidden": head.net[0].out_features, **meta}, path)
+
+
+def load_head(path: str, device: str) -> Head:
+    saved = torch.load(path, map_location=device, weights_only=False)
+    head = Head(saved["width"], saved["tokens"], saved["hidden"]).to(device)
+    head.load_state_dict(saved["head"])
+    return head.eval().requires_grad_(False)
 
 
 def picks(pred: torch.Tensor, ok: torch.Tensor, threshold: float) -> torch.Tensor:
@@ -218,7 +240,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--limit", type=int, default=0, help="at most this many training decisions (0: all)")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--out", default="")
+    p.add_argument("--save-head", default="", help="keep the tokens head's weights here, for `search.py --head`")
     args = p.parse_args(argv)
+    assert not args.save_head or "tokens" in args.features.split(","), "--save-head keeps the tokens head"
     assert torch.cuda.is_available(), "qfit runs on the GPU: is it there?"
     device = "cuda"
     started = time.time()
@@ -292,6 +316,9 @@ def main(argv: list[str] | None = None) -> int:
         if name != "trunk":
             head = fit(tr_state, tr_cand, tr_gap, tr_ok, net.width, name == "tokens", args.epochs, args.batch, args.lr,
                        args.seed, args.hidden, args.decay, each_epoch)
+            if name == "tokens" and args.save_head:
+                save_head(args.save_head, head, {"data": args.data, "ckpt": args.ckpt, "seed": args.seed,
+                                                 "fit": int(train_idx.shape[0])})
         pred = predict(head, he_state, he_cand)
         zero = float(((he_gap ** 2) * he_ok).sum() / he_ok.sum())
         mse = float((((pred - he_gap) ** 2) * he_ok).sum() / he_ok.sum())

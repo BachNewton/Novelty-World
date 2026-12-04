@@ -65,6 +65,12 @@ games, the share of searched decisions where the search overruled the first choi
 kind), and the work: the rows the network's trunk ran on (the real games', the rollouts' and the
 leaves').
 
+**A head as the picker** (`--head`, `ideas/learned-bot.md`, prediction 84): a head `qfit.py` fitted to
+a recording of this search on `--ckpt` scores the same candidates, its rows built by `qfit.py`'s own
+code, and the searching seat plays a rival it scores more than `--head-threshold` above the first
+choice, otherwise the first choice. No rollouts are played; the decisions it considers and overrules
+are reported as a search's. `--head-threshold inf` overrules nothing: the raw net, the control.
+
 **Stopping and going on.** A searched reading plays for hours, so with `--out` the run's place (the
 games, the turn logs, both generators, the tallies so far) is saved beside it every
 `--save-minutes`, and `--resume` goes on from it to exactly the result an unbroken run gives. A
@@ -288,8 +294,10 @@ class Work:
 
 class Searcher:
     def __init__(self, net: Net, board: Board, tables: BlitzTables, cfg: SearchConfig, device: str,
-                 raw_net: Net | None = None):
+                 raw_net: Net | None = None, head=None, head_threshold: float = 0.005):
         self.net, self.board, self.tables, self.cfg, self.device = net, board, tables, cfg, device
+        # A head fitted by `qfit.py` picks among the candidates in place of the rollouts.
+        self.head, self.head_threshold = head, head_threshold
         # The network the raw seats play; the search's own copies still model every seat with `net`.
         self.raw_net = net if raw_net is None else raw_net
         self.leaf_turns = cfg.leaf_turns()
@@ -368,23 +376,27 @@ class Searcher:
         for at in range(0, todo.shape[0], per):
             idx = todo[at:at + per]
             cand, cand_ok, grid = self.candidates(s.select(idx), o.select(idx), x[idx], z[idx], first[idx])
-            sub, sublog = s.select(idx), log.select(idx)
-            vals = self.score(sub, sublog, places[idx], in_game[idx], base[idx], decision[idx], cand, cand_ok)
             same = (cand == first[idx][:, None, :]).all(2)
-            count = torch.full((idx.shape[0],), cfg.r, dtype=torch.int64, device=self.device)
-            if cfg.r_max is None:
-                means = torch.where(cand_ok, vals.mean(2), -math.inf)
+            if self.head is not None:
+                pick = self.head_pick(x[idx], grid, cand_ok)
+                vals = count = means = None
             else:
-                vals, count = self.extend(sub, sublog, places[idx], in_game[idx], base[idx], decision[idx], cand,
-                                          cand_ok, same, vals)
-                means = torch.where(cand_ok, vals.sum(2) / count[:, None], -math.inf)
-            self.rollouts += int((cand_ok * count[:, None]).sum())
-            best = means.argmax(1)
-            better = means.gather(1, best[:, None])[:, 0] > means[:, 0] + cfg.margin
-            pick = torch.where(better, best, 0)
+                sub, sublog = s.select(idx), log.select(idx)
+                vals = self.score(sub, sublog, places[idx], in_game[idx], base[idx], decision[idx], cand, cand_ok)
+                count = torch.full((idx.shape[0],), cfg.r, dtype=torch.int64, device=self.device)
+                if cfg.r_max is None:
+                    means = torch.where(cand_ok, vals.mean(2), -math.inf)
+                else:
+                    vals, count = self.extend(sub, sublog, places[idx], in_game[idx], base[idx], decision[idx], cand,
+                                              cand_ok, same, vals)
+                    means = torch.where(cand_ok, vals.sum(2) / count[:, None], -math.inf)
+                self.rollouts += int((cand_ok * count[:, None]).sum())
+                best = means.argmax(1)
+                better = means.gather(1, best[:, None])[:, 0] > means[:, 0] + cfg.margin
+                pick = torch.where(better, best, 0)
             moves[idx] = cand[torch.arange(idx.shape[0], device=self.device), pick]
             # A candidate may decode to the first choice's own move (two buckets of one count).
-            better = better & (moves[idx] != first[idx]).any(1)
+            better = (pick > 0) & (moves[idx] != first[idx]).any(1)
             for k, name in KIND_NAMES.items():
                 mine = kind[idx] == k
                 self.searched[name] += int(mine.sum())
@@ -399,6 +411,13 @@ class Searcher:
             detail["count"].append(count)
             detail["same"].append(same)
         return moves, detail
+
+    def head_pick(self, x: torch.Tensor, grid: dict, cand_ok: torch.Tensor) -> torch.Tensor:
+        """`[E]`: the candidate the head picks, 0 the first choice: its rows built and scored as
+        `qfit.py` builds and scores its held-out ones."""
+        from .qfit import features, picks
+        state, cand = features(self.net, x, grid["main"], grid["amount"], grid["p_main"], grid["p_amount"])
+        return picks(self.head(state, cand), cand_ok[:, 1:] & cand_ok[:, :1], self.head_threshold)
 
     def extend(self, s: State, log: TurnLog, places, in_game, base, decision, cand: torch.Tensor, cand_ok: torch.Tensor,
                same: torch.Tensor, vals: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -584,6 +603,7 @@ class Searcher:
         cfg, dev = self.cfg, self.device
         g = len(seeds)
         assert recorder is None or (saver is None and resume is None), "a recording isn't saved part way"
+        assert recorder is None or self.head is None, "a head's picks have no rollouts to record"
         s = new_games(seeds, [players] * g if isinstance(players, int) else list(players), self.board, dev)
         log = TurnLog.empty(g, dev)
         places = torch.ones(g, MAX_SEATS, dtype=torch.int64, device=dev)
@@ -718,9 +738,9 @@ def file_digest(path: str) -> str:
 
 def reading(net: Net, board: Board, tables: BlitzTables, cfg: SearchConfig, device: str, games: int,
             mixtures: list[str], raw: str, players: int = 5, progress: bool = False, raw_net: Net | None = None,
-            saver: SaveFile | None = None, resume: dict | None = None) -> dict:
+            saver: SaveFile | None = None, resume: dict | None = None, head=None, head_threshold: float = 0.005) -> dict:
     seeds, searcher, spans = seating(mixtures, games, players)
-    s = Searcher(net, board, tables, cfg, device, raw_net)
+    s = Searcher(net, board, tables, cfg, device, raw_net, head, head_threshold)
     result = s.play(seeds, players, searcher, raw == "argmax", progress, saver=saver, resume=resume)
     wall = result["wall"]
     winner = result["winner"]
@@ -805,6 +825,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--save-minutes", type=float, default=10,
                    help="with --out, the run's place is saved beside it (<out>.resume.pt) this often")
     p.add_argument("--resume", action="store_true", help="go on from the place saved beside --out")
+    p.add_argument("--head", default="",
+                   help="a head `qfit.py --save-head` kept, fitted on --ckpt: it picks among the candidates, no rollouts")
+    p.add_argument("--head-threshold", type=float, default=0.005,
+                   help="with --head, how far a rival's score must beat the first choice's (inf: the control)")
     args = p.parse_args(argv)
     assert args.out or not args.resume, "--resume reads the place saved beside --out: name it"
 
@@ -834,16 +858,28 @@ def main(argv: list[str] | None = None) -> int:
     tables.scaled_oversize = True
     net = load_net(args.ckpt, board, device)
     raw_net = load_net(args.raw_ckpt, board, device) if args.raw_ckpt else None
-    out = {"ckpt": args.ckpt, "raw_ckpt": args.raw_ckpt or args.ckpt, "device": str(torch.device(device)), "config": asdict(cfg), "games": args.games,
-           "mixtures": mixtures, "readings": [],
+    head = None
+    if args.head:
+        from .qfit import load_head
+        head = load_head(args.head, device)
+    out = {"ckpt": args.ckpt, "raw_ckpt": args.raw_ckpt or args.ckpt,
+           "device": torch.cuda.get_device_name(device) if device == "cuda" else device, "config": asdict(cfg),
+           "games": args.games, "mixtures": mixtures, "readings": [],
            "leaf_note": OWN_LEAF if cfg.leaf == "own" else OTHER_LEAF.format(leaf=cfg.leaf)}
+    if head is not None:
+        out.update({"head": args.head, "head_threshold": args.head_threshold,
+                    "leaf_note": f"--head {args.head}: it picks among the candidates over {args.head_threshold}, no rollouts"})
     if cfg.hidden == "real":
         out["warning"] = "hidden=real: copies hold the real other hands and deck order (optimistic)"
     saver, saved = None, None
     if args.out:
         # What the run is asked: every argument that changes its games, and the nets' own bytes.
-        asked = {k: v for k, v in vars(args).items() if k not in ("progress", "out", "save_minutes", "resume", "threads")}
+        # A run without a head asks what it always did, so places saved before `--head` existed still resume.
+        unasked = ("progress", "out", "save_minutes", "resume", "threads") + (() if args.head else ("head", "head_threshold"))
+        asked = {k: v for k, v in vars(args).items() if k not in unasked}
         key = {**asked, "ckpt_sha": file_digest(args.ckpt), "raw_ckpt_sha": file_digest(args.raw_ckpt) if args.raw_ckpt else ""}
+        if args.head:
+            key["head_sha"] = file_digest(args.head)
         saver = SaveFile(args.out + ".resume.pt", args.save_minutes * 60, key)
         if args.resume:
             saved = saver.load()
@@ -861,7 +897,8 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             resume = saved["place"] if saved is not None and i == len(saved["readings"]) else None
             out["readings"].append(reading(net, board, tables, cfg, device, args.games, mixtures, raw,
-                                           progress=args.progress, raw_net=raw_net, saver=saver, resume=resume))
+                                           progress=args.progress, raw_net=raw_net, saver=saver, resume=resume,
+                                           head=head, head_threshold=args.head_threshold))
     print(json.dumps(out, indent=1))
     print_table(out)
     if args.out:
