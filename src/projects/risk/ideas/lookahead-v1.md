@@ -109,6 +109,8 @@ The readings, in order, each on Actions. Their predictions are written here befo
 | 12 | The curve's base: raw t4c alone among four learned-v3.1, cap 600, wins 22% to 31% (alone among four d4-500 at the GPU's cap of 600 the same seat read 26.5%) | 60% |
 | 13 | The searcher at R 6 alone among four learned-v3.1, cap 600: 35% or more, a seat's step over par | 55% |
 | 14 | R 12 reads 3 points or more above R 6 (the GPU tool's R 24 against R 6 is p73, not yet read) | 35% |
+| 15 | Six candidates by 6 rollouts with no margin (`lookahead-v1~{"k":6,"margin":0,"cap":350}`), alone among four raw t4c at cap 350, reads 3 points or more above reading 1's three by 6 (on `learned-bot.md`'s key of fixed positions six by 6 keeps 4.09 thousandths of a game a searched decision where three by 6 keeps 2.63, and dropping the margin adds 0.2) | 50% |
+| 16 | The same arm alone among four learned-v3.1 in the crate, cap 600, reads 3 points or more above the curve's R 6 | 45% |
 
 What follows: 7 failing says the port's search is not the GPU tool's, and the two are compared decision by decision before anything else is read. 8 failing with 7 holding says the gain leans on opponents that don't search, and a seat's case rests on the bots it would meet. 9 and 10 holding make it a candidate for a seat, and the owner's ruling, with its runtime (milestone 4) beside it; 9 failing while 10 holds says the search gains against weaker bots and not against the net it improves on at a long cap, and the cap's part in it (the clock) is read first.
 
