@@ -43,19 +43,24 @@ export type Step =
 export const COMMIT_ATTEMPTS = 8;
 
 export async function commit(store: RowStore, id: string, step: (row: GameRow) => Step): Promise<Response> {
+  return (await commitStep(store, id, step)).response;
+}
+
+/** `commit`, saying also whether it wrote: false when the step left the row as it was or was rejected. */
+async function commitStep(store: RowStore, id: string, step: (row: GameRow) => Step): Promise<{ response: Response; wrote: boolean }> {
   for (let attempt = 0; attempt < COMMIT_ATTEMPTS; attempt++) {
     const row = await store.read(id);
-    if (!row) return { ok: false, reason: GONE, row: null };
+    if (!row) return { response: { ok: false, reason: GONE, row: null }, wrote: false };
     const next = step(row);
-    if (next.kind === "rejected") return { ok: false, reason: next.reason, row };
-    if (next.kind === "unchanged") return { ok: true, row };
+    if (next.kind === "rejected") return { response: { ok: false, reason: next.reason, row }, wrote: false };
+    if (next.kind === "unchanged") return { response: { ok: true, row }, wrote: false };
     if (next.kind === "removed") {
       const removed = await store.remove(id, row.version);
-      if (removed) return { ok: true, row: removed };
+      if (removed) return { response: { ok: true, row: removed }, wrote: true };
       continue;
     }
     const written = await store.write(id, row.version, next.change, next.answer);
-    if (written) return { ok: true, row: written };
+    if (written) return { response: { ok: true, row: written }, wrote: true };
   }
   throw new Error(`Game ${id}: lost the write race ${COMMIT_ATTEMPTS.toString()} times running`);
 }
@@ -202,9 +207,12 @@ export const DRIVE_MS = 150_000;
 /**
  * Plays the bot seats while the game waits on one. Idempotent: it acts only
  * on the decision pending, and its answer names it, so a drive that runs
- * twice, or alongside another, only ever lands one answer per decision. Each
- * bot sees only what its seat may know (`botInput`): the game's history is
- * replayed from the move log once per drive, then grown by each answer it lands.
+ * twice, or alongside another, only ever lands one answer per decision. A
+ * drive whose answer another drive landed first stops there: only a drive
+ * answers a bot's decision, so that one is running and plays on, and two
+ * would only make every later decision twice. Each bot sees only what its
+ * seat may know (`botInput`): the game's history is replayed from the move
+ * log once per drive, then grown by each answer it lands.
  *
  * A bot's illegal move is a bug in the bot, and the drive fails loudly on it:
  * a bot is deterministic, so asking it again gives the same move, and playing
@@ -231,9 +239,10 @@ export async function drive(deps: Pick<ServerDeps, "engine" | "store" | "now">, 
     if (!tried.ok) {
       throw new Error(`Risk game ${id}: bot "${controller.bot}" at seat ${seat.toString()} made an illegal move at decision ${game.decision.toString()} (${tried.reason}): ${JSON.stringify(answer.move)}`);
     }
-    const result = await commit(store, id, (current) => answerStep(engine, current, answer));
-    // Rejected only because the decision moved on (another drive answered it): read again.
-    if (!result.ok && result.reason !== STALE_DECISION) throw new Error(`Risk game ${id}: the bot's move was rejected: ${result.reason}`);
+    const { response, wrote } = await commitStep(store, id, (current) => answerStep(engine, current, answer));
+    if (!response.ok && response.reason !== STALE_DECISION) throw new Error(`Risk game ${id}: the bot's move was rejected: ${response.reason}`);
+    // Not this drive's write: the decision was already answered, by another drive.
+    if (!wrote) return "done";
   }
   return "more";
 }

@@ -309,6 +309,28 @@ describe("driving bot seats", () => {
     expect(two.db.rows.get("GAME")?.game).toEqual(one.db.rows.get("GAME")?.game);
   });
 
+  it("leaves the game to the drive that answered first, so two at once make each decision once", async () => {
+    const { deps, db } = await botGame(2);
+    const row = db.rows.get("GAME");
+    if (!row) throw new Error("No game");
+    db.rows.set("GAME", { ...row, seats: row.seats.map(() => ({ kind: "bot", bot: "greedy" })) });
+    const real = SEAT_PLAYERS.greedy;
+    let asked = 0;
+    SEAT_PLAYERS.greedy = (input) => {
+      asked++;
+      return real(input);
+    };
+    try {
+      await Promise.all([drive(deps, "GAME"), drive(deps, "GAME")]);
+    } finally {
+      SEAT_PLAYERS.greedy = real;
+    }
+    const made = db.rows.get("GAME")?.game?.decision ?? 0;
+    expect(made).toBeGreaterThan(10);
+    // Both drives made the first decision; the one whose answer came second stopped there.
+    expect(asked).toBe(made + 1);
+  });
+
   it("hands on to a fresh drive after its decisions run out", async () => {
     const { deps, db } = await botGame(2);
     const row = db.rows.get("GAME");
