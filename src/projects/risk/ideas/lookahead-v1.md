@@ -2,6 +2,13 @@
 
 The design of `lookahead-v1` (`native/src/bots/lookahead_v1/`, the net in `native/src/net/`), a native bot that plays a learned net through a rollout search over its own best moves. This doc fixes its predictions before each milestone's measurement, as every bot's doc does; its readings are marked held or failed beside them, and `bot-log.md` has every measurement.
 
+## Where it stands
+
+- **Done**: milestone 1 (the net in Rust, held to the trainer, to learned-v3.1 and between the native and `wasm32` builds) and milestone 2 (the search, built and tested, its first local reading taken). Milestone 4's build and its checks are done: the wasm build makes the native build's moves, and a turn's cost is measured natively, in Node and in a browser worker at two budgets.
+- **In flight**: milestone 3's readings on GitHub Actions ("Runs in flight", below), each with its prediction written before it started and the command that collects it. They share the account's twenty machines in the order started, so they answer through the morning.
+- **Open**: the native searcher makes three times the GPU tool's reinforce decisions ("Milestone 2, read"); the budget milestone 3 chooses; and seating, which is the owner's ruling, with what it takes written below.
+- **The next session, first**: collect the runs in the table, mark predictions 7 to 14 held or failed, and read reading 1 against the GPU's 35.8%. If 7 fails, compare the two searches on the same positions decision by decision before reading anything else. Then pick the budget from the curve (the cheapest that keeps the gain against learned-v3.1), cost a turn at it with `native/wasm/turn-cost.mjs` (its requests from `risk-native lookahead-requests`), and brief the owner on the seat.
+
 ## Why
 
 `learned-bot.md` ("Where the line stands") is the evidence; what this bot rests on, re-derived from its run folders:
@@ -122,6 +129,28 @@ GitHub runs twenty machines at a time across the account, so the runs share them
 ## Milestone 4: the WebAssembly build
 
 The same crate built for `wasm32-unknown-unknown`, loaded in Node and in a browser worker, making the native build's moves on fixed positions, with a turn's cost at milestone 3's budget measured in both places. One known risk: the engine's Balanced Blitz tables use the platform's `pow` (`jsmath.rs`), which differs between C libraries in the last bit on about one input in 3,000; a world's dice could then differ between the builds, and with them a rollout and a move. The write-up says what seating takes (the server's route, or the player's device); seating is the owner's ruling.
+
+### Milestone 4, read so far
+
+Built: the crate's `wasm/` package, the same library for `wasm32-unknown-unknown` with three entry points a JavaScript host calls through its memory (`wasm/host.mjs`): a parity fixture's fingerprint, the bench, and `decide`, one decision asked whole (`serve::decide_once`: the seat's view, options and whole history as the harness's JSON, the move and the rows it cost back). The module is 10.2 MB with both weight sets compiled in; a seat would carry one.
+
+- **The same moves.** `native/tests/wasm.rs` holds the wasm build's searched moves, and the rows each cost, to the native build's on six decisions of a game (two at the plain budget, four at K 2, R 3). `native/wasm/turn-cost.mjs` answers whole recorded turns natively, in Node and in a headless Chromium's Web Worker, and fails unless all three answer every decision alike: they did, on five turns at R 2 (25 decisions) and five at R 6 (26).
+- **A turn's cost**, the searcher's turns 21 to 45 of one 5-player game among learned-v3.1 in the crate (`risk-native lookahead-requests`), five rounds of the three in rotated order:
+
+| Budget | Rows of the net a turn | Native, a turn (laptop, context) | Node / native | Browser worker / native |
+|---|---|---|---|---|
+| R 2 | 372 | 1.06 s | 2.52 (1.45 to 3.94) | 2.37 (1.41 to 2.50) |
+| R 6 | 1,085 | 4.19 s | 2.00 (1.82 to 2.27) | 1.84 (1.75 to 2.04) |
+
+The budget milestone 3 chooses is still being read (the curve's runs are in flight), so the two are the brackets: the plain budget, and the cheapest the curve tests.
+
+### What seating it would take (the owner's ruling)
+
+A bot is a pure function of its seat's input, and its move goes through the route like any move, so the bot is the same wherever it runs; what changes is who pays for the turn and what waits on it.
+
+- **The server's route.** The function that drives bot seats (`app/api/risk/route.ts`, `online/server.ts`) would call the wasm module from a TypeScript adapter that turns the seat's `BotInput` into the request `decide_once` reads. Three things in the current drive meet it. A drive makes `DRIVE_DECISIONS` (300) decisions within `maxDuration` (300 s), which a searching seat's decisions (about a second each at R 6 on the laptop, two to three in WebAssembly, and a function's core is slower) can exceed: the drive's bound becomes one of work, or of time measured as the function's own limit. The route's compute is spent on every bot turn of every table, where today a learned bot's decision is a tenth of a second. And lint keeps Node's built-ins and run-time loading out of `bots/`, so the adapter that loads the module lives outside it (in `online/`), with the module bundled into the route.
+- **The player's device.** A Web Worker runs the same module, as `turn-cost.mjs` does in Chromium, and the device answers the bot's decision by its id; the server validates it like any move. It needs what `CLAUDE.md` names for expensive bot turns: a claim on each decision so only one party computes it, a fallback for a table with no device present (the server computing it, or the raw net in its place, which is a different bot and would be named so), and the module's download (a few megabytes, once per device). Every player's device computes the same move from the same input, so which device answers changes nothing.
+- **Either way**: the engine's Balanced Blitz tables use the platform's `pow` (`jsmath.rs`), which differs between C libraries in the last bit on about one input in 3,000. The native build on Windows, on Linux and the wasm build could then deal a world's dice differently on a rare position, and a rollout, a mean and a move with them. Every move agreed in the checks above; the rare case is not shown absent. Making the bot's worlds use one `pow` of the crate's own would close it, at the cost of the worlds' engine differing from the reference engine in those last bits.
 
 ## Its bar
 

@@ -1661,3 +1661,11 @@ learned-v3.1 (`bots/learned-v3.1/`) is the same network and weights, d4-500, wit
 - **learned-v3.1 plays at learned-v3's strength**, as its GPU bar read: 1967.3 against 1968.0, so finishing won games cost nothing on the ladder. It stays first and the lobby's default, 57 above learned-v2 and 350 above rule-v7.1.
 - **Against learned-v2 and rule-v7.1 directly**, alone among four learned-v2 it won 55.6%, 54.2%, 27.6% and 35.3% at 3 to 6 players (par 33.3, 25, 20, 16.7%), and alone among rule-v7.1 83.3%, 79.2%, 83.3% and 61.1%: the edges learned-v3 showed.
 - **The rest moved together by 5 to 12**, inside the ladder's precision, with the order unchanged.
+
+## lookahead-v1 built: the net and its rollout search in the native crate (2026-12-04)
+
+`ideas/lookahead-v1.md` has the design and every prediction. The crate now runs net-v1 (`native/src/net/`) and `lookahead-v1` (`native/src/bots/lookahead_v1/`), `search.py`'s search as a bot.
+
+- **The net is the trainer's and learned-v3.1's**: every observation, choice and move on the five parity fixtures (2,213 decisions, the largest logit gap 2.3e-5 against a bound of 5e-5), and every one of learned-v3.1's 1,871 decisions in its frozen games from d4-500 weighing ends. Its `wasm32` build computes the native build's bits on the fixtures, and makes its searched moves.
+- **A row of the net** is 41.07 million multiply-adds; under Cachegrind it costs 38.0 million instructions natively with AVX2 (56.5 million four lanes to a register). Against the TypeScript export on the same 550 positions, 25 rounds in rotated order on a shared laptop: 27.9 times as fast at the median (12.1 to 45.0).
+- **The search at the GPU readings' settings** (t4c's average, K 3, R 6, cap 350), alone among four raw t4c, 10 games natively: attack decisions searched and overruled as the GPU tool's (84 a game and 26.5%, against 83 and 26.4%); reinforce decisions three times as many (321 a game against 112) at the same overrules a game, so 8.9% overruled overall and 223.5 rows a searched decision against the GPU's 18.7% and 373.9. Why the native searcher's reinforce overrules split a phase's armies more is open; the Actions readings in flight say whether its gain matches the GPU's.
