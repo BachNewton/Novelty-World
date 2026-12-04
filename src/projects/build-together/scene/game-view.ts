@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
+import { startRenderer } from "@/shared/lib/three/backend";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../chase";
 import { actsIn, type Action, type Mode, type View } from "../controls";
@@ -553,7 +554,7 @@ async function build(
   stage.camera.lookAt(0, 0.5, -5);
   stage.camera.updateMatrixWorld();
   baseplate.follow(stage.camera);
-  await stage.renderer.init();
+  await startRenderer(stage.renderer, "The world");
   baseplate.bake(stage.renderer);
   await stage.start();
   layer.remove(standIn.id);

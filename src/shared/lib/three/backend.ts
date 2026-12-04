@@ -1,3 +1,6 @@
+import type { WebGPURenderer } from "three/webgpu";
+import { recordGpuEvent, sendGpuReport } from "./gpu-log";
+
 /**
  * Whether a `WebGPURenderer` should skip WebGPU and draw on its WebGL 2 backend from the start: by choice, with
  * `?webgl` in the address, or in a browser where trying WebGPU breaks 3D for the page.
@@ -10,4 +13,53 @@ export function forceWebGL(): boolean {
 // it stays that way until Edge is quit, so the fallback three.js makes after WebGPU fails can never succeed there.
 function webGPUBreaksWebGL(): boolean {
   return navigator.userAgent.includes("Xbox");
+}
+
+/** How many renderers this page load has started, for the GPU log. */
+let startedHere = 0;
+
+/** Renderers being disposed, whose context is let go on purpose rather than lost. */
+const disposing = new WeakSet<WebGPURenderer>();
+
+/**
+ * Starts `renderer`, named `name` for the GPU log, which records it starting, its WebGL context lost or restored,
+ * and the reason the browser gives for refusing one. A loss or a failed start sends the log to the site, and a failed
+ * start says the browser's reason and the report's number, where three.js alone fails on a null context.
+ */
+export async function startRenderer(renderer: WebGPURenderer, name: string): Promise<void> {
+  const canvas = renderer.domElement;
+  // Filled by the browser's event during `init`, which TypeScript can't see from here.
+  const creation: { refusal?: string } = {};
+  canvas.addEventListener("webglcontextcreationerror", (event) => {
+    creation.refusal = (event instanceof WebGLContextEvent && event.statusMessage) || "no reason given";
+  });
+  canvas.addEventListener("webglcontextlost", (event) => {
+    if (disposing.has(renderer)) return;
+    recordGpuEvent(name, "lost", (event instanceof WebGLContextEvent && event.statusMessage) || "no reason given");
+    sendGpuReport(`${name}: WebGL context lost`).catch((error: unknown) => console.error(error));
+  });
+  canvas.addEventListener("webglcontextrestored", () => recordGpuEvent(name, "restored", ""));
+
+  try {
+    await renderer.init();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const { refusal } = creation;
+    const reason = refusal === undefined ? message : `the browser refused WebGL 2: ${refusal}`;
+    recordGpuEvent(name, refusal === undefined ? "failed" : "refused", reason);
+    const report = await sendGpuReport(`${name}: ${reason}`).then(
+      (id) => `report ${id} sent`,
+      (sendError: unknown) => (sendError instanceof Error ? sendError.message : String(sendError)),
+    );
+    throw new Error(`${name} couldn't start 3D (${reason}; ${report})`, { cause: error });
+  }
+  startedHere += 1;
+  const backend = "isWebGPUBackend" in renderer.backend ? "WebGPU" : "WebGL 2";
+  recordGpuEvent(name, "started", `${backend}, renderer ${startedHere} of this page load, canvas ${canvas.width}×${canvas.height}`);
+}
+
+/** Disposes a renderer `startRenderer` started: three.js lets its WebGL context go, which is no loss to report. */
+export function disposeRenderer(renderer: WebGPURenderer): void {
+  disposing.add(renderer);
+  renderer.dispose();
 }
