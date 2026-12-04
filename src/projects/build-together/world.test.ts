@@ -354,6 +354,13 @@ describe("painting the ground", () => {
     expect(world.groundColor({ x: 5, z: 5 })).toBe(RED);
   });
 
+  it("reports the chunks a load brings paint to, so they are drawn", () => {
+    const world = new BrickWorld();
+    world.requestChunks([HOME]);
+    const cells = new Uint8Array(32 * 32).fill(RED);
+    expect(world.receiveLoad([HOME], 0, [], [{ chunk: HOME, cells: encodeCells(cells) }]).painted).toEqual([HOME]);
+  });
+
   it("brings a chunk loaded later up to the strokes applied meanwhile, and never applies an older one over a newer", () => {
     const EAST = chunkOf({ x: CHUNK_STUDS, z: 0 });
     const world = holding([HOME]);

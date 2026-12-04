@@ -327,7 +327,10 @@ export class BrickWorld {
         if (!keys.includes(chunk)) throw new Error(`build together: loaded paint for chunk ${chunk} is outside the chunks asked for`);
         const decoded = decodeCells(cells);
         if (decoded === null) throw new Error(`build together: loaded paint for chunk ${chunk} is malformed`);
-        if (accepted.has(chunk)) this.paint.set(chunk, decoded);
+        if (accepted.has(chunk)) {
+          this.paint.set(chunk, decoded);
+          this.painted.add(chunk);
+        }
       }
       if (this.seq === null) {
         this.seq = at;

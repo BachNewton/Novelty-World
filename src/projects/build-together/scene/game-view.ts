@@ -3,8 +3,7 @@ import type { InputKind } from "@/shared/lib/input";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import type { Action, Mode } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
-import { BARE, brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
-import { paletteColor } from "../palette";
+import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, type Look } from "../look";
@@ -16,6 +15,7 @@ import type { Brick } from "../types";
 import { brickBox, bricksOverlap, isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
+import { GroundPaint } from "./ground-paint";
 import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
@@ -160,7 +160,9 @@ async function build(
   const layer = new BrickLayer(kit);
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
-  const baseplate = new Baseplate(kit, new THREE.Color(paletteColor(BARE).hex), SUN_FROM);
+  const groundPaint = new GroundPaint();
+  for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
+  const baseplate = new Baseplate(kit, groundPaint, SUN_FROM);
   const brushOutline = new BrushOutline();
   const players = new RemotePlayers(kit, characters);
   const self = new Figure(ownCharacter, "");
@@ -173,6 +175,7 @@ async function build(
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
+    for (const key of diff.painted) groundPaint.setChunk(key, session.world.groundOf(key));
     for (const brick of diff.removed) layer.remove(brick.id);
     for (const brick of diff.added) layer.set(brick);
   });
@@ -416,6 +419,7 @@ async function build(
       session.setFocus(studs, LOAD_RADIUS);
     }
     stage.focus.set(standing.x, standing.y, standing.z);
+    groundPaint.upload();
 
     session.setPresence(
       {
@@ -502,6 +506,7 @@ async function build(
       glow.dispose();
       brushOutline.dispose();
       baseplate.dispose();
+      groundPaint.dispose();
       stage.dispose();
       kit.dispose();
     },
