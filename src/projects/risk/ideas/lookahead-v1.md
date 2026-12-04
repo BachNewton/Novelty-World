@@ -101,7 +101,7 @@ The readings, in order, each on Actions. Their predictions are written here befo
 
 | # | Prediction | Confidence |
 |---|---|---|
-| 7 | Reading 1's interval holds 35.8% (the GPU's point), and its point is above 30% | 80% |
+| 7 | Reading 1's interval holds 35.8% (the GPU's point), and its point is above 30% | 80%: **failed** on its first half by 0.2 of a point (36.0 to 44.7), **held** on its second (40.2%) |
 | 8 | Reading 2: the searchers win 85% or more of decisive games (par 80%; a seat's step, +150 Elo a seat, is 90%) | 55% |
 | 9 | Against learned-v3.1: better in both mixtures (a step: alone among four, 30% or more) | 60% |
 | 10 | Against rule-v7.1: better in both mixtures | 80% |
@@ -114,13 +114,18 @@ The readings, in order, each on Actions. Their predictions are written here befo
 
 What follows: 7 failing says the port's search is not the GPU tool's, and the two are compared decision by decision before anything else is read. 8 failing with 7 holding says the gain leans on opponents that don't search, and a seat's case rests on the bots it would meet. 9 and 10 holding make it a candidate for a seat, and the owner's ruling, with its runtime (milestone 4) beside it; 9 failing while 10 holds says the search gains against weaker bots and not against the net it improves on at a long cap, and the cap's part in it (the clock) is read first.
 
+### Reading 1, read
+
+Collected from its shards' files (`risk-native games ... --games-from`, GitHub's report job having stood queued behind an incident): **the searcher won 196 of 487 decisive games, 40.2% [36.0, 44.7] (Wilson, as the GPU reading's), +172 Elo a seat**, 28 of 515 games capped (5.4%; the GPU reading's 29 of 512). The GPU tool read 35.8% [31.7, 40.2] on its own deals; the two differ by 4.4 points, about one and a half standard errors of the difference, so the native search keeps at least the GPU tool's gain, and the late game's extra reinforce decisions ("Milestone 2, read") cost it nothing a reading can see. 7 fails on its letter only: the interval sits 0.2 of a point above the GPU's point.
+
+As context (the runners' wall clock, one core each): the searcher's turns took 4.4 s at the median, nine in ten under 16.5 s, the longest 247 s; its decisions 0.91 s on average. The raw seats' turns took 21 ms at the median.
+
 ### Runs in flight
 
 Started on GitHub Actions from the branch `claude/risk-search-bot-bf020b` at commit 8069c6be, the plain label (t4c's average, K 3, R 6, margin 0.02, the `own` leaf, reinforce and attack searched). Removed from here once collected and read.
 
 | Run | Reading | Prediction | Collect |
 |---|---|---|---|
-| 47227793103 | 1: `lookahead-v1~{"cap":350}` alone among four `lookahead-v1~{"skipMass":0,"cap":350}` (raw t4c at its most likely move), 5 players, 515 games, cap 350 | 7 | the report is on the run's page; `gh run download 47227793103 --repo BachNewton/Novelty-World --name risk-native-results --dir lk-r1` holds it as `summary.txt` |
 | 47227822737 | 2: raw t4c alone among four searchers, the same table (the searchers' share is the rest of the decisive games), 515 games | 8 | as above, `--dir lk-r2` |
 | 47227807589 | 3: the gauntlet, `lookahead-v1 --field learned-v3.1,rule-v7.1 --players 5`, both mixtures, train seeds, cap 600 | 9, 10 | `gh run download 47227807589 --repo BachNewton/Novelty-World --name risk-results --dir results`, then `npm run risk:import -- results` (`docs/actions.md`), and `git diff --stat` after |
 | 47227984959 | the curve's base: raw t4c (`lookahead-v1~{"skipMass":0}`) alone among four learned-v3.1 in the crate (`lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0}`), 5 players, 515 games, cap 600 | 12 | as reading 1, `--dir lk-c0` |
@@ -130,7 +135,7 @@ Started on GitHub Actions from the branch `claude/risk-search-bot-bf020b` at com
 | 47239684613 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0,"cap":350}`, on reading 1's table and seeds (`lk-r1`), from commit 63c3a698 (the bot's code as 8069c6be's) | 15 | `--dir lk-r1k6` |
 | 47239703493 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0}`, on the curve's table (`lk-c6k6`), from 63c3a698 | 16 | `--dir lk-c6k6` |
 
-GitHub runs twenty machines at a time across the account, so the runs share them in turn, in the order started. A native-games run's report counts the lone seat's wins; in reading 2 the lone seat is the raw net.
+GitHub runs twenty machines at a time across the account, so the runs share them in turn, in the order started. At 01:50 UTC GitHub had an open incident with Actions, every run stood queued, and reading 1's games had all played while its report job waited. If a native-games run's report job never runs, its report is made locally from its shards' files, which are the same report: `gh run download <run id> --repo BachNewton/Novelty-World --pattern 'risk-native-games-*' --dir native-games`, then `risk-native games <the run's arguments> --games-from native-games` (`docs/actions.md`; the shards' files may sit one folder deeper, one per artifact, so point `--games-from` at the folder holding them). A native-games run's report counts the lone seat's wins; in reading 2 the lone seat is the raw net.
 
 ## Milestone 4: the WebAssembly build
 
