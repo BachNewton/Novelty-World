@@ -4,10 +4,12 @@ import { isDrag } from "@/shared/lib/input";
 /**
  * The game's controls, pure: what each key, mouse button and pad button does in each mode, for the input to act
  * on and the prompts to show. Play mode follows block games (WASD, the mouse to look, its buttons to place and
- * remove, the middle button to take a brick's shape and colour), and its pad the same meanings on its triggers.
- * Its third-person view only walks and looks, its wheel and triggers zooming the camera.
+ * remove, the middle button to take a brick's shape and colour). Its third-person view only walks and looks, its
+ * wheel and triggers zooming the camera.
  * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
- * dragged slides it, a click of either acting as Play's; its pad's triggers zoom, so the bumpers place and remove.
+ * dragged slides it, a click of either acting as Play's; its pad's triggers zoom.
+ * On a pad, in both modes, the bumpers place and remove, the d-pad's left and right step the hotbar and its up and
+ * down the colour.
  */
 
 export type Mode = "play" | "design";
@@ -48,42 +50,30 @@ export type Tool = "place" | "remove" | "paint";
 
 /** Each action's control on the keyboard and the pad, for its prompt. */
 export const BINDINGS = {
-  place: { pad: "RT", key: null, fills: false },
-  remove: { pad: "LT", key: null, fills: false },
+  place: { pad: "RB", key: null, fills: false },
+  remove: { pad: "LB", key: null, fills: false },
   eyedropper: { pad: "X", key: "F", fills: false },
   turn: { pad: "B", key: "Q", fills: false },
   mode: { pad: "View", key: "Tab", fills: false },
   picker: { pad: "Y", key: "E", fills: false },
   menu: { pad: "Menu", key: "Esc", fills: false },
   jump: { pad: "A", key: "Space", fills: false },
-  shape: { pad: "DpadUpDown", key: null, fills: false },
-  color: { pad: "DpadLeftRight", key: null, fills: false },
+  shape: { pad: "DpadLeftRight", key: null, fills: false },
+  color: { pad: "DpadUpDown", key: null, fills: false },
   run: { pad: "L3", key: "Shift", fills: false },
   zoomIn: { pad: "RT", key: "+", fills: false },
   zoomOut: { pad: "LT", key: "−", fills: false },
   brush: { pad: "R3", key: "B", fills: false },
-  paint: { pad: "RT", key: null, fills: false },
+  paint: { pad: "RB", key: null, fills: false },
   smallerBrush: { pad: null, key: "[", fills: false },
   largerBrush: { pad: null, key: "]", fills: false },
-  brushSize: { pad: "DpadUpDown", key: null, fills: false },
+  brushSize: { pad: "DpadLeftRight", key: null, fills: false },
   view: { pad: "R3", key: "V", fills: false },
   openHand: { pad: null, key: "X", fills: false },
 } as const satisfies Record<string, Binding>;
 
 /** The mouse button each of the hand's actions is on, for its prompt. */
 export const MOUSE = { place: "left", remove: "right", paint: "left" } as const;
-
-/** Design mode's pad, whose triggers zoom: its bumpers place (or paint) and remove. */
-const DESIGN_HAND = {
-  place: { pad: "RB", key: null, fills: false },
-  remove: { pad: "LB", key: null, fills: false },
-  paint: { pad: "RB", key: null, fills: false },
-} as const satisfies Record<string, Binding>;
-
-/** The binding of one of the hand's actions in a mode, for its prompt. */
-export function handBinding(action: keyof typeof DESIGN_HAND, mode: Mode): Binding {
-  return mode === "design" ? DESIGN_HAND[action] : BINDINGS[action];
-}
 
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
@@ -114,35 +104,32 @@ export function slotKey(code: string, slots: number): number | null {
 }
 
 const PAD_ACTIONS: Partial<Record<string, Action>> = {
-  RT: "place",
-  LT: "remove",
+  RB: "place",
+  LB: "remove",
   X: "eyedropper",
   B: "turn",
   View: "mode",
   Y: "picker",
   Menu: "menu",
-  DpadUp: "previous-shape",
-  DpadDown: "next-shape",
-  DpadLeft: "previous-color",
-  DpadRight: "next-color",
+  DpadLeft: "previous-shape",
+  DpadRight: "next-shape",
+  DpadUp: "previous-color",
+  DpadDown: "next-color",
   RS: "view",
 };
 
 /**
  * What a pad button does as it goes down. In Play mode the right stick's click switches the view. In Design mode
- * the triggers zoom, read as they are held, so RB places and LB removes; the right stick's click takes up the
- * brush and puts it down; while it is in hand RB paints, and the d-pad's up and down size it, the shape held
- * meaning nothing to it.
+ * the right stick's click takes up the brush and puts it down; while it is in hand RB paints, and the d-pad's left
+ * and right size it, the shape held meaning nothing to it.
  */
 export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
   if (mode === "design") {
-    if (button === "RT" || button === "LT") return null;
     if (button === "RS") return "brush";
-    if (button === "LB") return "remove";
-    if (button === "RB") return tool === "paint" ? "paint" : "place";
     if (tool === "paint") {
-      if (button === "DpadUp") return "larger-brush";
-      if (button === "DpadDown") return "smaller-brush";
+      if (button === "RB") return "paint";
+      if (button === "DpadRight") return "larger-brush";
+      if (button === "DpadLeft") return "smaller-brush";
     }
   }
   return PAD_ACTIONS[button] ?? null;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
-import { gamepadSupport, subscribeGamepads } from "./gamepads";
+import { gamepadSupport, isPadKey, subscribeGamepads } from "./gamepads";
 import { NAV_AT_REST, navStep, type NavHold } from "./navigation";
 import { hidePadFocus, padFocusShowing, padMove, padPress, showPadFocus } from "./pad-focus";
 import type { ButtonEdge } from "./state";
@@ -34,7 +34,10 @@ export function usePadNavigation(root: RefObject<HTMLElement | null>, { enabled 
     if (!enabled) return;
     if ((reveal || padFocusShowing()) && root.current) showPadFocus(root.current);
 
-    window.addEventListener("keydown", hidePadFocus);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isPadKey(event)) hidePadFocus();
+    };
+    window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", hidePadFocus);
     const holds = new Map<number, NavHold>();
     // The pads are read once per animation frame, so a held direction's
@@ -60,7 +63,7 @@ export function usePadNavigation(root: RefObject<HTMLElement | null>, { enabled 
       },
     });
     return () => {
-      window.removeEventListener("keydown", hidePadFocus);
+      window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", hidePadFocus);
       unsubscribe();
     };

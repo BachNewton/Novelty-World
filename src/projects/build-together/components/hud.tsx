@@ -6,7 +6,7 @@ import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
 import type { InputKind } from "@/shared/lib/input";
 import { cn } from "@/shared/lib/utils";
-import { BINDINGS, MOUSE, handBinding, type Mode, type Tool } from "../controls";
+import { BINDINGS, MOUSE, type Mode, type Tool } from "../controls";
 import { useHand } from "../hand";
 import { BRUSH_SIZES, type BrushSize } from "../paint";
 import { PALETTE } from "../palette";
@@ -86,7 +86,7 @@ export function Hotbar({ input, mode, pictures, onPicker, onTurn }: { input: Inp
   const backdrop = pictureBackdrop(color);
   return (
     <div className={cn(PANEL, "pointer-events-auto flex items-center gap-1 p-1")}>
-      {input === "pad" && <ControlGlyph control={{ pad: "DpadUpDown" }} className="mx-0.5 text-sm" />}
+      {input === "pad" && <ControlGlyph control={{ pad: BINDINGS.shape.pad }} className="mx-0.5 text-sm" />}
       <div role="radiogroup" aria-label="Hotbar" className="flex gap-0.5">
         {mode === "play" && (
           <button
@@ -146,7 +146,7 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
   const brush = useHand((s) => s.brush);
   if (input === "touch") return null;
   const glyph = (action: "place" | "remove" | "paint") =>
-    input === "pad" ? <Prompt binding={handBinding(action, mode)} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
+    input === "pad" ? <Prompt binding={BINDINGS[action]} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
   const painting = mode === "design" && tool === "paint";
   return (
     <div className={cn(PANEL, "flex items-center gap-4 px-3 py-1 text-sm")}>

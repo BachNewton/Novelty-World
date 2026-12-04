@@ -1,6 +1,6 @@
 "use client";
 
-import { readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
+import { isPadKey, readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
 import { lockPointer, type InputKind } from "@/shared/lib/input";
 import { clickRelease, keyAction, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool, type View } from "./controls";
 import { SLOTS } from "./hand";
@@ -118,7 +118,7 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if (!enabled || isTyping(e.target)) return;
+    if (!enabled || isTyping(e.target) || isPadKey(e)) return;
     events.onKind("keyboard-mouse");
     const slot = slotKey(e.code, SLOTS);
     if (slot !== null) {

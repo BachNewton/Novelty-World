@@ -45,7 +45,7 @@ export function Picker({ input, pictures, onClose }: { input: InputKind; picture
       <div
         role="dialog"
         aria-label="Bricks and colours"
-        className="flex max-h-full w-full max-w-3xl flex-col gap-3 overflow-y-auto [--stud:12px] sm:[--stud:20px] lg:max-w-6xl rounded-lg border border-border-default bg-surface-secondary p-3"
+        className="flex max-h-full w-full max-w-3xl flex-col gap-3 overflow-y-auto [--stud:12px] sm:[--stud:min(20px,2.2dvh)] lg:max-w-6xl rounded-lg border border-border-default bg-surface-secondary p-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

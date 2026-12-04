@@ -85,22 +85,22 @@ An online co-op building game with toy bricks. Players share named worlds and bu
 | Jump (Play) | Space | A | jump button |
 | Slide the camera with the pointer (Design) | the middle button dragged | | |
 | Zoom (Design, and Play's third-person view) | the wheel (in Design toward the pointer), + and − | RT in, LT out | |
-| Place | left click | RT (Design: RB) | place button |
-| Remove | right click | LT (Design: LB) | remove button |
+| Place | left click | RB | place button |
+| Remove | right click | LB | remove button |
 | Take a brick's shape and colour, or the ground's colour | middle click or F | X | |
 | Turn the brick | Q | B | turn button |
-| Shape | 1–9, the wheel in Play's first person | d-pad up and down | tap the hotbar |
-| Open hand, holding no brick (Play) | X | d-pad up and down, to the left of the first slot | tap the open hand |
-| Colour, and every shape | E opens the picker | d-pad left and right; Y opens the picker | tap the colour |
+| Shape | 1–9, the wheel in Play's first person | d-pad left and right | tap the hotbar |
+| Open hand, holding no brick (Play) | X | d-pad left, past the first slot | tap the open hand |
+| Colour, and every shape | E opens the picker | d-pad up and down; Y opens the picker | tap the colour |
 | Play / Design | Tab | View | |
 | Third-person view (Play) | V | R3 | the button under the menu button |
 | Menu | Esc | Menu | the menu button, top right |
 | Take up or put down the brush (Design) | B | R3 | |
 | Paint (Design, brush in hand) | left button held | RB held | |
-| Brush size (Design, brush in hand) | [ and ] | d-pad up and down | |
+| Brush size (Design, brush in hand) | [ and ] | d-pad left and right | |
 | Debug view | \` (the key left of 1) | | |
 
-Design mode's camera is an editor's (see Decided): on a pad its triggers zoom, so its bumpers place and remove; a pad aims at the middle of the view, the camera's target, once it moves the camera. Its left click uses its tool (place, remove, or paint), chosen from the tools at the left, for a builder on a trackpad, who reaches removing without a right button and sees each brick a click would take away lit; taking a brick's shape and colour is F wherever the pointer is, so it needs no tool; with the brush in hand its seven sizes stand beside them, each a square as big as its size in the colour it paints. B and R3 take up the brush and put it down for placing, so a keyboard and a pad reach it without the panel; the hand's prompts show its key with the others. While it is in hand, the d-pad's up and down size it rather than step the shape, which means nothing to the brush; it paints in the colour held, chosen as a brick's is. The hand's prompts show painting and the size in place of placing, and show neither removing nor the camera: the tools show the one, and an editor's camera is known by hand. Menus, the picker and the lobby are moved round by pad (`usePadNavigation`), with the buttons' prompts shown for the input last used.
+A pad places and removes on its bumpers in both modes, which leaves the triggers free to zoom Design's camera and Play's third-person view; the d-pad steps the hotbar along its row with left and right, and the colour with up and down. Design mode's camera is an editor's (see Decided): a pad aims at the middle of the view, the camera's target, once it moves the camera. Its left click uses its tool (place, remove, or paint), chosen from the tools at the left, for a builder on a trackpad, who reaches removing without a right button and sees each brick a click would take away lit; taking a brick's shape and colour is F wherever the pointer is, so it needs no tool; with the brush in hand its seven sizes stand beside them, each a square as big as its size in the colour it paints. B and R3 take up the brush and put it down for placing, so a keyboard and a pad reach it without the panel; the hand's prompts show its key with the others. While it is in hand, the d-pad's left and right size it rather than step the shape, which means nothing to the brush; it paints in the colour held, chosen as a brick's is. The hand's prompts show painting and the size in place of placing, and show neither removing nor the camera: the tools show the one, and an editor's camera is known by hand. Menus, the picker and the lobby are moved round by pad (`usePadNavigation`), with the buttons' prompts shown for the input last used.
 
 ## How a change travels
 

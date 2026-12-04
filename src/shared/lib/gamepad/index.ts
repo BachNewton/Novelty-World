@@ -19,6 +19,7 @@ export {
 export {
   canRumble,
   gamepadSupport,
+  isPadKey,
   rumble,
   subscribeGamepads,
   type GamepadListener,

@@ -176,3 +176,16 @@ export async function rumble(index: number, { duration = 200, strong = 1, weak =
   if (!actuator) return "unsupported";
   return actuator.playEffect("dual-rumble", { duration, strongMagnitude: strong, weakMagnitude: weak });
 }
+
+/** Windows' virtual keys for a controller's buttons and sticks, VK_GAMEPAD_A to VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT. */
+const PAD_KEY_CODES = { first: 195, last: 218 };
+
+/**
+ * Whether a key event was made by a controller rather than a keyboard. Windows on an Xbox sends apps a key press
+ * for each controller button as well, which Edge passes on to the page as a `keydown`, so a page that takes key
+ * presses as keyboard use would think the keyboard was in use on every press of a pad.
+ */
+export function isPadKey(event: KeyboardEvent): boolean {
+  // `keyCode` is the Windows virtual key, the only mark of a controller's press: `key` and `code` leave it unidentified.
+  return event.keyCode >= PAD_KEY_CODES.first && event.keyCode <= PAD_KEY_CODES.last;
+}
