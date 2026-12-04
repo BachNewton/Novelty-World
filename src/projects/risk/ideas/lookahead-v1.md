@@ -6,8 +6,9 @@ The design of `lookahead-v1` (`native/src/bots/lookahead_v1/`, the net in `nativ
 
 - **Done**: milestone 1 (the net in Rust, held to the trainer, to learned-v3.1 and between the native and `wasm32` builds) and milestone 2 (the search, built and tested, its first local reading taken). Milestone 4's build and its checks are done: the wasm build makes the native build's moves, and a turn's cost is measured natively, in Node and in a browser worker at two budgets.
 - **In flight**: milestone 3's readings on GitHub Actions ("Runs in flight", below), each with its prediction written before it started and the command that collects it. They share the account's twenty machines in the order started, so they answer through the morning.
-- **Open**: the native searcher makes three times the GPU tool's reinforce decisions ("Milestone 2, read"); the budget milestone 3 chooses; and seating, which is the owner's ruling, with what it takes written below.
-- **The next session, first**: collect the runs in the table, mark predictions 7 to 14 held or failed, and read reading 1 against the GPU's 35.8%. If 7 fails, compare the two searches on the same positions decision by decision before reading anything else. Then pick the budget from the curve (the cheapest that keeps the gain against learned-v3.1), cost a turn at it with `native/wasm/turn-cost.mjs` (its requests from `risk-native lookahead-requests`), and brief the owner on the seat.
+- **Read so far**: reading 1, the searcher alone among four raw t4c, 40.2% [36.0, 44.7] of decisive games where the GPU tool read 35.8% [31.7, 40.2]: the build keeps the GPU tool's gain ("Reading 1, read").
+- **Open**: the native searcher makes more reinforce decisions late in a game than the GPU tool's ("Milestone 2, read"; to turn 60 the two read alike, and reading 1 shows no cost); the budget milestone 3 chooses; and seating, which is the owner's ruling, with what it takes written below.
+- **The next session, first**: collect the runs in the table and mark predictions 8 to 16 held or failed. Then pick the budget from the curve (the cheapest that keeps the gain against learned-v3.1), cost a turn at it with `native/wasm/turn-cost.mjs` (its requests from `risk-native lookahead-requests`), and brief the owner on the seat.
 
 ## Why
 
