@@ -12,6 +12,7 @@ pub mod jsmath;
 pub mod list;
 pub mod lockstep;
 pub mod map;
+pub mod net;
 pub mod odds;
 pub mod record;
 pub mod rng;

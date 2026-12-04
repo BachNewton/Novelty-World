@@ -219,6 +219,66 @@ pub fn bots_serve(input: impl BufRead, mut output: impl Write) -> Result<(), Str
     Ok(())
 }
 
+/// One decision asked whole, as a WebAssembly host or a tool asks it: `{"label", "seat", "view",
+/// "options", "history": [every event the seat has seen], "humans", "seed"}`. The answer is
+/// `{"move": …, "work": the rows (or other work) the decision cost, or null}`. Bots are kept in
+/// `seated` by label, so a net is read once.
+pub fn decide_once(
+    request: &str,
+    seated: &mut HashMap<String, Box<dyn Bot>>,
+) -> Result<serde_json::Value, String> {
+    #[derive(Deserialize)]
+    struct Once {
+        label: String,
+        seat: Seat,
+        view: ViewJson,
+        options: OptionsJson,
+        history: Vec<EventJson>,
+        humans: Vec<bool>,
+        seed: String,
+    }
+    let d: Once =
+        serde_json::from_str(request).map_err(|e| format!("a decision doesn't read: {e}"))?;
+    if !seated.contains_key(&d.label) {
+        let bot = bots::bot(&d.label).ok_or_else(|| format!("no native bot \"{}\"", d.label))?;
+        seated.insert(d.label.clone(), bot);
+    }
+    let bot = &seated[&d.label];
+    let view = d.view.to_view()?;
+    let options = d.options.to_options(view.owned[d.seat as usize])?;
+    let history = d
+        .history
+        .iter()
+        .map(|e| e.to_event())
+        .collect::<Result<Vec<_>, _>>()?;
+    let input = BotInput {
+        seat: d.seat,
+        view: &view,
+        options: &options,
+        events: &[],
+        history: &history,
+        humans: &d.humans,
+        seed: &d.seed,
+    };
+    let before = bot.work();
+    let mv = bot.decide(&input);
+    let work = bot.work().zip(before).map(|(a, b)| a - b);
+    Ok(serde_json::json!({ "move": MoveJson::from_move(mv), "work": work }))
+}
+
+/// The request `decide_once` reads for a decision of a game, as the seat sees it.
+pub fn once_request(label: &str, input: &BotInput) -> serde_json::Value {
+    serde_json::json!({
+        "label": label,
+        "seat": input.seat,
+        "view": ViewJson::from_view(input.view),
+        "options": OptionsJson::from_options(input.options),
+        "history": input.history.iter().map(EventJson::from_event).collect::<Vec<_>>(),
+        "humans": input.humans,
+        "seed": input.seed,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

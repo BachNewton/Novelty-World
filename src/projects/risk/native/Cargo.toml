@@ -26,3 +26,7 @@ lto = "fat"
 # The rules suite's fuzz plays a few hundred whole games; unoptimised it would take minutes.
 [profile.test]
 opt-level = 3
+
+# The WebAssembly build of the crate (`wasm/`) shares its lockfile and its `target/`.
+[workspace]
+members = ["wasm"]

@@ -1,0 +1,169 @@
+# lookahead-v1: the learned net with a rollout search, in Rust
+
+The design of `lookahead-v1` (`native/src/bots/lookahead_v1/`, the net in `native/src/net/`), a native bot that plays a learned net through a rollout search over its own best moves. This doc fixes its predictions before each milestone's measurement, as every bot's doc does; its readings are marked held or failed beside them, and `bot-log.md` has every measurement.
+
+## Where it stands
+
+- **Done**: milestone 1 (the net in Rust, held to the trainer, to learned-v3.1 and between the native and `wasm32` builds) and milestone 2 (the search, built and tested, its first local reading taken). Milestone 4's build and its checks are done: the wasm build makes the native build's moves, and a turn's cost is measured natively, in Node and in a browser worker at two budgets.
+- **In flight**: milestone 3's readings on GitHub Actions ("Runs in flight", below), each with its prediction written before it started and the command that collects it. They share the account's twenty machines in the order started, so they answer through the morning.
+- **Read so far**: reading 1, the searcher alone among four raw t4c, 40.2% [36.0, 44.7] of decisive games where the GPU tool read 35.8% [31.7, 40.2]: the build keeps the GPU tool's gain ("Reading 1, read").
+- **Open**: the native searcher makes more reinforce decisions late in a game than the GPU tool's, at float32 as in bf16 ("Milestone 2, read"; to turn 60 the two read alike, and reading 1 shows no cost); the budget milestone 3 chooses; and seating, which is the owner's ruling, with what it takes written below.
+- **The next session, first**: collect the runs in the table and mark predictions 8 to 16 held or failed. Then pick the budget from the curve (the cheapest that keeps the gain against learned-v3.1), cost a turn at it with `native/wasm/turn-cost.mjs` (its requests from `risk-native lookahead-requests`), and brief the owner on the seat.
+
+## Why
+
+`learned-bot.md` ("Where the line stands") is the evidence; what this bot rests on, re-derived from its run folders:
+
+- **The raw net has plateaued**, and among its own three best moves its order says almost nothing: a long search (48 rollouts a candidate on 500 decisions) finds the first choice the best of three at 38% of decisions, where chance is 33%.
+- **A short search keeps a real part of that.** On the GPU tool (`gpu/riskgpu/selfplay/search.py`, whose docstring is this bot's specification), t4c's average (`runs/selfplay/t4c/ema100-200.pt`) with three candidates and six rollouts, alone among four raw copies of itself at 5 players (cap 350), won 35.8% [31.7, 40.2] of 483 decisive games, par 20%; among four raw d4-500 (cap 300), 31.4% [27.2, 35.9], where the same seat playing raw reads 15.5% [12.2, 19.3]. `runs/readings/p70-t4c-own/search.json` holds the first: 100,103 searched decisions, 18.7% overruled, 373.9 rows of the net a searched decision, 74,434 rows a game.
+- **What isn't read**: four searchers against one raw net, and any opponent outside the net's own line (rule-v7.1, learned-v3.1 at the harness's cap). The rule bots can't be seated on the GPU, so those readings need the bot in the harness.
+
+The owner has ruled that a bot that searches is not built in TypeScript: the export takes 119 ms a decision and a searching seat asks for 75,000 rows a game. The native crate already has the engine (exact against the reference), the worlds a seat may build from its view (`sim.rs`), games on Actions and the seam that seats a native bot at the TypeScript harness's tables. This bot adds the net's forward pass and the search, and later a WebAssembly build that plays at a real table.
+
+## The bot
+
+**The net** is net-v1's network (`bots/net-v1/`), ported: the observation from a seat's view, options and history (`observe.ts`), the trunk and heads (`network.ts`), the action space and its decoding (`actions.ts`), and the picks (`play.ts`: `argmax`, and `weigh-ends`, the trainer's `choose_main`). It reads the same weight sets: the export's TypeScript modules (`bots/net-v1/weights/<name>.ts`), parsed by the crate, so the bytes that play in TypeScript are the bytes that play in Rust and no second format can drift from them. The sets it plays are compiled in by name; a new one is exported with `python -m riskgpu.selfplay.export` and registered in the crate.
+
+- **Arithmetic.** float32, as the trainer computes. Every sum runs in one fixed order written in the code: a linear layer's output starts from its bias and adds its inputs in index order, and the parallelism is across outputs and tokens (explicit lanes of eight outputs), never a split of one sum. No fused multiply-add (Rust never contracts one unasked), and `exp` is the crate's own, from adds, multiplies and bit operations only, so the native build and the `wasm32` build compute the same bits. Logits and values are held to the trainer's float32 pass within 5e-5 (the TypeScript parity test's bound, which is the trainer's own rounding); the TypeScript export computes in float64, so the Rust net is held to learned-v3.1's moves, not its bits.
+- **Batched.** A forward pass takes a batch of positions: every linear layer runs over all their tokens at once, a block of outputs' weights kept in cache while every token passes through.
+- **Two ways in.** A real decision builds its observation from the bot's input (view, options, history). A rollout builds it from a world's state and a log of the turn so far, kept as moves are applied, without events. A test holds the two equal at every decision of whole games.
+
+**The search** is `search.py`'s, ported. At a decision of a searched kind (reinforce and attack by default), unless only one move is legal or the first choice holds `skipMass` of the probability or more:
+
+- **Candidates**: the first choice (the pick's main choice and its most likely amount: exactly the raw net's move), then the most likely of the rest of the grid of the K most likely main choices by their K most likely amounts, by joint probability.
+- **Rollouts**: R worlds built from the seat's view by `sim.rs`, each with the cards the seat can't see dealt afresh from the search's own stream and dice of its own. Copy r of every candidate is the same world (common random numbers) and samples with the same stream. Each candidate's move is played in each of its R worlds, and then every seat plays the net's sampled move until the leaf.
+- **The leaf** (`leaf`): `own` (default), the searcher deciding again in a later turn, scored by the net's value from its own view (slot 0, the slot the trainer fits); `turn`, its turn's end; `turns:N`; or `end`. A copy where the game ended, the searcher fell, or the cap passed is scored by the real score (`env.scores`: +1 for the win, the other places from 0 down to −1, a capped game's survivors by their number left, less a half).
+- **The choice**: the candidate of the best mean is played if it beats the first choice's mean by more than `margin`; otherwise the first choice.
+- **Determinism**: every stream is seeded from the bot's own seed for the decision (`input.seed`), so the same seed and position give the same move on any machine. The work is counted in rows of the net (the decision's own, the rollouts', the leaves'), never in time.
+- **What it sees**: its seat's input only, as every bot; worlds are built from the view and history alone.
+
+**Its label's parameters** (`lookahead-v1~{...}`): `weights` (the plain label plays t4c's average, `t4c-ema100-200`), `pick` (`argmax`, as the GPU readings played, or `weigh-ends`), `k` (3), `r` (6), `margin` (0.02), `leaf` (`own`), `kinds` (`reinforce,attack`), `skipMass` (0.95), and `cap` (600, the harness's: what the clock counts down to and where a rollout stops). `skipMass` 0 searches nothing: the raw net, the control every reading is read against.
+
+## Milestone 1: the forward pass
+
+Built and checked on the crate's tests (`native/tests/net.rs`):
+
+- **Parity with the trainer** on the five fixtures the TypeScript parity test uses (`bots/net-v1/__fixtures__/`): each GPU game replayed on the native engine; at each net decision the observation exactly the trainer's (float32), the logits, values and amount logits within 5e-5, and the recorded main choice, amount and move.
+- **learned-v3.1, decision for decision**: d4-500 at `weigh-ends`, asked every one of learned-v3.1's decisions in its two frozen games (`bots/__fixtures__/frozen/`).
+- **The two builds agree**: the same fixtures' decisions run in a `wasm32` build (under Node) and the native build, every logit's bits compared.
+- **Speed** as work: multiply-adds a row, counted from the shape; and a paired ratio against the TypeScript pass on the same positions, alternated, many pairs, with its spread.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 1 | Every recorded move on the five parity fixtures, with every logit, value and amount logit within 5e-5 of the trainer's | 90%: **held** |
+| 2 | Every one of learned-v3.1's decisions in its two frozen games (float32 against the export's float64: a near tie could flip one) | 85%: **held** |
+| 3 | The `wasm32` and native builds give the same bits on every fixture decision | 90%: **held** |
+| 4 | A row costs about 42 million multiply-adds, and the native pass, one thread, is at least 20 times the TypeScript pass on the same positions (50 times: 30%) | 75%: **held** at the median, spread 12 to 45; 50 times failed |
+
+What follows: 1 or 2 failing on a near tie only (the top two logits within the tolerance) is read and reported, not chased; failing by more is a port bug, fixed before the search is built on it. 3 failing means an operation whose result differs between targets (a library function, a contraction) is found and replaced: the WebAssembly build exists to make the native build's moves. 4 sets what a searched game costs: at 20 times, about 6 ms a row, a lone searcher's game of 75,000 rows is about 7 minutes on one core.
+
+### Milestone 1, read
+
+- **1 held.** 2,213 network decisions over the five fixtures, every observation exactly the trainer's, every recorded choice and move. The largest logit gap was 2.3e-5 on d4-500 (the bound is 5e-5); on the tiny nets 6e-7, and on m1a-25 2.6e-6.
+- **2 held.** All 1,871 of learned-v3.1's decisions in its two frozen games, float32 against the export's float64.
+- **3 held, after a finding.** The native and `wasm32` builds give the same bits on all five fixtures (`native/tests/wasm.rs`: each decision's every main logit, value, amount logit and move, hashed). Built with WebAssembly's SIMD for the whole crate, the wasm build first computed a seat's reinforcements as 5 where the native build computes 8: integer code, the mask of its territories, which points at the compiler's vectorizing of 64-bit shifts. So SIMD is enabled on the net's kernel alone (`linear`), whose bits the test holds, and the engine is built for WebAssembly without it. Natively the kernel runs eight lanes to a register on a CPU with AVX2, chosen at run time, four otherwise; the bits are the same, since each output stays its own sum in the same order.
+- **4 held on its count and its median, with a spread too wide to rest on.** A row of d4-500 is 41.07 million multiply-adds (`Net::trunk_work`). Under Cachegrind (in WSL, a count that repeats exactly) a row costs 56.5 million instructions with four lanes to a register and 38.0 million with eight. Against the TypeScript pass on d4-500's 550 fixture positions, one at a time, 25 rounds of the three builds in rotated order in one sitting: TypeScript / native 27.9 at the median (12.1 to 45.0), TypeScript / wasm 15.3 (8.5 to 21.0), wasm / native 1.9 (0.8 to 3.9). The laptop was shared through the run (another checkout's headless browsers, Chrome), which is what the spread shows; the ratios are context, and choices between the crate's own versions of the kernel are made on the instruction count. As wall-clock context only: a row took 3.4 ms natively on the laptop's median round.
+
+## Milestone 2: the search
+
+Checked by crate tests (`native/src/bots/lookahead_v1/tests.rs`): searching nothing is the raw net, decision for decision; the same seed and position give the same move; the bot plays whole games among raw copies with no illegal move; and the rows it counts a searched decision. Its input is the seat's alone by construction: a bot is handed its seat's `BotInput` and nothing else, and its worlds come from `sim.rs`, whose own tests hold every guess to what the seat may know. Read against `p70-t4c-own` with `risk-native lookahead-stats`, the searcher alone among raw copies:
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 5 | At K 3, R 6, margin 0.02, the `own` leaf, cap 350, the search overrules t4c's first choice at 15% to 25% of searched decisions (the GPU tool: 18.7%) | 75%: **failed**, 8.9% |
+| 6 | It spends 340 to 410 rows of the net a searched decision (the GPU tool: 373.9) | 75%: **failed**, 223.5 |
+
+### Milestone 2, read
+
+`risk-native lookahead-stats --bot 'lookahead-v1~{"cap":350}' --field 'lookahead-v1~{"skipMass":0,"cap":350}' --players 5 --seeds lk-stats --count 10 --turns 350`, beside the GPU tool's `p70-t4c-own` (512 games), each a game's figures:
+
+| | Native, 10 games | GPU tool, 512 games |
+|---|---|---|
+| Attack decisions searched | 84, 26.5% overruled | 83, 26.4% overruled |
+| Reinforce decisions searched | 321, 4.2% overruled | 112, 13.0% overruled |
+| Overrules a game, reinforce and attack | 13.6 and 22.2 | 14.6 and 21.9 |
+| Rows a searched decision (rollouts, leaves) | 223.5 (214.0, 9.6) | 373.9 (359.5, 14.4) |
+| The lone seat's wins | 5 of 10 | 35.8% of 483 |
+
+The attack search reads as the GPU tool's. The reinforce search overrules as often a game but makes three times the decisions, so its share of overrules and its rows a decision both read low; 5 and 6 fail on that, not on the attack search. The raw net makes 77 reinforce decisions a game natively, the GPU's raw seat 78, so it is the search's own choices: in a traced game, overrules to half a phase's armies (or one) leave armies to place, and the raw first choice on the rest tends to place in halves again, about six placements a turn where the GPU's searcher makes two or three. Why the GPU tool's searcher picks those halves less often is not found: the candidate grid, the margin, the leaf and the scores read the same in the two codes, and the GPU's readings ran its net in bf16. Reading 1 says whether the gain survives it; if 7 fails, the two searches are compared on the same positions, decision by decision, first.
+
+A first look at where the two part, on the laptop: the GPU tool itself at float32 on the eGPU (`runs/readings/lk-f32-check/`, 64 games, the same settings, `--no-bf16`), against the native search over the same early turns (`lookahead-stats ... --count 64 --turns 22`). Up to turn 22 they read alike: the native search searched 352 reinforce and 299 attack decisions and overruled 34% and 45% of them; the GPU tool, its games then at turn 22 or below, 277 and 262, overruled 44% and 41%. So the reinforce decisions multiply later in the game, not from the first turns. To turn 60 they still read alike: the native search over 64 games to turn 60 searched 1,057 reinforce and 979 attack decisions (a ratio of 1.08) and overruled 27% and 37%; the GPU tool, its games then between turns 48 and 114, 1,521 and 1,651 (0.92), overruled 36% and 37%. The gap is in the late game, and ten games are a small sample of it: the native searcher won five of its ten, and a seat that dominates places large reinforcements, where a split into halves multiplies the decisions. Float32 against bf16 is not the cause through turn 60, nor over whole games: the GPU run at float32, stopped at step 1,450 with 43 of its 64 games decided and the rest past turn 300, searched 6,580 reinforce and 4,482 attack decisions (a ratio of 1.47, against p70's 1.35 in bf16 and the native search's 3.8) and overruled 13.9% and 26.5% of them, p70's 13.0% and 26.4%. So the late game's extra reinforce decisions are the native search's own. Reading 1 shows they cost it nothing in games; the next look compares the two searches decision by decision on late-game reinforce positions, if it matters for the budget.
+
+The trace also showed the common random numbers at work: two placements on neighbouring territories of a held continent, marched to the same front in the same dice, reach the same state in five copies of six, so their means are equal to the bit.
+
+## Milestone 3: measuring it
+
+The readings, in order, each on Actions. Their predictions are written here before each run; the ones below are the first draft, set before any of them can be read.
+
+1. **The build against the GPU's reading**: all-native, the searcher alone among four raw t4c at 5 players, cap 350, the raw seats at their most likely move, 512 games or more.
+2. **Four searchers against one raw t4c**, the same table: never read.
+3. **Gauntlets through the harness's native seam**, at 5 players, both mixtures: against learned-v3.1 and against rule-v7.1. The first reading of the search against bots its net never trained against, at the harness's cap of 600.
+4. **The budget curve**: the same bot at several budgets (R and K), in rows of the net a turn, read against learned-v3.1; the cheapest that keeps the gain is the budget the WebAssembly build is costed at. It plays all-native: learned-v3.1 in the crate is `lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0}`, which makes every one of learned-v3.1's decisions in its frozen games (milestone 1), so a table of it and the searcher is the harness's table at the crate's speed. The gauntlet (reading 3) checks the same pairing through the native seam.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 7 | Reading 1's interval holds 35.8% (the GPU's point), and its point is above 30% | 80%: **failed** on its first half by 0.2 of a point (36.0 to 44.7), **held** on its second (40.2%) |
+| 8 | Reading 2: the searchers win 85% or more of decisive games (par 80%; a seat's step, +150 Elo a seat, is 90%) | 55% |
+| 9 | Against learned-v3.1: better in both mixtures (a step: alone among four, 30% or more) | 60% |
+| 10 | Against rule-v7.1: better in both mixtures | 80% |
+| 11 | The budget curve: R 2 keeps half or more of R 6's gain against learned-v3.1 | 40% |
+| 12 | The curve's base: raw t4c alone among four learned-v3.1, cap 600, wins 22% to 31% (alone among four d4-500 at the GPU's cap of 600 the same seat read 26.5%) | 60% |
+| 13 | The searcher at R 6 alone among four learned-v3.1, cap 600: 35% or more, a seat's step over par | 55% |
+| 14 | R 12 reads 3 points or more above R 6 (the GPU tool's R 24 against R 6 is p73, not yet read) | 35% |
+| 15 | Six candidates by 6 rollouts with no margin (`lookahead-v1~{"k":6,"margin":0,"cap":350}`), alone among four raw t4c at cap 350, reads 3 points or more above reading 1's three by 6 (on `learned-bot.md`'s key of fixed positions six by 6 keeps 4.09 thousandths of a game a searched decision where three by 6 keeps 2.63, and dropping the margin adds 0.2) | 50% |
+| 16 | The same arm alone among four learned-v3.1 in the crate, cap 600, reads 3 points or more above the curve's R 6 | 45% |
+
+What follows: 7 failing says the port's search is not the GPU tool's, and the two are compared decision by decision before anything else is read. 8 failing with 7 holding says the gain leans on opponents that don't search, and a seat's case rests on the bots it would meet. 9 and 10 holding make it a candidate for a seat, and the owner's ruling, with its runtime (milestone 4) beside it; 9 failing while 10 holds says the search gains against weaker bots and not against the net it improves on at a long cap, and the cap's part in it (the clock) is read first.
+
+### Reading 1, read
+
+Collected from its shards' files (`risk-native games ... --games-from`, GitHub's report job having stood queued behind an incident): **the searcher won 196 of 487 decisive games, 40.2% [36.0, 44.7] (Wilson, as the GPU reading's), +172 Elo a seat**, 28 of 515 games capped (5.4%; the GPU reading's 29 of 512). The GPU tool read 35.8% [31.7, 40.2] on its own deals; the two differ by 4.4 points, about one and a half standard errors of the difference, so the native search keeps at least the GPU tool's gain, and the late game's extra reinforce decisions ("Milestone 2, read") cost it nothing a reading can see. 7 fails on its letter only: the interval sits 0.2 of a point above the GPU's point.
+
+As context (the runners' wall clock, one core each): the searcher's turns took 4.4 s at the median, nine in ten under 16.5 s, the longest 247 s; its decisions 0.91 s on average. The raw seats' turns took 21 ms at the median.
+
+### Runs in flight
+
+Started on GitHub Actions from the branch `claude/risk-search-bot-bf020b` at commit 8069c6be, the plain label (t4c's average, K 3, R 6, margin 0.02, the `own` leaf, reinforce and attack searched). Removed from here once collected and read.
+
+| Run | Reading | Prediction | Collect |
+|---|---|---|---|
+| 47227822737 | 2: raw t4c alone among four searchers, the same table (the searchers' share is the rest of the decisive games), 515 games | 8 | as above, `--dir lk-r2` |
+| 47227807589 | 3: the gauntlet, `lookahead-v1 --field learned-v3.1,rule-v7.1 --players 5`, both mixtures, train seeds, cap 600 | 9, 10 | `gh run download 47227807589 --repo BachNewton/Novelty-World --name risk-results --dir results`, then `npm run risk:import -- results` (`docs/actions.md`), and `git diff --stat` after |
+| 47227984959 | the curve's base: raw t4c (`lookahead-v1~{"skipMass":0}`) alone among four learned-v3.1 in the crate (`lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0}`), 5 players, 515 games, cap 600 | 12 | as reading 1, `--dir lk-c0` |
+| 47228004322 | the curve, R 2 (`lookahead-v1~{"r":2}`), the same table | 11 | `--dir lk-c2` |
+| 47228024832 | the curve, R 6 (the plain `lookahead-v1`), the same table | 13 | `--dir lk-c6` |
+| 47228044621 | the curve, R 12 (`lookahead-v1~{"r":12}`), the same table | 14 | `--dir lk-c12` |
+| 47239684613 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0,"cap":350}`, on reading 1's table and seeds (`lk-r1`), from commit 63c3a698 (the bot's code as 8069c6be's) | 15 | `--dir lk-r1k6` |
+| 47239703493 | six by 6 with no margin, `lookahead-v1~{"k":6,"margin":0}`, on the curve's table (`lk-c6k6`), from 63c3a698 | 16 | `--dir lk-c6k6` |
+
+GitHub runs twenty machines at a time across the account, so the runs share them in turn, in the order started. At 01:50 UTC GitHub had an open incident with Actions, every run stood queued, and reading 1's games had all played while its report job waited. If a native-games run's report job never runs, its report is made locally from its shards' files, which are the same report: `gh run download <run id> --repo BachNewton/Novelty-World --pattern 'risk-native-games-*' --dir native-games`, then `risk-native games <the run's arguments> --games-from native-games` (`docs/actions.md`; the shards' files may sit one folder deeper, one per artifact, so point `--games-from` at the folder holding them). A native-games run's report counts the lone seat's wins; in reading 2 the lone seat is the raw net.
+
+## Milestone 4: the WebAssembly build
+
+The same crate built for `wasm32-unknown-unknown`, loaded in Node and in a browser worker, making the native build's moves on fixed positions, with a turn's cost at milestone 3's budget measured in both places. One known risk: the engine's Balanced Blitz tables use the platform's `pow` (`jsmath.rs`), which differs between C libraries in the last bit on about one input in 3,000; a world's dice could then differ between the builds, and with them a rollout and a move. The write-up says what seating takes (the server's route, or the player's device); seating is the owner's ruling.
+
+### Milestone 4, read so far
+
+Built: the crate's `wasm/` package, the same library for `wasm32-unknown-unknown` with three entry points a JavaScript host calls through its memory (`wasm/host.mjs`): a parity fixture's fingerprint, the bench, and `decide`, one decision asked whole (`serve::decide_once`: the seat's view, options and whole history as the harness's JSON, the move and the rows it cost back). The module is 10.2 MB with both weight sets compiled in; a seat would carry one.
+
+- **The same moves.** `native/tests/wasm.rs` holds the wasm build's searched moves, and the rows each cost, to the native build's on six decisions of a game (two at the plain budget, four at K 2, R 3). `native/wasm/turn-cost.mjs` answers whole recorded turns natively, in Node and in a headless Chromium's Web Worker, and fails unless all three answer every decision alike: they did, on five turns at R 2 (25 decisions) and five at R 6 (26).
+- **A turn's cost**, the searcher's turns 21 to 45 of one 5-player game among learned-v3.1 in the crate (`risk-native lookahead-requests`), five rounds of the three in rotated order:
+
+| Budget | Rows of the net a turn | Native, a turn (laptop, context) | Node / native | Browser worker / native |
+|---|---|---|---|---|
+| R 2 | 372 | 1.06 s | 2.52 (1.45 to 3.94) | 2.37 (1.41 to 2.50) |
+| R 6 | 1,085 | 4.19 s | 2.00 (1.82 to 2.27) | 1.84 (1.75 to 2.04) |
+
+The budget milestone 3 chooses is still being read (the curve's runs are in flight), so the two are the brackets: the plain budget, and the cheapest the curve tests.
+
+### What seating it would take (the owner's ruling)
+
+A bot is a pure function of its seat's input, and its move goes through the route like any move, so the bot is the same wherever it runs; what changes is who pays for the turn and what waits on it.
+
+- **The server's route.** The function that drives bot seats (`app/api/risk/route.ts`, `online/server.ts`) would call the wasm module from a TypeScript adapter that turns the seat's `BotInput` into the request `decide_once` reads. Three things in the current drive meet it. A drive makes `DRIVE_DECISIONS` (300) decisions within `maxDuration` (300 s), which a searching seat's decisions (about a second each at R 6 on the laptop, two to three in WebAssembly, and a function's core is slower) can exceed: the drive's bound becomes one of work, or of time measured as the function's own limit. The route's compute is spent on every bot turn of every table, where today a learned bot's decision is a tenth of a second. And lint keeps Node's built-ins and run-time loading out of `bots/`, so the adapter that loads the module lives outside it (in `online/`), with the module bundled into the route.
+- **The player's device.** A Web Worker runs the same module, as `turn-cost.mjs` does in Chromium, and the device answers the bot's decision by its id; the server validates it like any move. It needs what `CLAUDE.md` names for expensive bot turns: a claim on each decision so only one party computes it, a fallback for a table with no device present (the server computing it, or the raw net in its place, which is a different bot and would be named so), and the module's download (a few megabytes, once per device). Every player's device computes the same move from the same input, so which device answers changes nothing.
+- **Either way**: the engine's Balanced Blitz tables use the platform's `pow` (`jsmath.rs`), which differs between C libraries in the last bit on about one input in 3,000. The native build on Windows, on Linux and the wasm build could then deal a world's dice differently on a rare position, and a rollout, a mean and a move with them. Every move agreed in the checks above; the rare case is not shown absent. Making the bot's worlds use one `pow` of the crate's own would close it, at the cost of the worlds' engine differing from the reference engine in those last bits.
+
+## Its bar
+
+None is fixed yet: a seat is judged where seats are (both mixtures, every table, opponents outside its own line, in the harness), and the bar is fixed here before the gauntlets that read it, on the line's rule (`learned-bot.md`): a step a person would feel, about 150 Elo a seat over the seated best.
