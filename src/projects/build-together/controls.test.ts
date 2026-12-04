@@ -3,7 +3,7 @@ import { actsIn, clickRelease, mouseDown, padAction, wheelAction, type Action } 
 
 describe("Design mode's camera controls", () => {
   it("leaves the left button to the tool, and acts on a right or middle click only when it barely moved", () => {
-    expect(mouseDown("design", "left", "eyedropper")).toBe("eyedropper");
+    expect(mouseDown("design", "left", "remove")).toBe("remove");
     expect(mouseDown("design", "right", "place")).toBeNull();
     expect(mouseDown("design", "middle", "place")).toBeNull();
     expect(clickRelease("right", { x: 100, y: 100 }, { x: 103, y: 98 })).toBe("remove");

@@ -199,7 +199,6 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
 const TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
   { tool: "place", label: "Place", icon: <Hammer className="size-5" /> },
   { tool: "remove", label: "Remove", icon: <Eraser className="size-5" /> },
-  { tool: "eyedropper", label: "Take a brick's shape and colour, or the ground's colour", icon: <Pipette className="size-5" /> },
   { tool: "paint", label: "Paint the ground", icon: <Paintbrush className="size-5" /> },
 ];
 

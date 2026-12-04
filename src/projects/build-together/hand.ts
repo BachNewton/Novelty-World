@@ -103,6 +103,12 @@ export const useHand = create<HandState>()(
     {
       name: "build-together:hand",
       storage: createJSONStorage(() => localStorage),
+      // Version 1 has no eyedropper among the tools: F takes a brick's shape and colour wherever the pointer is.
+      version: 1,
+      migrate: (persisted, version) => {
+        const state = persisted as Partial<HandState>;
+        return version < 1 && (state.tool as string | undefined) === "eyedropper" ? { ...state, tool: "place" } : state;
+      },
       partialize: ({ character, slots, slot, open, color, turn, tool, brush }) => ({ character, slots, slot, open, color, turn, tool, brush }),
     },
   ),

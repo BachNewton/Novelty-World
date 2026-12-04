@@ -209,6 +209,8 @@ async function build(
   let facing = look.yaw;
   /** Design mode's camera, orbiting its target; set as Design mode begins. */
   let orbit: Orbit = designStart(body, look, null);
+  /** Whether Play mode's hand was open when Design mode began, so it opens again on the way back. */
+  let handOpenInPlay = false;
   /** The third-person camera: how far from the head it wants to be, and how far out along its line it stands. */
   let chaseDistance = CHASE_DISTANCE.start;
   let chaseOut = chaseDistance;
@@ -219,7 +221,7 @@ async function build(
   const eye = new THREE.Vector3();
   let aimed: Aimed | null = null;
   let placing: Ghost | null = null;
-  /** The ghost shown, to this player and the others: none while Design mode's eraser or eyedropper is in hand. */
+  /** The ghost shown, to this player and the others: none while Design mode's eraser or brush is in hand. */
   let shownGhost: Ghost | null = null;
   let aimState: Aim = { brick: false, ghost: false, ground: false, brush: false };
   /** The square Design mode's brush is over, and where on the ground its ray lands; null while it is out of hand or over nothing. */
@@ -250,8 +252,14 @@ async function build(
     if (next === mode) return;
     // Design mode is seen one way; Play mode comes back to first person.
     setView("first-person");
-    // Design mode's tools leave nothing to an open hand: it takes up the brick it last held.
-    if (next === "design" && useHand.getState().open) useHand.getState().selectSlot(useHand.getState().slot);
+    // Design mode's tools leave nothing to an open hand: it takes up the brick it last held, and opens again back in Play.
+    const hand = useHand.getState();
+    if (next === "design") {
+      handOpenInPlay = hand.open;
+      if (hand.open) hand.selectSlot(hand.slot);
+    } else if (handOpenInPlay) {
+      hand.openHand();
+    }
     stepLag = 0;
     if (next === "design") {
       // The camera starts well back, orbiting what they aimed at or where they stand.
@@ -288,7 +296,7 @@ async function build(
     const ray = raycaster.ray;
     const held = heldBrick();
     placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, bricksIn);
-    // Design mode's eraser, eyedropper and brush show what they would act on, and no ghost.
+    // Design mode's eraser and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
     // The brush paints the ground, under any brick in the way.
     const floor = tool === "paint" && loaded ? groundHit(ray.origin, ray.direction, reach) : null;
@@ -298,9 +306,9 @@ async function build(
     shownGhost = tool === "place" ? placing : null;
     if (shownGhost === null) ghost.hide();
     else ghost.show(shownGhost);
-    const target = tool === "place" || tool === "paint" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
+    const target = tool !== "remove" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
     if (target === undefined) glow.hide();
-    else glow.show(target, tool === "remove" ? "remove" : "take");
+    else glow.show(target);
     const nextAim: Aim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null, ground: aimed !== null && aimed.brick === null, brush: brushAt !== null };
     if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost || nextAim.ground !== aimState.ground || nextAim.brush !== aimState.brush) {
       aimState = nextAim;
@@ -534,7 +542,7 @@ async function build(
   const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0 };
   layer.set(standIn);
   ghost.show(standIn);
-  glow.show(standIn, "remove");
+  glow.show(standIn);
   flash.show([standIn]);
   brushOutline.show({ x: 0, z: -4, size: 1 });
   const figure = new Figure(ownCharacter, "");

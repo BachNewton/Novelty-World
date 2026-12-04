@@ -44,7 +44,7 @@ export type Action =
   | "larger-brush";
 
 /** What Design mode's left click does: a builder on a trackpad picks it, without a right or middle button. */
-export type Tool = "place" | "remove" | "eyedropper" | "paint";
+export type Tool = "place" | "remove" | "paint";
 
 /** Each action's control on the keyboard and the pad, for its prompt. */
 export const BINDINGS = {

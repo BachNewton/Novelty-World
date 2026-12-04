@@ -7,23 +7,21 @@ import type { BrickKit } from "./brick-kit";
 /** How much of the glow's colour is added to the brick's, as a share of its own colour under the same light. */
 const STRENGTH = 0.6;
 
-export type GlowKind = "remove" | "take";
 
 /**
  * A brick lit up: the brick a Design tool would act on, or one a refused removal flashes (`BrickFlash`), drawn again
  * over itself and added to it, at its own depth
  * and only where its faces are seen, so it keeps its shape and its colour and simply glows. It is lit as the brick
- * is, so its faces keep their light and shade: red where a click would remove it, white where it would take its
- * shape and colour.
+ * is, so its faces keep their light and shade: in the site's danger colour, where a click would remove it.
  */
 export class BrickGlow {
   readonly mesh: THREE.Mesh;
   private readonly material: THREE.MeshStandardMaterial;
-  private readonly colors: Record<GlowKind, THREE.Color>;
+  private readonly color: THREE.Color;
 
   constructor(private readonly kit: BrickKit) {
-    // The site's colours for taking away and for plain text.
-    this.colors = { remove: themeColor("--color-brand-pink"), take: themeColor("--color-text-primary") };
+    // The site's colour for taking away.
+    this.color = themeColor("--color-brand-pink");
     this.material = new THREE.MeshStandardMaterial({
       map: kit.material.map,
       roughness: 1,
@@ -44,12 +42,12 @@ export class BrickGlow {
     this.mesh.visible = false;
   }
 
-  show(brick: Brick, kind: GlowKind, strength = STRENGTH): void {
+  show(brick: Brick, strength = STRENGTH): void {
     const { position, rotationY } = brickPlacement(brick);
     this.mesh.geometry = this.kit.geometry(brick.shape);
     this.mesh.position.set(position.x, position.y, position.z);
     this.mesh.rotation.set(0, rotationY, 0);
-    this.material.color.copy(this.colors[kind]);
+    this.material.color.copy(this.color);
     this.material.opacity = strength;
     this.mesh.visible = true;
   }
@@ -94,7 +92,7 @@ export class BrickFlash {
       this.object.add(glow.mesh);
     }
     this.glows.forEach((glow, i) => {
-      if (i < bricks.length) glow.show(bricks[i], "remove", FLASH_STRENGTH);
+      if (i < bricks.length) glow.show(bricks[i], FLASH_STRENGTH);
       else glow.hide();
     });
     this.flashed = [...bricks];
