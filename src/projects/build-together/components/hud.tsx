@@ -173,7 +173,7 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
           <PersonStanding className="size-4" aria-label="Third-person view" />
         </Hint>
       )}
-      {mode === "design" && input === "pad" && (
+      {mode === "design" && (
         <Hint control={<Prompt binding={BINDINGS.brush} input={input} />} active>
           <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />
         </Hint>
@@ -214,10 +214,9 @@ export function DesignTools({ input }: { input: InputKind }) {
             aria-label={t.label}
             title={t.label}
             onClick={() => setTool(t.tool)}
-            className={cn("relative flex items-center gap-1 rounded-md p-1.5", t.tool === tool ? "bg-brand-orange text-surface-primary" : "text-text-secondary hover:text-text-primary")}
+            className={cn("flex items-center gap-1 rounded-md p-1.5", t.tool === tool ? "bg-brand-orange text-surface-primary" : "text-text-secondary hover:text-text-primary")}
           >
             {t.icon}
-            {t.tool === "paint" && <Prompt binding={BINDINGS.brush} input={input} className="absolute -right-1 -bottom-1 text-[0.5rem]" />}
           </button>
         ))}
       </div>
