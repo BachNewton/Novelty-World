@@ -9,7 +9,6 @@ import { usePadNavigation, type ButtonEdge } from "@/shared/lib/gamepad";
 import { useProfile } from "@/shared/lib/profile";
 import { useRoomList, type ListedRoom, type Listing } from "@/shared/lib/room-list";
 import { useHoldToActivate } from "@/shared/lib/use-hold-to-activate";
-import { sendGpuReport } from "@/shared/lib/three/gpu-log";
 import { cn } from "@/shared/lib/utils";
 import { createWorld, deleteWorld, listWorlds } from "../api";
 import { CHARACTERS } from "../characters";
@@ -58,9 +57,7 @@ function usePortraits(): Portraits {
       .then((pictures) => live && setPortraits({ pictures, error: null }))
       .catch((error: unknown) => {
         console.error("build together: drawing the characters failed", error);
-        const message = `Drawing the characters failed: ${error instanceof Error ? error.message : String(error)}`;
-        sendGpuReport(`Build Together: ${message}`).catch((sendError: unknown) => console.error(sendError));
-        if (live) setPortraits({ pictures: null, error: message });
+        if (live) setPortraits({ pictures: null, error: `Drawing the characters failed: ${error instanceof Error ? error.message : String(error)}` });
       });
     return () => {
       live = false;

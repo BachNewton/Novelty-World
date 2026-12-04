@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { disposeRenderer, forceWebGL, startRenderer } from "@/shared/lib/three/backend";
+import { forceWebGL } from "@/shared/lib/three/backend";
 import { STUD } from "../grid";
 import { paletteColor } from "../palette";
 import type { ShapeId } from "../shapes";
@@ -67,14 +67,14 @@ export class BrickPictures {
       renderer.setPixelRatio(1);
       renderer.setSize(CANVAS_WIDTH, CANVAS_HEIGHT);
       renderer.toneMapping = THREE.NeutralToneMapping;
-      await startRenderer(renderer, "The bricks' pictures");
+      await renderer.init();
       kit = await loadBrickKit();
       const pictures = new BrickPictures(renderer, kit);
       await renderer.compileAsync(pictures.scene, pictures.camera);
       return pictures;
     } catch (error) {
       kit?.dispose();
-      disposeRenderer(renderer);
+      renderer.dispose();
       throw error;
     }
   }
@@ -126,6 +126,6 @@ export class BrickPictures {
   dispose(): void {
     this.material.dispose();
     this.kit.dispose();
-    disposeRenderer(this.renderer);
+    this.renderer.dispose();
   }
 }

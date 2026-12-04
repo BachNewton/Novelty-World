@@ -1,6 +1,5 @@
 import * as THREE from "three/webgpu";
-import { disposeRenderer, forceWebGL, startRenderer } from "@/shared/lib/three/backend";
-import { recordGpuEvent, sendGpuReport } from "@/shared/lib/three/gpu-log";
+import { forceWebGL } from "@/shared/lib/three/backend";
 import { CHARACTERS } from "../characters";
 import { CharacterLibrary, Figure, FIGURE_HEIGHT } from "./figure";
 import { skyFill, sunlight } from "./stage";
@@ -20,7 +19,7 @@ export async function drawPortraits(characters = new CharacterLibrary()): Promis
   renderer.setSize(WIDTH, HEIGHT);
   renderer.toneMapping = THREE.NeutralToneMapping;
   try {
-    await startRenderer(renderer, "The characters' pictures");
+    await renderer.init();
     const scene = new THREE.Scene();
     scene.add(skyFill(), sunlight());
     const camera = new THREE.PerspectiveCamera(30, WIDTH / HEIGHT, 0.1, 20);
@@ -32,7 +31,6 @@ export async function drawPortraits(characters = new CharacterLibrary()): Promis
     const context = copy.getContext("2d");
     if (context === null) throw new Error("build together: no 2D canvas for the portraits");
     const portraits = new Map<string, string>();
-    let empty = 0;
     const gltfs = await Promise.all(CHARACTERS.map((character) => characters.load(character)));
     for (const [i, character] of CHARACTERS.entries()) {
       const figure = new Figure(gltfs[i], "");
@@ -43,18 +41,11 @@ export async function drawPortraits(characters = new CharacterLibrary()): Promis
       renderer.render(scene, camera);
       context.clearRect(0, 0, WIDTH, HEIGHT);
       context.drawImage(renderer.domElement, 0, 0);
-      if (!context.getImageData(0, 0, WIDTH, HEIGHT).data.some((value, i) => i % 4 === 3 && value > 0)) empty += 1;
       portraits.set(character, copy.toDataURL("image/png"));
       figure.dispose();
     }
-    // Diagnosis: on Edge on Xbox the pictures have come out empty, though they draw elsewhere.
-    if (empty > 0) {
-      const reason = `${empty} of ${CHARACTERS.length} came out empty`;
-      recordGpuEvent("The characters' pictures", "failed", reason);
-      sendGpuReport(`The characters' pictures: ${reason}`).catch((error: unknown) => console.error(error));
-    }
     return portraits;
   } finally {
-    disposeRenderer(renderer);
+    renderer.dispose();
   }
 }

@@ -159,6 +159,7 @@ A pad places and removes on its bumpers in both modes, which leaves the triggers
 
 ## Open questions
 
+- **On the Xbox, after Edge's own fullscreen, a pad's highlight stops moving round the menus**, even once out of fullscreen. Recorded on the console, the page's focus still moves press by press while Edge stops sending the key presses it sent with each button before; what the screen shows was never pinned down (a highlight that doesn't move, or none), nor whether the lobby, with no world behind it, does it too. The owner plays without fullscreen.
 - **Others don't see a painter's brush**, only their aim line to it. Their square on the ground, as the ghost brick shows what a builder is about to place, would read their intent; it would add the brush to the presence, for the owner to decide.
 - **The eyedropper's white glow barely shows on white and the palest bricks**: added light can't make a brick already near white any whiter. The remove glow is the brand pink, the colour the site gives deleting, since the site has no token named for danger.
 - **The bricks' sheen**: the kit's material is fully matte, as the files make it; a glossier plastic is one number to change, for the owner to judge.

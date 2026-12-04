@@ -1,5 +1,4 @@
 import * as THREE from "three/webgpu";
-import { disposeRenderer } from "@/shared/lib/three/backend";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { CascadedShadow } from "./cascades";
 
@@ -285,7 +284,7 @@ export class Stage {
     this.renderer.setAnimationLoop(null);
     this.resize.disconnect();
     this.shadows.dispose();
-    disposeRenderer(this.renderer);
+    this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();
   }
