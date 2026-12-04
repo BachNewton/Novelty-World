@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Vec3 } from "./grid";
 import { lookDirection } from "./look";
-import { ORBIT_DISTANCE, orbitEye, orbitFrom, panned, slid, turned, zoomed, type Orbit } from "./orbit";
+import { ORBIT_DISTANCE, orbitAt, orbitEye, panned, slid, turned, zoomed, type Orbit } from "./orbit";
 
 const start: Orbit = { target: { x: 2, y: 0, z: -3 }, look: { yaw: 0.6, pitch: -0.5 }, distance: 12 };
 
@@ -51,12 +51,12 @@ describe("Design mode's orbit camera", () => {
     }
   });
 
-  it("starts from a player's view with the camera at their eyes, looking at what they aimed at", () => {
+  it("puts the camera at a given eye, looking at what it aims at", () => {
     const eye = { x: 1, y: 1.6, z: 4 };
     const look = { yaw: 0.4, pitch: -0.35 };
     const ahead = lookDirection(look);
     const aimed = { x: eye.x + ahead.x * 3, y: eye.y + ahead.y * 3, z: eye.z + ahead.z * 3 };
-    for (const orbit of [orbitFrom(eye, look, aimed), orbitFrom(eye, look, null)]) {
+    for (const orbit of [orbitAt(eye, look, aimed), orbitAt(eye, look, null)]) {
       const at = orbitEye(orbit);
       expect(at.x).toBeCloseTo(eye.x);
       expect(at.y).toBeCloseTo(eye.y);

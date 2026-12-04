@@ -24,8 +24,11 @@ export const LOWEST_EYE = 0.25;
 /** How fast WASD slides the target, in its distance from the camera each second; the run trebles it. */
 const SLIDE_SPEED = 1.2;
 const FAST_SLIDE = 3;
-/** Where the orbit starts when the player looked at nothing near: the ground this far ahead of them. */
+/** Where an orbit set from a view starts when it looked at nothing near: the ground this far ahead. */
 const START_AHEAD = 8;
+/** How far out and how steeply down Design mode's camera starts: back from the build, seeing round it. */
+const START_DISTANCE = 16;
+const START_PITCH = -0.6;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -92,11 +95,19 @@ export function zoomed(orbit: Orbit, factor: number, toward: Vec3 | null): Orbit
 }
 
 /**
- * The orbit a player on foot goes into Design mode with, the camera at their eyes: round the point they aimed at,
- * else where their view meets the ground within the camera's reach, else the ground a little ahead of them. The
- * camera stays where the eyes were, and turns only as far as it must to look down at the target.
+ * The orbit a player on foot goes into Design mode with: round the point they aimed at, or else where they stand,
+ * seen from well back and above, facing the way they faced.
  */
-export function orbitFrom(eye: Vec3, look: Look, aimed: Vec3 | null): Orbit {
+export function designStart(feet: Vec3, look: Look, aimed: Vec3 | null): Orbit {
+  return settled({ target: aimed ?? feet, look: { yaw: look.yaw, pitch: START_PITCH }, distance: START_DISTANCE });
+}
+
+/**
+ * The orbit with its camera at `eye`, looking along `look`: round the point it aims at, else where its view meets
+ * the ground within the camera's reach, else the ground a little ahead. The camera turns only as far as it must to
+ * look down at the target.
+ */
+export function orbitAt(eye: Vec3, look: Look, aimed: Vec3 | null): Orbit {
   const ahead = lookDirection(look);
   const reach = ahead.y < 0 ? eye.y / -ahead.y : Infinity;
   const target =

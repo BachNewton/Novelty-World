@@ -207,7 +207,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
           {!immersive && (
             <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-2 px-2">
               <HandPrompts input={inputKind} mode={mode} aim={aim} />
-              <Hotbar input={inputKind} pictures={pictures} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
+              <Hotbar input={inputKind} mode={mode} pictures={pictures} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
             </div>
           )}
           {refusal !== null && (

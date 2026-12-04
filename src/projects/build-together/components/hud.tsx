@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
+import { Eraser, Hammer, Hand, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
@@ -75,12 +75,12 @@ export function ModeSwitch({ mode, input, onSwitch }: { mode: Mode; input: Input
 }
 
 /**
- * The hotbar: the shapes at hand in the colour held, the held one lit, then the colour (which opens the picker) and
- * the turn, which touch has a button of its own for. A slot is picked by its number key, the wheel in Play mode,
- * the d-pad, or a click or tap.
+ * The hotbar: in Play mode the open hand, holding nothing, then the shapes at hand in the colour held, the held one
+ * lit, then the colour (which opens the picker) and the turn, which touch has a button of its own for. A slot is
+ * picked by its number key (the open hand by X), the wheel in Play mode, the d-pad, or a click or tap.
  */
-export function Hotbar({ input, pictures, onPicker, onTurn }: { input: InputKind; pictures: BrickPictures | null; onPicker: () => void; onTurn: () => void }) {
-  const { slots, slot, color, turn, selectSlot } = useHand();
+export function Hotbar({ input, mode, pictures, onPicker, onTurn }: { input: InputKind; mode: Mode; pictures: BrickPictures | null; onPicker: () => void; onTurn: () => void }) {
+  const { slots, slot, open, color, turn, selectSlot, openHand } = useHand();
   const hex = PALETTE[color].hex;
   const drawn = useMemo(() => slots.map((shape) => pictures?.picture(shape, color) ?? null), [pictures, slots, color]);
   const backdrop = pictureBackdrop(color);
@@ -88,16 +88,30 @@ export function Hotbar({ input, pictures, onPicker, onTurn }: { input: InputKind
     <div className={cn(PANEL, "pointer-events-auto flex items-center gap-1 p-1")}>
       {input === "pad" && <ControlGlyph control={{ pad: "DpadUpDown" }} className="mx-0.5 text-sm" />}
       <div role="radiogroup" aria-label="Hotbar" className="flex gap-0.5">
+        {mode === "play" && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked={open}
+            aria-label="Open hand"
+            title="Open hand"
+            onClick={openHand}
+            className={cn("relative flex h-10 w-8 items-center justify-center rounded-md border-2 text-text-secondary sm:h-13 sm:w-11", open ? "border-brand-orange text-text-primary" : "border-transparent")}
+          >
+            <Hand className="size-5 sm:size-6" aria-hidden />
+            {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{BINDINGS.openHand.key}</span>}
+          </button>
+        )}
         {slots.map((shape, i) => (
           <button
             key={i}
             type="button"
             role="radio"
-            aria-checked={i === slot}
+            aria-checked={!open && i === slot}
             aria-label={shapeName(shape)}
             title={shapeName(shape)}
             onClick={() => selectSlot(i)}
-            className={cn("relative h-10 w-8 rounded-md border-2 p-0.5 sm:h-13 sm:w-11", backdrop, i === slot ? "border-brand-orange" : "border-transparent")}
+            className={cn("relative h-10 w-8 rounded-md border-2 p-0.5 sm:h-13 sm:w-11", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
           >
             <ShapePicture shape={shape} picture={drawn[i]} tag="below" className="size-full" />
             {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{i + 1}</span>}

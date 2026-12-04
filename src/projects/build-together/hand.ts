@@ -11,7 +11,7 @@ import { SHAPES, type ShapeId } from "./shapes";
 
 /**
  * What this player has chosen, kept in this browser: their character, and the brick in hand: the hotbar's shapes,
- * which slot is held, the colour and the turn, and Design mode's tool and brush size. The brush paints in the colour
+ * which slot is held (or none, Play mode's open hand), the colour and the turn, and Design mode's tool and brush size. The brush paints in the colour
  * held.
  */
 
@@ -34,14 +34,18 @@ interface HandState {
   character: string;
   slots: ShapeId[];
   slot: number;
+  /** Play mode's open hand, left of the hotbar's first slot: no brick held, `slot` the one taken up again. */
+  open: boolean;
   color: number;
   turn: Held["turn"];
   tool: Tool;
   brush: BrushSize;
   setCharacter(character: string): void;
   selectSlot(slot: number): void;
-  /** Steps the held slot along the hotbar, wrapping. */
-  stepSlot(by: 1 | -1): void;
+  /** Empties the hand. */
+  openHand(): void;
+  /** Steps the held slot along the hotbar, wrapping, through the open hand where it is offered (Play mode). */
+  stepSlot(by: 1 | -1, withOpen: boolean): void;
   /** Puts a shape in the held slot: where the picker and the eyedropper put it. */
   holdShape(shape: ShapeId): void;
   setColor(color: number): void;
@@ -63,19 +67,29 @@ export const useHand = create<HandState>()(
       character: CHARACTERS[0],
       slots: FIRST_SLOTS,
       slot: 0,
+      open: false,
       color: colorIndex("Red"),
       turn: 0,
       tool: "place",
       brush: 4,
       setCharacter: (character) => set({ character }),
-      selectSlot: (slot) => set({ slot }),
-      stepSlot: (by) => set((s) => ({ slot: wrap(s.slot + by, s.slots.length) })),
+      selectSlot: (slot) => set({ slot, open: false }),
+      openHand: () => set({ open: true }),
+      stepSlot: (by, withOpen) =>
+        set((s) => {
+          // The open hand stands before the first slot: -1 along the hotbar.
+          const at = s.open && withOpen ? -1 : s.slot;
+          const length = s.slots.length + (withOpen ? 1 : 0);
+          const offset = withOpen ? 1 : 0;
+          const next = wrap(at + offset + by, length) - offset;
+          return next === -1 ? { open: true } : { slot: next, open: false };
+        }),
       holdShape: (shape) =>
         set((s) => {
           // A shape already on the hotbar is selected where it is, rather than held twice.
           const at = s.slots.indexOf(shape);
-          if (at !== -1) return { slot: at };
-          return { slots: s.slots.map((held, i) => (i === s.slot ? shape : held)) };
+          if (at !== -1) return { slot: at, open: false };
+          return { slots: s.slots.map((held, i) => (i === s.slot ? shape : held)), open: false };
         }),
       setColor: (color) => set({ color }),
       stepColor: (by) => set((s) => ({ color: wrap(s.color + by, PALETTE.length) })),
@@ -89,13 +103,13 @@ export const useHand = create<HandState>()(
     {
       name: "build-together:hand",
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ character, slots, slot, color, turn, tool, brush }) => ({ character, slots, slot, color, turn, tool, brush }),
+      partialize: ({ character, slots, slot, open, color, turn, tool, brush }) => ({ character, slots, slot, open, color, turn, tool, brush }),
     },
   ),
 );
 
-/** The brick in hand now. */
-export function heldBrick(): Held {
-  const { slots, slot, color, turn } = useHand.getState();
-  return { shape: slots[slot], color, turn };
+/** The brick in hand now, or null for an open hand. */
+export function heldBrick(): Held | null {
+  const { slots, slot, open, color, turn } = useHand.getState();
+  return open ? null : { shape: slots[slot], color, turn };
 }

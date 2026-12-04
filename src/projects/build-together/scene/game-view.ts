@@ -8,7 +8,7 @@ import { brushSquare, stampsBetween, type GroundCell, type Square } from "../pai
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, walkFacing, type Look } from "../look";
-import { orbitEye, orbitFrom, panned, slid, turned, zoomed, type Orbit } from "../orbit";
+import { designStart, orbitAt, orbitEye, panned, slid, turned, zoomed, type Orbit } from "../orbit";
 import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, steppedUp, type Body, type IsSolid } from "../physics";
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
@@ -208,7 +208,7 @@ async function build(
   let look: Look = START_LOOK;
   let facing = look.yaw;
   /** Design mode's camera, orbiting its target; set as Design mode begins. */
-  let orbit: Orbit = orbitFrom({ x: body.x, y: body.y + EYE_HEIGHT, z: body.z }, look, null);
+  let orbit: Orbit = designStart(body, look, null);
   /** The third-person camera: how far from the head it wants to be, and how far out along its line it stands. */
   let chaseDistance = CHASE_DISTANCE.start;
   let chaseOut = chaseDistance;
@@ -250,10 +250,12 @@ async function build(
     if (next === mode) return;
     // Design mode is seen one way; Play mode comes back to first person.
     setView("first-person");
+    // Design mode's tools leave nothing to an open hand: it takes up the brick it last held.
+    if (next === "design" && useHand.getState().open) useHand.getState().selectSlot(useHand.getState().slot);
     stepLag = 0;
     if (next === "design") {
-      // The camera stays at the eyes, orbiting what they aimed at.
-      orbit = orbitFrom({ x: body.x, y: body.y + EYE_HEIGHT, z: body.z }, look, aimed?.point ?? null);
+      // The camera starts well back, orbiting what they aimed at or where they stand.
+      orbit = designStart(body, look, aimed?.point ?? null);
       look = orbit.look;
       eye.copy(orbitEye(orbit));
     } else {
@@ -284,7 +286,8 @@ async function build(
     // The third-person view builds nothing, so it aims at nothing.
     aimed = loaded && view === "first-person" ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
-    placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, bricksIn);
+    const held = heldBrick();
+    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, bricksIn);
     // Design mode's eraser, eyedropper and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
     // The brush paints the ground, under any brick in the way.
@@ -383,7 +386,7 @@ async function build(
         return;
       case "next-shape":
       case "previous-shape":
-        hand.stepSlot(action === "next-shape" ? 1 : -1);
+        hand.stepSlot(action === "next-shape" ? 1 : -1, mode === "play");
         return;
       case "next-color":
       case "previous-color":
@@ -391,6 +394,9 @@ async function build(
         return;
       case "mode":
         setMode(mode === "play" ? "design" : "play");
+        return;
+      case "open-hand":
+        if (mode === "play") hand.openHand();
         return;
       case "view":
         if (mode === "play") setView(view === "first-person" ? "third-person" : "first-person");
@@ -577,7 +583,7 @@ async function build(
       facing = next.yaw;
       stepLag = 0;
       if (mode === "play") body = { x: at.x, y: at.y, z: at.z, vy: 0, onGround: false };
-      else orbit = orbitFrom(at, next, null);
+      else orbit = orbitAt(at, next, null);
     },
     brush: () => brushAt?.square ?? null,
     groundColor: (cell) => session.world.groundColor(cell),

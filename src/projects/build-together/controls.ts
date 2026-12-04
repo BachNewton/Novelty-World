@@ -38,6 +38,8 @@ export type Action =
   | "paint"
   /** Design mode's brush is taken up, or put down for the place tool. */
   | "brush"
+  /** Play mode's hand is emptied, holding no brick, so no ghost follows the look. */
+  | "open-hand"
   | "smaller-brush"
   | "larger-brush";
 
@@ -65,6 +67,7 @@ export const BINDINGS = {
   largerBrush: { pad: null, key: "]", fills: false },
   brushSize: { pad: "DpadUpDown", key: null, fills: false },
   view: { pad: "R3", key: "V", fills: false },
+  openHand: { pad: null, key: "X", fills: false },
 } as const satisfies Record<string, Binding>;
 
 /** The mouse button each of the hand's actions is on, for its prompt. */
@@ -91,6 +94,7 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyE: "picker",
   KeyB: "brush",
   KeyV: "view",
+  KeyX: "open-hand",
   BracketLeft: "smaller-brush",
   BracketRight: "larger-brush",
   // By its place on the keyboard, so it is the key left of 1 with or without Shift, whatever the layout.
