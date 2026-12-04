@@ -278,13 +278,22 @@ def record(args: argparse.Namespace, net, board: Board, tables: BlitzTables, cfg
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--ckpt", required=True)
-    p.add_argument("--dir", required=True, help="the recording's folder: its shards and recording.json")
     p.add_argument("--games", type=int, default=4096)
     p.add_argument("--shard-games", type=int, default=1024, help="games a shard plays at once")
     p.add_argument("--mixture", default="self", choices=MIXTURES)
-    p.add_argument("--players", default="5", help="table sizes, comma-separated, dealt to the games in turn")
     p.add_argument("--raw", default="argmax", choices=["argmax", "sample"], help="how raw seats play under one-in")
+    p.add_argument("--hours", type=float, default=None, help="start no shard once this many hours have passed")
+    p.add_argument("--threads", type=int, default=0)
+    p.add_argument("--progress", action="store_true")
+    p.add_argument("--out", default="", help="write the recording's summary as JSON here too")
+    return search_options(p)
+
+
+def search_options(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    """The options a recording's games and search are made with, shared with `bulk.py`."""
+    p.add_argument("--ckpt", required=True)
+    p.add_argument("--dir", required=True, help="the recording's folder: its shards and recording.json")
+    p.add_argument("--players", default="5", help="table sizes, comma-separated, dealt to the games in turn")
     p.add_argument("--skipped", action="store_true", help="also keep the decisions the search skipped (`source` 1, 2)")
     p.add_argument("--k", type=int, default=3)
     p.add_argument("--r", type=int, default=6)
@@ -301,13 +310,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--max-copies", type=int, default=65536)
     p.add_argument("--check", action=argparse.BooleanOptionalAction, default=True)
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--hours", type=float, default=None, help="start no shard once this many hours have passed")
     p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
     p.add_argument("--bf16", action=argparse.BooleanOptionalAction, default=None,
                    help="the network in bfloat16 autocast (default: on for cuda, off for cpu)")
-    p.add_argument("--threads", type=int, default=0)
-    p.add_argument("--progress", action="store_true")
-    p.add_argument("--out", default="", help="write the recording's summary as JSON here too")
     return p
 
 
