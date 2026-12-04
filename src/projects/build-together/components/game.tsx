@@ -22,7 +22,6 @@ import { readListings, worldListing } from "../world-list";
 import { ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
 import { Picker } from "./picker";
 import { TouchControls } from "./touch-controls";
-import { useMenuInputReport } from "./use-menu-input-report";
 
 declare global {
   interface Window {
@@ -73,7 +72,6 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const [chosenOverlay, setOverlay] = useState<Overlay>("none");
   // A deleted world takes over the screen, whatever was open.
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
-  useMenuInputReport(overlay);
   const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false });
   const [refusal, setRefusal] = useState<string | null>(null);
   const pictures = useBrickPictures(fail);

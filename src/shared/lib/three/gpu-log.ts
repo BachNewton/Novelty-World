@@ -27,14 +27,13 @@ export function recordGpuEvent(renderer: string, kind: GpuEvent["kind"], detail:
   appStorage.set(KEY, [...gpuLog(), event].slice(-KEEP));
 }
 
-/** Sends the log to the site with `reason`, any `details`, and what the device says it is, answering with the report's number. */
-export async function sendGpuReport(reason: string, details?: unknown): Promise<number> {
+/** Sends the log to the site with `reason` and what the device says it is, answering with the report's number. */
+export async function sendGpuReport(reason: string): Promise<number> {
   const response = await fetch("/api/gpu-report", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       reason,
-      details,
       version: process.env.APP_VERSION,
       screen: { width: window.innerWidth, height: window.innerHeight, pixelRatio: window.devicePixelRatio },
       device: await deviceInfo(),

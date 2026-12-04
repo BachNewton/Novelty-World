@@ -15,7 +15,7 @@ let xbox: Promise<boolean> | null = null;
 // read back off its canvas, and a page's third WebGPU device takes the graphics down, after which Edge refuses the
 // site WebGL too until it is quit. three.js's fallback only covers a browser with no WebGPU, so this one is told
 // apart: its user agent is a Windows PC's, and only the client hints' model says Xbox.
-export function onXbox(): Promise<boolean> {
+function onXbox(): Promise<boolean> {
   const { userAgentData } = navigator as Navigator & { userAgentData?: UserAgentData };
   xbox ??= (userAgentData?.getHighEntropyValues(["model"]) ?? Promise.resolve({ model: "no client hints" })).then((hints) => {
     const xbox = hints.model === "Xbox";
