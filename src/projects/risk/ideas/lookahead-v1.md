@@ -213,9 +213,9 @@ Removed from here once collected and read. A native-games run's report is its `r
 |---|---|---|
 | 47430875699 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
 | 47430890017 | the same on train seeds | 24, 26, 27 |
-| 47430917776 | the same at 4 players, train seeds | 27, 28 |
-| 47430929620 | the same at 3 players | 27, 28 |
-| 47430943876 | the same at 6 players | 27, 28 |
+| 47447340111 | learned-v4's gauntlet at 4 players, train seeds, the seat native (`learned-v4@native`) | 27, 28 |
+| 47447351348 | the same at 3 players | 27, 28 |
+| 47447363120 | the same at 6 players | 27, 28 |
 
 ## The seat: learned-v4
 
@@ -228,7 +228,7 @@ The search is seated as **learned-v4** (`bots/learned-v4/`), the learned line's 
 - **Past the cap** (600 player-turns, which an online game can pass) every rollout is scored as a cut game at once, so the bot plays its net's first choice there for no rows.
 - **Not built**: a claim on each decision across function instances, and the bot on a player's device. Both wait on what the server's turns cost in play.
 
-Its gauntlets, each `learned-v4 --field learned-v3.1,rule-v7.1` through the harness, where the seat plays in WebAssembly as it will at a table, and its size alone among four learned-v3.1 in the crate on 500 games a run:
+Its gauntlets, each `--field learned-v3.1,rule-v7.1` through the harness, and its size alone among four learned-v3.1 in the crate on 500 games a run. The two 5-player gauntlets seat `learned-v4` itself, in WebAssembly as it plays at a table, and its provisional Elo is read from them. The gauntlets at 3, 4 and 6 players seat `learned-v4@native`, the crate's native build of the same bot, which the seat check holds to the module move for move: in WebAssembly a game of four searchers takes a runner's core about twenty minutes, and the three would not have ended by morning.
 
 | # | Prediction | Confidence |
 |---|---|---|
