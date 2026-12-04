@@ -65,7 +65,7 @@ fn a_searcher_plays_whole_games_and_the_same_seed_gives_the_same_moves() {
 
 #[test]
 fn knobs_read_every_setting_and_refuse_unknown_ones() {
-    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350}"#).unwrap();
+    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000}"#).unwrap();
     assert_eq!(
         k,
         Knobs {
@@ -78,8 +78,43 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
             kinds: [false, true, false, true],
             skip_mass: 0.9,
             cap: 350,
+            turn_searches: 8,
+            search_rows: 2000,
         }
     );
     assert!(Knobs::parse(r#"{"rollouts":8}"#).is_err());
     assert!(Knobs::parse(r#"{"leaf":"turns:0"}"#).is_err());
+}
+
+#[test]
+fn a_turn_and_a_search_are_bounded_by_work() {
+    // Two candidates' two rollouts step four copies at a time, so a search bounded at 12 rows
+    // costs under 16, given up or not.
+    let knobs = Knobs::parse(r#"{"k":2,"r":2,"turnSearches":2,"searchRows":12}"#).unwrap();
+    let bounded = LookaheadV1::new(knobs).unwrap();
+    let raw = LookaheadV1::new(Knobs::parse(RAW).unwrap()).unwrap();
+    let search_rows = |t: Tally| t.rows_rollout + t.rows_leaf;
+    drive(
+        "lookahead-a",
+        3,
+        24,
+        |_, input| {
+            if input.seat != 0 {
+                return Ok(raw.decide(input));
+            }
+            let before = search_rows(bounded.tally());
+            let mv = bounded.decide(input);
+            let rows = search_rows(bounded.tally()) - before;
+            assert!(rows < 16, "a search cost {rows} rows");
+            if acts_this_turn(input.history) >= 2 {
+                assert_eq!(rows, 0, "a decision past the turn's bound was searched");
+            }
+            Ok(mv)
+        },
+        |_| {},
+    )
+    .unwrap();
+    let t = bounded.tally();
+    assert!(t.late.iter().sum::<u64>() > 0, "{t:?}");
+    assert!(t.given_up.iter().sum::<u64>() > 0, "{t:?}");
 }

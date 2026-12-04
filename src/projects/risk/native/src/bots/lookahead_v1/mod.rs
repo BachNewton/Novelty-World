@@ -18,7 +18,7 @@
 mod tests;
 
 use crate::bot::{Bot, BotInput};
-use crate::engine::{Game, Move, Options, Phase, Seat};
+use crate::engine::{Event, EventKind, Game, Move, Options, Phase, Seat};
 use crate::net::actions::{amount_buckets, decode, legal_main};
 use crate::net::network::{Net, TOKENS};
 use crate::net::observe::{observe, Observation, Position, TurnLog};
@@ -56,6 +56,11 @@ pub struct Knobs {
     pub skip_mass: f64,
     /// Player-turns before the game is cut: what a clock net counts down to, where a rollout stops.
     pub cap: u32,
+    /// A turn's bound: only its first this many placements and attacks are searched (0: all).
+    pub turn_searches: u32,
+    /// A search's bound: once its rollouts have cost this many rows of the net with a copy still
+    /// unscored, it is given up and the first choice played (0: none).
+    pub search_rows: u64,
 }
 
 impl Knobs {
@@ -71,12 +76,14 @@ impl Knobs {
             kinds: [true, true, false, false],
             skip_mass: 0.95,
             cap: 600,
+            turn_searches: 0,
+            search_rows: 0,
         }
     }
 
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own",
-    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600}`.
+    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -95,6 +102,8 @@ impl Knobs {
                 "margin" => k.margin = value.as_f64().ok_or_else(bad)? as f32,
                 "skipMass" => k.skip_mass = value.as_f64().ok_or_else(bad)?,
                 "cap" => k.cap = int()? as u32,
+                "turnSearches" => k.turn_searches = value.as_u64().ok_or_else(bad)? as u32,
+                "searchRows" => k.search_rows = value.as_u64().ok_or_else(bad)?,
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -135,6 +144,10 @@ pub struct Tally {
     pub overruled: [u64; 4],
     /// Decisions of a searched kind played unsearched (forced, or a first choice past `skip_mass`).
     pub skipped: [u64; 4],
+    /// Decisions of a searched kind played unsearched for coming after the turn's bound.
+    pub late: [u64; 4],
+    /// Searches given up at their bound of rows.
+    pub given_up: [u64; 4],
     /// Rows of the net: the decisions' own, the rollouts' and the leaves'.
     pub rows_decision: u64,
     pub rows_rollout: u64,
@@ -147,6 +160,8 @@ impl Tally {
             self.searched[i] += o.searched[i];
             self.overruled[i] += o.overruled[i];
             self.skipped[i] += o.skipped[i];
+            self.late[i] += o.late[i];
+            self.given_up[i] += o.given_up[i];
         }
         self.rows_decision += o.rows_decision;
         self.rows_rollout += o.rows_rollout;
@@ -194,6 +209,22 @@ impl LookaheadV1 {
     pub fn tally(&self) -> Tally {
         *self.tally.borrow()
     }
+}
+
+/// The placements and attacks the seat to move has made so far this turn, read from its history: a
+/// decision's place in its turn, which the turn's bound counts.
+pub fn acts_this_turn(history: &[Event]) -> u32 {
+    history
+        .iter()
+        .rev()
+        .take_while(|e| !matches!(e.kind, EventKind::TurnStarted { .. }))
+        .filter(|e| {
+            matches!(
+                e.kind,
+                EventKind::Placed { .. } | EventKind::Battle { .. } | EventKind::Blitzed { .. }
+            )
+        })
+        .count() as u32
 }
 
 fn kind_of(options: &Options) -> usize {
@@ -339,6 +370,10 @@ impl Bot for LookaheadV1 {
             tally.skipped[kind] += 1;
             return first;
         }
+        if k.turn_searches > 0 && acts_this_turn(input.history) >= k.turn_searches {
+            tally.late[kind] += 1;
+            return first;
+        }
 
         // The candidates: the first choice, then the most likely of the grid of the K most likely
         // main choices by their K most likely amounts.
@@ -402,6 +437,7 @@ impl Bot for LookaheadV1 {
             }
         }
         let size = TOKENS * net.width;
+        let mut spent = 0u64;
         loop {
             let mut acting: Vec<(usize, Options)> = Vec::new();
             let mut leaves: Vec<usize> = Vec::new();
@@ -432,6 +468,11 @@ impl Bot for LookaheadV1 {
             if acting.is_empty() && leaves.is_empty() {
                 break;
             }
+            if k.search_rows > 0 && spent >= k.search_rows {
+                tally.given_up[kind] += 1;
+                return first;
+            }
+            spent += (leaves.len() + acting.len()) as u64;
             // Leaves first, then the seats to move: one batch through the trunk.
             let leaf_options: Vec<Options> = leaves
                 .iter()

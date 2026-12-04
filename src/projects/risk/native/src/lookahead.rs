@@ -1,7 +1,8 @@
 //! `risk-native lookahead-stats`: what lookahead-v1's search does in play (`ideas/lookahead-v1.md`):
 //! the searcher alone among copies of a field bot, rotated through every seat on each seed, its
 //! wins, and its search's tally: decisions searched, overruled and skipped by kind, and its work in
-//! rows of the net a searched decision, a turn and a game.
+//! rows of the net a searched decision, a turn and a game, with how that work is spread: over the
+//! searcher's turns, over its searches, and by a search's place in its turn.
 
 use risk_native::bot::Bot;
 use risk_native::bots::{self, lookahead_v1};
@@ -43,6 +44,9 @@ pub fn stats(args: &[String]) -> Result<(), String> {
 
     let next = AtomicUsize::new(0);
     let total = Mutex::new((lookahead_v1::Tally::default(), 0u32, 0u32, 0u32, 0u64, 0u64));
+    // Each of the searcher's turns (its searches' rows, its searches), and each search (its rows,
+    // the placements and attacks made before it in its turn).
+    let spread = Mutex::new((Vec::<(u64, u32)>::new(), Vec::<(u64, u32)>::new()));
     std::thread::scope(|scope| {
         for _ in 0..workers.min(count) {
             scope.spawn(|| loop {
@@ -58,6 +62,10 @@ pub fn stats(args: &[String]) -> Result<(), String> {
                     .collect();
                 let mut own_turns = 0u64;
                 let mut last = 0;
+                let mut turn = (0u64, 0u32);
+                let mut turns_spread = Vec::new();
+                let mut searches = Vec::new();
+                let search_rows = |t: lookahead_v1::Tally| t.rows_rollout + t.rows_leaf;
                 let record = drive(
                     &format!("{prefix}-{}", k / players + 1),
                     players,
@@ -65,10 +73,21 @@ pub fn stats(args: &[String]) -> Result<(), String> {
                     |_, input| {
                         if input.seat as usize == lone {
                             if input.view.turn != last {
+                                if own_turns > 0 {
+                                    turns_spread.push(turn);
+                                }
+                                turn = (0, 0);
                                 last = input.view.turn;
                                 own_turns += 1;
                             }
-                            Ok(searcher.decide(input))
+                            let before = search_rows(searcher.tally());
+                            let mv = searcher.decide(input);
+                            let rows = search_rows(searcher.tally()) - before;
+                            if rows > 0 {
+                                searches.push((rows, lookahead_v1::acts_this_turn(input.history)));
+                                turn = (turn.0 + rows, turn.1 + 1);
+                            }
+                            Ok(mv)
                         } else {
                             Ok(rest[input.seat as usize].decide(input))
                         }
@@ -76,6 +95,14 @@ pub fn stats(args: &[String]) -> Result<(), String> {
                     |_| {},
                 )
                 .expect("a game plays");
+                if own_turns > 0 {
+                    turns_spread.push(turn);
+                }
+                {
+                    let mut s = spread.lock().unwrap();
+                    s.0.extend(turns_spread);
+                    s.1.extend(searches);
+                }
                 let mut t = total.lock().unwrap();
                 t.0.add(&searcher.tally());
                 match record.winner {
@@ -127,6 +154,77 @@ pub fn stats(args: &[String]) -> Result<(), String> {
         searched as f64 / count as f64,
         decisions as f64 / count as f64,
     );
+    if tally.late.iter().sum::<u64>() + tally.given_up.iter().sum::<u64>() > 0 {
+        println!(
+            "  bounds: {} decisions past the turn's bound, {} searches given up at their rows",
+            tally.late.iter().sum::<u64>(),
+            tally.given_up.iter().sum::<u64>()
+        );
+    }
+
+    let (mut turns_spread, searches) = spread.into_inner().unwrap();
+    // The value a share `q` of the sorted list sits at or under.
+    let at = |sorted: &[u64], q: f64| -> u64 {
+        if sorted.is_empty() {
+            return 0;
+        }
+        sorted[((sorted.len() as f64 * q).ceil() as usize).clamp(1, sorted.len()) - 1]
+    };
+    let quantiles = |mut v: Vec<u64>| -> String {
+        v.sort_unstable();
+        format!(
+            "median {}, 9 in 10 at or under {}, 99 in 100 {}, 999 in 1,000 {}, most {}",
+            at(&v, 0.5),
+            at(&v, 0.9),
+            at(&v, 0.99),
+            at(&v, 0.999),
+            at(&v, 1.0)
+        )
+    };
+    let search_rows: u64 = searches.iter().map(|s| s.0).sum();
+    println!(
+        "  a turn's search rows ({} turns): {}",
+        turns_spread.len(),
+        quantiles(turns_spread.iter().map(|t| t.0).collect())
+    );
+    turns_spread.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    for share in [0.001, 0.01, 0.1] {
+        let n = ((turns_spread.len() as f64 * share).ceil() as usize).min(turns_spread.len());
+        let rows: u64 = turns_spread[..n].iter().map(|t| t.0).sum();
+        println!(
+            "    the dearest {}% of turns hold {:.1}% of the search's rows",
+            100.0 * share,
+            100.0 * rows as f64 / search_rows.max(1) as f64
+        );
+    }
+    println!(
+        "  a turn's searches: {}",
+        quantiles(turns_spread.iter().map(|t| t.1 as u64).collect())
+    );
+    println!(
+        "  a search's rows ({} searches): {}",
+        searches.len(),
+        quantiles(searches.iter().map(|s| s.0).collect())
+    );
+    println!("  by the placements and attacks made before a search in its turn:");
+    for (from, to) in [(0, 4), (4, 8), (8, 16), (16, 32), (32, 64), (64, u32::MAX)] {
+        let within: Vec<u64> = searches
+            .iter()
+            .filter(|s| s.1 >= from && s.1 < to)
+            .map(|s| s.0)
+            .collect();
+        let rows: u64 = within.iter().sum();
+        let range = if to == u32::MAX {
+            format!("{from} or more")
+        } else {
+            format!("{from} to {}", to - 1)
+        };
+        println!(
+            "    {range}: {:.1}% of searches, {:.1}% of the rows",
+            100.0 * within.len() as f64 / searches.len().max(1) as f64,
+            100.0 * rows as f64 / search_rows.max(1) as f64
+        );
+    }
     Ok(())
 }
 
