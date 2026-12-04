@@ -10,6 +10,10 @@ publish = false
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
+[features]
+default = ["field-weights"]
+field-weights = ["risk-native/field-weights"]
+
 [dependencies]
-risk-native = { path = ".." }
+risk-native = { path = "..", default-features = false }
 serde_json = "1"

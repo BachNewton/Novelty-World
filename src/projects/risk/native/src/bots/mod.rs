@@ -57,6 +57,12 @@ const REGISTRY: &[(&str, Build)] = &[
                 .unwrap_or_else(|e| panic!("{e}")),
         )
     }),
+    ("learned-v4", || {
+        Box::new(
+            lookahead_v1::LookaheadV1::new(lookahead_v1::Knobs::learned_v4())
+                .unwrap_or_else(|e| panic!("{e}")),
+        )
+    }),
 ];
 
 /// The bot a label names, or None when no native bot has that label. native-v1 also takes

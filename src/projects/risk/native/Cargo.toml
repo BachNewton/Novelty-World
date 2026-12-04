@@ -12,6 +12,12 @@ path = "src/lib.rs"
 name = "risk-native"
 path = "src/main.rs"
 
+[features]
+# The weight sets of the nets a measurement seats beside the seated one (d4-500, learned-v3.1's).
+# A build that only plays a real table's seat (`wasm/`, built for one) leaves them out.
+default = ["field-weights"]
+field-weights = []
+
 [dependencies]
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 serde = { version = "1", features = ["derive"] }

@@ -12,7 +12,7 @@ import { nativeBot } from "./bot";
  *  release build, and fails loudly naming the build command when that is missing or stale.
  *  Exits non-zero on any game that differs. */
 
-const LABELS = ["greedy", "gd-aggressive"];
+const LABELS = ["greedy", "gd-aggressive", "learned-v4"];
 
 async function check(label: string): Promise<string | null> {
   const seed = `native-seat-${label}`;

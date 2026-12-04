@@ -22,6 +22,7 @@ pub struct NetWeights {
 
 /// The weight sets compiled into the crate, by the name the export gave them.
 const SETS: &[(&str, &str)] = &[
+    #[cfg(feature = "field-weights")]
     (
         "d4-500",
         include_str!("../../../bots/net-v1/weights/d4-500.ts"),

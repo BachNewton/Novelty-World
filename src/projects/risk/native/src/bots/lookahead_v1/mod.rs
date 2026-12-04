@@ -81,6 +81,17 @@ impl Knobs {
         }
     }
 
+    /// learned-v4's: the settings the search is seated with (`ideas/lookahead-v1.md`, "The seat"),
+    /// two rollouts a candidate and a turn's work bounded.
+    pub fn learned_v4() -> Knobs {
+        Knobs {
+            r: 2,
+            turn_searches: 16,
+            search_rows: 600,
+            ..Knobs::plain()
+        }
+    }
+
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own",
     /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0}`.

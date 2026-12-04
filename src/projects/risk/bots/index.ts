@@ -27,6 +27,7 @@ import { learnedV1Bot } from "./learned-v1";
 import { learnedV2Bot } from "./learned-v2";
 import { learnedV3Bot } from "./learned-v3";
 import { learnedV3_1Bot } from "./learned-v3.1";
+import { learnedV4Bot } from "./learned-v4";
 import { DEFAULT_WEIGHTS as NET_DEFAULT_WEIGHTS, isPick, isPlainPick, netV1, netV1Bot, PICKS, PLAIN_PICKS } from "./net-v1";
 import { WEIGHT_SETS as NET_WEIGHT_SETS } from "./net-v1/weights";
 import { netV2 } from "./net-v2";
@@ -60,6 +61,7 @@ export const RISK_BOTS: Readonly<Record<string, Bot>> = {
   "learned-v2": learnedV2Bot,
   "learned-v3": learnedV3Bot,
   "learned-v3.1": learnedV3_1Bot,
+  "learned-v4": learnedV4Bot,
   "gd-defensive": gdDefensiveBot,
   "gd-continental": gdContinentalBot,
   "gd-aggressive": gdAggressiveBot,
@@ -90,6 +92,7 @@ export const BOT_MODULES: Readonly<Record<string, string>> = {
   "learned-v2": "learned-v2/index.ts",
   "learned-v3": "learned-v3/index.ts",
   "learned-v3.1": "learned-v3.1/index.ts",
+  "learned-v4": "learned-v4/index.ts",
   "gd-defensive": "gd/index.ts",
   "gd-continental": "gd/index.ts",
   "gd-aggressive": "gd/index.ts",
