@@ -38,7 +38,7 @@ function firstInputKind(): InputKind {
 }
 
 /** One world, played: the scene, and everything drawn over it. */
-export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: boolean; onLeave: () => void }) {
+export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => void }) {
   const profile = useProfile();
   const character = useHand((s) => s.character);
   const { session, snapshot } = useWorldSession(world.id, profile.id, profile.name);
@@ -68,7 +68,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
   const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false });
   const [refusal, setRefusal] = useState<string | null>(null);
-  const pictures = useBrickPictures(webgl, setFailure);
+  const pictures = useBrickPictures(setFailure);
   useFrameStats();
 
   // The scene reads whether the world has the controls through refs: it is built once.
@@ -87,7 +87,6 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
     void (async () => {
       const { createGameView } = await import("../scene/game-view");
       const created = await createGameView(element, {
-        webgl,
         session,
         character,
         events: {
@@ -119,7 +118,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
       viewRef.current = null;
       delete window.__buildTogether;
     };
-  }, [session, webgl, character]);
+  }, [session, character]);
 
   // An overlay takes the controls and frees the mouse; closing it locks the mouse again in Play mode, in the click
   // or key press that closed it (React runs this within that event). Closed from a pad, the lock is refused, and
@@ -247,13 +246,13 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
 }
 
 /** The pictures of the shapes, drawn by a renderer of their own for as long as the world is played. */
-function useBrickPictures(webgl: boolean, onFailure: (message: string) => void): BrickPictures | null {
+function useBrickPictures(onFailure: (message: string) => void): BrickPictures | null {
   const [pictures, setPictures] = useState<BrickPictures | null>(null);
   useEffect(() => {
     let live = true;
     let made: BrickPictures | null = null;
     void import("../scene/brick-pictures")
-      .then(({ BrickPictures }) => BrickPictures.create(webgl))
+      .then(({ BrickPictures }) => BrickPictures.create())
       .then((created) => {
         if (live) {
           made = created;
@@ -269,7 +268,7 @@ function useBrickPictures(webgl: boolean, onFailure: (message: string) => void):
       made?.dispose();
       setPictures(null);
     };
-  }, [webgl, onFailure]);
+  }, [onFailure]);
   return pictures;
 }
 

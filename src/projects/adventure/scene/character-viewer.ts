@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { forceWebGL } from "@/shared/lib/three/backend";
 import { cameraProjectionMatrix, equirectUV, modelViewMatrix, positionLocal, texture, vec4 } from "three/tsl";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -112,7 +113,7 @@ export type Part = "sky" | "town" | "ground" | "villagers" | "animals";
  * to show, and hears who plays with what.
  */
 export class CharacterViewer {
-  private readonly renderer = new THREE.WebGPURenderer({ antialias: true, trackTimestamp: new URLSearchParams(window.location.search).has("gpu-time") });
+  private readonly renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: forceWebGL(), trackTimestamp: new URLSearchParams(window.location.search).has("gpu-time") });
   private readonly scene = new THREE.Scene();
   /** The players, each with their camera: the first always, the second while one plays, drawn on the right half. */
   private readonly views: PlayerView[];

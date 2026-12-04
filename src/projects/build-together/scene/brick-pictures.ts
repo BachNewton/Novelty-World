@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { forceWebGL } from "@/shared/lib/three/backend";
 import { STUD } from "../grid";
 import { paletteColor } from "../palette";
 import type { ShapeId } from "../shapes";
@@ -59,8 +60,8 @@ export class BrickPictures {
     this.camera.updateMatrixWorld();
   }
 
-  static async create(webgl: boolean): Promise<BrickPictures> {
-    const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: webgl });
+  static async create(): Promise<BrickPictures> {
+    const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: forceWebGL() });
     let kit: BrickKit | null = null;
     try {
       renderer.setPixelRatio(1);

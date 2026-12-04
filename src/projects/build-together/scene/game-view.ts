@@ -134,10 +134,10 @@ function solidAround(session: WorldSession, body: Body): FillOf {
 
 export async function createGameView(
   container: HTMLElement,
-  options: { webgl: boolean; session: WorldSession; character: string; events: GameViewEvents },
+  options: { session: WorldSession; character: string; events: GameViewEvents },
 ): Promise<GameView> {
   const { events } = options;
-  const stage = new Stage(container, events.onFailure, options.webgl);
+  const stage = new Stage(container, events.onFailure);
   const characters = new CharacterLibrary();
   let kit: BrickKit | null = null;
   try {

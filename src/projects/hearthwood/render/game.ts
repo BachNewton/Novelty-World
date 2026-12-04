@@ -1,4 +1,5 @@
 import { NeutralToneMapping, PerspectiveCamera, Scene, Timer, WebGPURenderer } from "three/webgpu";
+import { forceWebGL } from "@/shared/lib/three/backend";
 import { groundSeason as groundSeasonAt, plantSeason } from "../engine/seasons";
 import { parseDate } from "../engine/calendar";
 import { createWorld, type World } from "../engine/world";
@@ -71,7 +72,7 @@ const START: Flight = { x: 0, y: 0, z: 0, yaw: Math.PI * 0.8, pitch: -0.08 };
 const START_HEIGHT = 25;
 
 export async function startGame(container: HTMLElement, options: GameOptions, onStatus: (status: GameStatus) => void): Promise<Game> {
-  const renderer = new WebGPURenderer({ antialias: true, reversedDepthBuffer: true });
+  const renderer = new WebGPURenderer({ antialias: true, reversedDepthBuffer: true, forceWebGL: forceWebGL() });
   await renderer.init();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.maxPixelRatio));
   renderer.toneMapping = NeutralToneMapping;

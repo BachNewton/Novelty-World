@@ -9,8 +9,7 @@ import { Game } from "./game";
 import { Lobby } from "./lobby";
 
 /*
- * The page: the lobby, or with `?world=<id>` that world, so a link joins it. `?webgl` draws on the renderer's
- * WebGL 2 backend, as a browser without WebGPU does.
+ * The page: the lobby, or with `?world=<id>` that world, so a link joins it.
  */
 
 const WORLD_PARAM = "world";
@@ -18,7 +17,7 @@ const WORLD_PARAM = "world";
 export function BuildTogether() {
   const hydrated = useHydrated();
   if (!hydrated) return <div className="fixed inset-0 bg-surface-primary" />;
-  return <Visit webgl={new URLSearchParams(window.location.search).has("webgl")} />;
+  return <Visit />;
 }
 
 function worldInUrl(): string | null {
@@ -33,7 +32,7 @@ function goTo(world: string | null): void {
   window.history.pushState(null, "", url);
 }
 
-function Visit({ webgl }: { webgl: boolean }) {
+function Visit() {
   const [worldId, setWorldId] = useState(worldInUrl);
   const [known, setKnown] = useState<WorldSummary | null>(null);
 
@@ -58,13 +57,13 @@ function Visit({ webgl }: { webgl: boolean }) {
     goTo(null);
     setWorldId(null);
   };
-  return <WorldGate key={worldId} id={worldId} known={known?.id === worldId ? known : null} webgl={webgl} onLeave={leave} />;
+  return <WorldGate key={worldId} id={worldId} known={known?.id === worldId ? known : null} onLeave={leave} />;
 }
 
 type Found = { kind: "finding" } | { kind: "found"; world: WorldSummary } | { kind: "missing" } | { kind: "failed"; message: string };
 
 /** A world from a link is looked up first, for its name, and to say so when there is no such world. */
-function WorldGate({ id, known, webgl, onLeave }: { id: string; known: WorldSummary | null; webgl: boolean; onLeave: () => void }) {
+function WorldGate({ id, known, onLeave }: { id: string; known: WorldSummary | null; onLeave: () => void }) {
   const [found, setFound] = useState<Found>(known === null ? { kind: "finding" } : { kind: "found", world: known });
   const [attempt, setAttempt] = useState(0);
 
@@ -80,7 +79,7 @@ function WorldGate({ id, known, webgl, onLeave }: { id: string; known: WorldSumm
     };
   }, [id, known, attempt]);
 
-  if (found.kind === "found") return <Game world={found.world} webgl={webgl} onLeave={onLeave} />;
+  if (found.kind === "found") return <Game world={found.world} onLeave={onLeave} />;
   return (
     <div className="fixed inset-0 flex flex-col items-center justify-center gap-3 bg-surface-primary p-4 text-center text-text-primary">
       {found.kind === "finding" && <p className="text-text-secondary">Finding the world…</p>}

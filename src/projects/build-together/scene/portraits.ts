@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { forceWebGL } from "@/shared/lib/three/backend";
 import { CHARACTERS } from "../characters";
 import { CharacterLibrary, Figure, FIGURE_HEIGHT } from "./figure";
 import { skyFill, sunlight } from "./stage";
@@ -13,7 +14,7 @@ const WIDTH = 160;
 const HEIGHT = 200;
 
 export async function drawPortraits(characters = new CharacterLibrary()): Promise<Map<string, string>> {
-  const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true });
+  const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: true, forceWebGL: forceWebGL() });
   renderer.setPixelRatio(1);
   renderer.setSize(WIDTH, HEIGHT);
   renderer.toneMapping = THREE.NeutralToneMapping;
