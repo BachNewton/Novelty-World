@@ -12,8 +12,9 @@ import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, s
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
 import { brickCells } from "../shapes";
+import { strandedWithout, type BricksIn } from "../studs";
 import type { Brick } from "../types";
-import { brickBox, bricksOverlap, isPaintChange } from "../world";
+import { isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
 import { GroundPaint } from "./ground-paint";
@@ -21,7 +22,7 @@ import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
-import { BrickGlow } from "./glow";
+import { BrickFlash, BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
 import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
 
@@ -72,6 +73,8 @@ export interface GameProbe {
   brush(): Square | null;
   /** The colour shown on a stud cell of the ground, as a palette index. */
   groundColor(cell: GroundCell): number;
+  /** The ids of the bricks flashing red because a removal would have left them holding on to nothing. */
+  flashing(): string[];
 }
 
 export interface GameViewEvents {
@@ -112,11 +115,6 @@ const cellKey = (x: number, y: number, z: number) => `${x},${y},${z}`;
 function groundCell(point: Vec3): GroundCell {
   const { x, z } = cellAt(point);
   return { x, z };
-}
-
-/** Whether a brick placed as `ghost` would take the place of one shown: a placed brick removes what it overlaps, so the hand never offers that. */
-function overlapsShown(session: WorldSession, ghost: Ghost): boolean {
-  return session.world.inBox(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost));
 }
 
 /** The filled cells round a body, as a test the physics asks of each cell, read from the world once a frame. */
@@ -162,6 +160,7 @@ async function build(
   const layer = new BrickLayer(kit);
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
+  const flash = new BrickFlash(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
   const baseplate = new Baseplate(kit, groundPaint, SUN_FROM);
@@ -173,7 +172,7 @@ async function build(
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = 70;
   stage.camera.updateProjectionMatrix();
-  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, brushOutline.object, players.object);
+  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, players.object);
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
@@ -214,7 +213,7 @@ async function build(
   let strokeFrom: GroundCell | null = null;
   let focusedAt: { x: number; z: number } | null = null;
 
-  const occupied = (candidate: Ghost) => overlapsShown(session, candidate);
+  const bricksIn: BricksIn = (box) => session.world.inBox(box);
   const raycaster = new THREE.Raycaster();
   const pointerAt = new THREE.Vector2();
   const lookingAt = new THREE.Vector3();
@@ -253,7 +252,7 @@ async function build(
     const reach = mode === "play" ? PLAY_REACH : DESIGN_REACH;
     aimed = loaded ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
-    placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, occupied);
+    placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, bricksIn);
     // Design mode's eraser, eyedropper and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
     // The brush paints the ground, under any brick in the way.
@@ -307,11 +306,20 @@ async function build(
         session.place(placing);
         if (mode === "play") self.once("interact-right");
         return;
-      case "remove":
+      case "remove": {
         if (aimed === null || aimed.brick === null) return;
-        session.remove(aimed.brick);
+        const brick = session.world.brick(aimed.brick);
+        if (brick === undefined) return;
+        // A brick something holds on to alone stays, and what holds on to it flashes: that has to go first.
+        const stranded = strandedWithout(brick, bricksIn);
+        if (stranded.length > 0) {
+          flash.show(stranded);
+          return;
+        }
+        session.remove(brick.id);
         if (mode === "play") self.once("pick-up");
         return;
+      }
       case "eyedropper": {
         if (aimed === null) return;
         // On the ground it takes the cell's colour.
@@ -425,6 +433,7 @@ async function build(
     baseplate.follow(camera);
 
     players.update(session.remotes, dt);
+    flash.update(dt);
 
     const standing = mode === "play" ? { x: body.x, y: body.y, z: body.z } : { x: eye.x, y: eye.y, z: eye.z };
     // The world is held, and the shadow sharpest, round the feet on foot and round what Design's camera orbits.
@@ -460,6 +469,7 @@ async function build(
   layer.set(standIn);
   ghost.show(standIn);
   glow.show(standIn, "remove");
+  flash.show([standIn]);
   brushOutline.show({ x: 0, z: -4, size: 1 });
   const figure = new Figure(ownCharacter, "");
   figure.object.position.set(0, 0, -6);
@@ -480,6 +490,7 @@ async function build(
   layer.remove(standIn.id);
   ghost.hide();
   glow.hide();
+  flash.hide();
   brushOutline.hide();
   figure.dispose();
   otherGhost.dispose();
@@ -507,6 +518,7 @@ async function build(
     },
     brush: () => brushAt?.square ?? null,
     groundColor: (cell) => session.world.groundColor(cell),
+    flashing: () => flash.flashing(),
   };
 
   return {
@@ -521,6 +533,7 @@ async function build(
       self.dispose();
       ghost.dispose();
       glow.dispose();
+      flash.dispose();
       brushOutline.dispose();
       baseplate.dispose();
       groundPaint.dispose();

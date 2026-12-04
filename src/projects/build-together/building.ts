@@ -2,11 +2,14 @@ import { placementAgainst, type Vec3 } from "./grid";
 import { bodyOverlapsCells, type Body } from "./physics";
 import type { GhostBrick } from "./protocol";
 import { brickCells } from "./shapes";
+import { holdsOn, type BricksIn } from "./studs";
 import type { Brick, Turn } from "./types";
+import { brickBox, bricksOverlap } from "./world";
 
 /**
  * Where a held brick would go, pure: against the face a player aims at, within their reach, never below the ground,
- * never into a brick already there and, on foot, never where it would trap them.
+ * never into a brick already there, never floating, holding on to nothing by its studs, and, on foot, never where it
+ * would trap them.
  */
 
 /** How far a player on foot reaches from their eyes, in world units: about six studs, as a block game's arm. */
@@ -42,19 +45,16 @@ export function nearer(a: Aimed | null, b: Aimed | null): Aimed | null {
 
 /**
  * The brick the held one would be, laid against the aimed face, or null where none can go: below the ground, into
- * a brick already there (`occupied`), or, for a player on foot (`body`), where it would fill a cell their body is in.
+ * a brick shown (`bricksIn`), where it would hold on to nothing, or, for a player on foot (`body`), where it would
+ * fill a cell their body is in.
  */
-export function ghostAt(
-  aimed: Aimed,
-  held: Held,
-  body: Pick<Body, "x" | "y" | "z"> | null,
-  occupied: (ghost: GhostBrick) => boolean,
-): GhostBrick | null {
+export function ghostAt(aimed: Aimed, held: Held, body: Pick<Body, "x" | "y" | "z"> | null, bricksIn: BricksIn): GhostBrick | null {
   const cell = placementAgainst(aimed.point, aimed.normal, held.shape, held.turn);
   if (cell.y < 0) return null;
   const ghost: GhostBrick = { ...held, ...cell };
   if (body !== null && bodyOverlapsCells(body, brickCells({ ...ghost, id: "" }))) return null;
-  return occupied(ghost) ? null : ghost;
+  if (bricksIn(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost))) return null;
+  return holdsOn(ghost, bricksIn) ? ghost : null;
 }
 
 const NEXT_TURN: Record<Turn, Turn> = { 0: 1, 1: 2, 2: 3, 3: 0 };
