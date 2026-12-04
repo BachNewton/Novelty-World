@@ -3,9 +3,11 @@ import { themeColor } from "@/shared/lib/three/theme-color";
 import { knownCharacter } from "../characters";
 import { PLATE, STUD } from "../grid";
 import { headTurn } from "../look";
+import { STEP_HEIGHT } from "../physics";
 import { PresenceTimeline } from "../presence-timeline";
 import type { Point3, Presence } from "../protocol";
 import type { RemotePlayer } from "../session";
+import { settled } from "../step-settle";
 import type { BrickKit } from "./brick-kit";
 import { Figure, FloatingHead, type CharacterLibrary } from "./figure";
 import { GhostBrick } from "./ghost";
@@ -13,7 +15,7 @@ import { GhostBrick } from "./ghost";
 /**
  * Everyone else in the world, drawn from their presence played back a moment behind (`presence-timeline.ts`). On
  * foot, their figure where they stand, playing the gait their own client saw them move at, its head turned to their
- * look. Designing, their head alone, floating at their camera and turned to look where it looks, with a line from
+ * look, and a step up eased as their own camera eases it. Designing, their head alone, floating at their camera and turned to look where it looks, with a line from
  * it to what they point at. Either way, their ghost brick.
  */
 
@@ -39,6 +41,9 @@ class Remote {
   private readonly timeline = new PresenceTimeline();
   /** Where the figure's feet, or the floating head's middle, are drawn. */
   private readonly at = new THREE.Vector3();
+  /** The height their feet were played back at last frame, on foot; and how far the figure is drawn below it after a step up. */
+  private lastY: number | null = null;
+  private stepLag = 0;
 
   constructor(
     private readonly parent: THREE.Object3D,
@@ -81,11 +86,19 @@ class Remote {
     this.at.copy(worldPoint(presence.position));
 
     if (designing) {
+      this.lastY = null;
+      this.stepLag = 0;
       head.setName(remote.player.name);
       head.object.position.copy(this.at);
       head.update(presence.look);
     } else {
       figure.setName(remote.player.name);
+      // A rise while they stand is a step up; one past a step is a move across the world, drawn at once.
+      const rise = this.lastY === null ? 0 : this.at.y - this.lastY;
+      this.lastY = this.at.y;
+      if (rise > STEP_HEIGHT) this.stepLag = 0;
+      else this.stepLag = settled(this.stepLag, presence.grounded && rise > 0 ? rise : 0, dt);
+      this.at.y += this.stepLag;
       figure.object.position.copy(this.at);
       figure.loop(presence.gait);
       // The model faces +z; a facing of 0 looks toward −z.

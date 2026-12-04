@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Menu as MenuIcon, Trash2 } from "lucide-react";
+import { Menu as MenuIcon, PersonStanding, Trash2 } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
@@ -11,7 +11,7 @@ import { useProfile } from "@/shared/lib/profile";
 import { useRoomList } from "@/shared/lib/room-list";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
 import { cn } from "@/shared/lib/utils";
-import type { Action, Mode } from "../controls";
+import type { Action, Mode, View } from "../controls";
 import { useHand } from "../hand";
 import { GAME, type WorldSummary } from "../protocol";
 import type { BrickPictures } from "../scene/brick-pictures";
@@ -60,6 +60,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const [view, setView] = useState<GameView | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [mode, setMode] = useState<Mode>("play");
+  const [playView, setPlayView] = useState<View>("first-person");
   const [inputKind, setInputKind] = useState<InputKind>(firstInputKind);
   const [locked, setLocked] = useState(false);
   const [chosenOverlay, setOverlay] = useState<Overlay>("none");
@@ -92,6 +93,7 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
         events: {
           onFailure: setFailure,
           onMode: setMode,
+          onView: setPlayView,
           onKind: setInputKind,
           // Losing the lock mid-play (Esc, another window) opens the menu; the menu letting it go doesn't.
           onLockChange(nowLocked, inMode) {
@@ -158,41 +160,56 @@ export function Game({ world, webgl, onLeave }: { world: WorldSummary; webgl: bo
   const act = useCallback((action: Action) => viewRef.current?.act(action), []);
   const loading = view === null || !snapshot.loaded;
   const touch = inputKind === "touch" && mode === "play";
+  // The immersive view clears the screen of everything but the frame meter and a connection in trouble.
+  const immersive = mode === "play" && playView === "third-person";
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-surface-primary select-none" data-mode={mode}>
       <div ref={surface} className="absolute inset-0" />
 
-      {!loading && overlay === "none" && touch && <TouchControls feed={view.input.touch} act={act} aim={aim} />}
+      {!loading && overlay === "none" && touch && <TouchControls feed={view.input.touch} act={act} aim={aim} building={!immersive} />}
 
       {!loading && (
         <div className="pointer-events-none absolute inset-0">
           <div className="absolute top-2 left-2 flex flex-col items-start gap-2">
-            {(inputKind !== "touch" || mode === "design") && <ModeSwitch mode={mode} input={inputKind} onSwitch={() => act("mode")} />}
+            {(inputKind !== "touch" || mode === "design") && !immersive && <ModeSwitch mode={mode} input={inputKind} onSwitch={() => act("mode")} />}
             {/* Last in the column: it comes and goes by itself, so it goes where it pushes nothing down. */}
             {snapshot.gone === null && <ConnectionStatus status={snapshot.room.status} />}
           </div>
           {touch && overlay === "none" && (
-            // Below the frame meter, which holds the top-right corner.
-            <button type="button" aria-label="Menu" onClick={() => setOverlay("menu")} className="pointer-events-auto absolute top-14 right-2 rounded-lg bg-surface-primary/75 p-2 text-text-primary backdrop-blur-sm">
-              <MenuIcon className="size-5" />
-            </button>
+            // Below the frame meter, which holds the top-right corner, and the same in either view.
+            <div className="absolute top-14 right-2 flex flex-col gap-2">
+              <button type="button" aria-label="Menu" onClick={() => setOverlay("menu")} className="pointer-events-auto rounded-lg bg-surface-primary/75 p-2 text-text-primary backdrop-blur-sm">
+                <MenuIcon className="size-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Third-person view"
+                aria-pressed={immersive}
+                onClick={() => act("view")}
+                className={cn("pointer-events-auto rounded-lg p-2 backdrop-blur-sm", immersive ? "bg-brand-orange text-surface-primary" : "bg-surface-primary/75 text-text-primary")}
+              >
+                <PersonStanding className="size-5" />
+              </button>
+            </div>
           )}
           {mode === "design" && inputKind === "keyboard-mouse" && (
             <div className="absolute top-1/2 left-2 -translate-y-1/2">
               <DesignTools input={inputKind} />
             </div>
           )}
-          {(mode === "play" || inputKind === "pad") && <Crosshair />}
+          {((mode === "play" && !immersive) || (mode === "design" && inputKind === "pad")) && <Crosshair />}
           {mode === "play" && inputKind === "keyboard-mouse" && !locked && overlay === "none" && (
             <div className="absolute inset-x-0 top-1/3 flex justify-center">
               <span className="rounded-full bg-surface-primary/75 px-4 py-1.5 text-sm font-semibold text-text-primary">Click to play</span>
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-2 px-2">
-            <HandPrompts input={inputKind} mode={mode} aim={aim} />
-            <Hotbar input={inputKind} pictures={pictures} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
-          </div>
+          {!immersive && (
+            <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-2 px-2">
+              <HandPrompts input={inputKind} mode={mode} aim={aim} />
+              <Hotbar input={inputKind} pictures={pictures} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
+            </div>
+          )}
           {refusal !== null && (
             <div role="alert" className="absolute inset-x-0 top-24 flex justify-center px-4">
               <span className="rounded-md bg-surface-elevated px-3 py-1.5 text-sm text-text-primary shadow">{refusal}</span>

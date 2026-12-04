@@ -153,6 +153,11 @@ export function stepBody(body: Body, stride: Stride, dt: number, solid: IsSolid)
   };
 }
 
+/** How far one step raised the body by stepping up a ledge: 0 for anything else, a jump or a fall moving it smoothly. */
+export function steppedUp(before: Body, after: Body): number {
+  return before.onGround && after.onGround && after.y > before.y ? after.y - before.y : 0;
+}
+
 /**
  * The body lifted clear of any brick it is inside (one placed where it stood, or a spot it arrived at), onto the
  * top of what it overlaps. A body already clear is returned as it is.

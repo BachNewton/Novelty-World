@@ -74,6 +74,8 @@ export class PresenceTimeline {
       ...a,
       position: { x: lerp(a.position.x, b.position.x, t), y: lerp(a.position.y, b.position.y, t), z: lerp(a.position.z, b.position.z, t) },
       facing: a.facing + angleBetween(a.facing, b.facing) * t,
+      // Between two presences standing, a rise is a step up.
+      grounded: a.grounded && b.grounded,
       look: { yaw: a.look.yaw + angleBetween(a.look.yaw, b.look.yaw) * t, pitch: lerp(a.look.pitch, b.look.pitch, t) },
     };
   }

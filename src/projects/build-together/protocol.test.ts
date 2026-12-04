@@ -101,6 +101,7 @@ describe("presence", () => {
       position: { x: 1, y: 2, z: 3 },
       facing: 0,
       gait: "walk",
+      grounded: true,
       look: { yaw: 0, pitch: 0 },
       aim: null,
       ghost: { shape: "plate-1x1", x: 0, y: 0, z: 0, turn: 0, color: 0 },

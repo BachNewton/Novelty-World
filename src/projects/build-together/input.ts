@@ -2,7 +2,7 @@
 
 import { readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
 import { lockPointer, type InputKind } from "@/shared/lib/input";
-import { clickRelease, keyAction, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool } from "./controls";
+import { clickRelease, keyAction, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool, type View } from "./controls";
 import { SLOTS } from "./hand";
 
 /**
@@ -12,7 +12,8 @@ import { SLOTS } from "./hand";
  * In Play mode the mouse plays under pointer lock: a click on the world locks it, and while locked it looks round
  * and its buttons place and remove. In Design mode the pointer stays free and points at where a click builds; the
  * right button held and dragged swings the camera round its target, the middle slides it, and the wheel zooms.
- * Touch drives Play mode through the on-screen controls, which feed `touch`.
+ * Play mode's third-person view looks round as first person does, and its wheel and the pad's triggers zoom its
+ * camera. Touch drives Play mode through the on-screen controls, which feed `touch`.
  */
 
 export interface InputFrame {
@@ -22,9 +23,9 @@ export interface InputFrame {
   look: { turn: number; tilt: number };
   /** Design mode's camera slid by a drag this frame: right and down, in heights of the view. */
   pan: { x: number; y: number };
-  /** Design mode's camera zoomed in (positive) or out, −1 to 1, for as long as it is held. */
+  /** Design mode's or the third-person view's camera zoomed in (positive) or out, −1 to 1, for as long as it is held. */
   zoom: number;
-  /** Design mode's wheel turned this frame, in pixels: down (positive) zooms out, toward what the pointer is over. */
+  /** The wheel turned this frame in Design mode or the third-person view, in pixels: down (positive) zooms out (in Design, toward what the pointer is over). */
   wheel: number;
   run: boolean;
   /** Jump is held: a player on the ground jumps. */
@@ -48,6 +49,8 @@ export interface Input {
   read(dt: number): InputFrame;
   readonly touch: TouchFeed;
   setMode(mode: Mode): void;
+  /** Play mode's view, whose wheel and triggers zoom in the third person. */
+  setView(view: View): void;
   /** Off while a menu or the picker is open over the world. */
   setEnabled(enabled: boolean): void;
   readonly locked: boolean;
@@ -85,6 +88,9 @@ function isTyping(target: EventTarget | null): boolean {
 export function createInput(surface: HTMLElement, events: InputEvents): Input {
   const keys = new Set<string>();
   let mode: Mode = "play";
+  let view: View = "first-person";
+  /** The camera zooms: Design mode's, or the third-person view's. */
+  const zooming = () => mode === "design" || view === "third-person";
   let enabled = true;
   let look = { turn: 0, tilt: 0 };
   let pad: PadSnapshot | null = null;
@@ -202,12 +208,12 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (!enabled) return;
-    if (mode === "design") {
-      pointer = ndc(e);
+    if (zooming()) {
+      if (mode === "design") pointer = ndc(e);
       wheel += e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? WHEEL_PAGE : 1);
       return;
     }
-    const action = wheelAction(e.deltaY, mode);
+    const action = wheelAction(e.deltaY, mode, view);
     if (action !== null) act(action);
   };
   const onContextMenu = (e: Event) => e.preventDefault();
@@ -269,6 +275,8 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
         frame.look.turn += arrows.x * STICK_TURN_SPEED * dt;
         frame.look.tilt -= arrows.y * STICK_TILT_SPEED * dt;
         frame.pan = pan;
+      }
+      if (zooming()) {
         frame.zoom = held("Equal", "NumpadAdd") - held("Minus", "NumpadSubtract");
         frame.wheel = wheel;
       }
@@ -285,9 +293,9 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
         frame.look.tilt += controls.rightStick.y * STICK_TILT_SPEED * dt;
         const { A, RB } = controls.buttons;
         frame.jump ||= A.pressed;
+        if (zooming()) frame.zoom += controls.rightTrigger - controls.leftTrigger;
         if (design) {
           frame.stroke ||= RB.pressed;
-          frame.zoom += controls.rightTrigger - controls.leftTrigger;
           // A pad aims at the middle of the view, its camera's target, once it moves the camera.
           const moving = [controls.leftStick.x, controls.leftStick.y, controls.rightStick.x, controls.rightStick.y, controls.leftTrigger, controls.rightTrigger];
           if (moving.some((value) => value !== 0)) pointer = null;
@@ -323,6 +331,10 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       releaseMouse();
       pointer = null;
       if (next === "design" && isLocked()) document.exitPointerLock();
+    },
+    setView(next) {
+      view = next;
+      wheel = 0;
     },
     setEnabled(next) {
       enabled = next;

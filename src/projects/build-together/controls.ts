@@ -5,11 +5,18 @@ import { isDrag } from "@/shared/lib/input";
  * The game's controls, pure: what each key, mouse button and pad button does in each mode, for the input to act
  * on and the prompts to show. Play mode follows block games (WASD, the mouse to look, its buttons to place and
  * remove, the middle button to take a brick's shape and colour), and its pad the same meanings on its triggers.
+ * Its third-person view only walks and looks, its wheel and triggers zooming the camera.
  * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
  * dragged slides it, a click of either acting as Play's; its pad's triggers zoom, so the bumpers place and remove.
  */
 
 export type Mode = "play" | "design";
+
+/**
+ * How Play mode is seen: first person, building where the player looks, or the immersive third-person view, a
+ * camera following their own figure from behind, which only walks and looks round.
+ */
+export type View = "first-person" | "third-person";
 
 /** What a press does, in either mode. */
 export type Action =
@@ -25,6 +32,8 @@ export type Action =
   | "next-color"
   | "previous-color"
   | "debug"
+  /** Play mode's view: first person or the immersive third person. */
+  | "view"
   /** A stroke of the brush begins: it carries on while the button is held. */
   | "paint"
   /** Design mode's brush is taken up, or put down for the place tool. */
@@ -55,6 +64,7 @@ export const BINDINGS = {
   smallerBrush: { pad: null, key: "[", fills: false },
   largerBrush: { pad: null, key: "]", fills: false },
   brushSize: { pad: "DpadUpDown", key: null, fills: false },
+  view: { pad: "R3", key: "V", fills: false },
 } as const satisfies Record<string, Binding>;
 
 /** The mouse button each of the hand's actions is on, for its prompt. */
@@ -80,6 +90,7 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyF: "eyedropper",
   KeyE: "picker",
   KeyB: "brush",
+  KeyV: "view",
   BracketLeft: "smaller-brush",
   BracketRight: "larger-brush",
   // By its place on the keyboard, so it is the key left of 1 with or without Shift, whatever the layout.
@@ -110,12 +121,14 @@ const PAD_ACTIONS: Partial<Record<string, Action>> = {
   DpadDown: "next-shape",
   DpadLeft: "previous-color",
   DpadRight: "next-color",
+  RS: "view",
 };
 
 /**
- * What a pad button does as it goes down. In Design mode the triggers zoom, read as they are held, so RB places
- * and LB removes; the right stick's click takes up the brush and puts it down; while it is in hand RB paints, and
- * the d-pad's up and down size it, the shape held meaning nothing to it.
+ * What a pad button does as it goes down. In Play mode the right stick's click switches the view. In Design mode
+ * the triggers zoom, read as they are held, so RB places and LB removes; the right stick's click takes up the
+ * brush and puts it down; while it is in hand RB paints, and the d-pad's up and down size it, the shape held
+ * meaning nothing to it.
  */
 export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
   if (mode === "design") {
@@ -131,10 +144,18 @@ export function padAction(button: string, mode: Mode, tool: Tool): Action | null
   return PAD_ACTIONS[button] ?? null;
 }
 
-/** What the wheel does in Play mode: steps the shape held. In Design mode it zooms, read as it turns. */
-export function wheelAction(deltaY: number, mode: Mode): Action | null {
-  if (deltaY === 0 || mode === "design") return null;
+/** What the wheel does in Play mode's first person: steps the shape held. In Design mode and the third-person view it zooms, read as it turns. */
+export function wheelAction(deltaY: number, mode: Mode, view: View): Action | null {
+  if (deltaY === 0 || mode === "design" || view === "third-person") return null;
   return deltaY > 0 ? "next-shape" : "previous-shape";
+}
+
+/** What still acts in the third-person view, which only walks and looks: switching the view or the mode, the menu, and the debug view. Nothing builds or changes the hand. */
+const THIRD_PERSON_ACTIONS: ReadonlySet<Action> = new Set<Action>(["view", "mode", "menu", "debug"]);
+
+/** Whether a press acts in the view the player is in (a hotbar slot counts as changing the hand). */
+export function actsIn(action: Action | "slot", view: View): boolean {
+  return view === "first-person" || (action !== "slot" && THIRD_PERSON_ACTIONS.has(action));
 }
 
 /** A mouse button by the DOM's number. */

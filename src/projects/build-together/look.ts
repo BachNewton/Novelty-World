@@ -58,6 +58,21 @@ export function bodyFacing(facing: number, look: Look, moving: boolean): number 
   return look.yaw - Math.sign(off) * HEAD_YAW_LIMIT;
 }
 
+/** How fast the body turns to face the way it walks in the third-person view, in radians a second: half a turn in a quarter of a second. */
+export const WALK_TURN_SPEED = 12;
+
+/**
+ * Which way the body faces in the third-person view, where the camera looks at it rather than out of it: walking,
+ * it turns toward the way it walks, the shorter way round, at `WALK_TURN_SPEED`; standing (`walk` null), it stays
+ * facing where it last walked.
+ */
+export function walkFacing(facing: number, walk: { x: number; z: number } | null, dt: number): number {
+  if (walk === null) return facing;
+  const off = angleBetween(facing, yawOf(walk));
+  const step = WALK_TURN_SPEED * dt;
+  return Math.abs(off) <= step ? facing + off : facing + Math.sign(off) * step;
+}
+
 /** How the head turns on the body to look where the player looks, within its limits. */
 export function headTurn(facing: number, look: Look): Look {
   return {

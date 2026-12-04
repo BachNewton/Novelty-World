@@ -9,7 +9,8 @@ import type { TouchFeed } from "../input";
 /**
  * Play mode on a phone, held upright: a thumb anywhere low on the left is a move stick from where it lands, a drag
  * anywhere else looks round, and the right thumb's buttons jump, place, remove and turn the brick at the
- * crosshair. Pushed to its rim, the stick runs.
+ * crosshair. Pushed to its rim, the stick runs. The third-person view builds nothing, so it keeps the stick, the
+ * look and the jump, which stays where it was.
  */
 
 /** How far the thumb moves the stick to its rim, in CSS pixels. */
@@ -83,7 +84,7 @@ function TouchButton({ label, onDown, onUp, className, children }: { label: stri
   );
 }
 
-export function TouchControls({ feed, act, aim }: { feed: TouchFeed; act: (action: Action) => void; aim: { brick: boolean; ghost: boolean } }) {
+export function TouchControls({ feed, act, aim, building }: { feed: TouchFeed; act: (action: Action) => void; aim: { brick: boolean; ghost: boolean }; building: boolean }) {
   const last = useRef<{ id: number; x: number; y: number } | null>(null);
   return (
     <>
@@ -106,16 +107,21 @@ export function TouchControls({ feed, act, aim }: { feed: TouchFeed; act: (actio
       />
       <Stick feed={feed} />
       <div className="absolute right-3 bottom-20 grid grid-cols-2 gap-3">
-        <TouchButton label="Remove" onDown={() => act("remove")} className={cn("size-14", !aim.brick && "opacity-50")}>
-          <Eraser className="size-6" />
-        </TouchButton>
-        <TouchButton label="Place" onDown={() => act("place")} className={cn("size-14", !aim.ghost && "opacity-50")}>
-          <Hammer className="size-6" />
-        </TouchButton>
-        <TouchButton label="Turn" onDown={() => act("turn")} className="size-14">
-          <RotateCw className="size-6" />
-        </TouchButton>
-        <TouchButton label="Jump" onDown={() => feed.jump(true)} onUp={() => feed.jump(false)} className="size-16">
+        {building && (
+          <>
+            <TouchButton label="Remove" onDown={() => act("remove")} className={cn("size-14", !aim.brick && "opacity-50")}>
+              <Eraser className="size-6" />
+            </TouchButton>
+            <TouchButton label="Place" onDown={() => act("place")} className={cn("size-14", !aim.ghost && "opacity-50")}>
+              <Hammer className="size-6" />
+            </TouchButton>
+            <TouchButton label="Turn" onDown={() => act("turn")} className="size-14">
+              <RotateCw className="size-6" />
+            </TouchButton>
+          </>
+        )}
+        {/* Its own cell, the corner, so it stays put when the building buttons go. */}
+        <TouchButton label="Jump" onDown={() => feed.jump(true)} onUp={() => feed.jump(false)} className="col-start-2 row-start-2 size-16">
           <ArrowUp className="size-8" />
         </TouchButton>
       </div>

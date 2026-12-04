@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Paintbrush, Pipette, RotateCw, Users } from "lucide-react";
+import { Eraser, Hammer, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
@@ -124,7 +124,7 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
 
 /**
  * Placing (or, with Design's brush in hand, painting) on the input in use, and in Play mode removing, each dimmed
- * while there is nothing for it to do. Design mode shows neither its remove nor its camera: its tools show the one,
+ * while there is nothing for it to do, and the way into Play's third-person view. Design mode shows neither its remove nor its camera: its tools show the one,
  * and an editor's camera is known by hand.
  */
 export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode; aim: Aim }) {
@@ -168,6 +168,11 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
       <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick || aim.ground}>
         <Pipette className="size-4" aria-label="Take its brick" />
       </Hint>
+      {mode === "play" && (
+        <Hint control={<Prompt binding={BINDINGS.view} input={input} />} active>
+          <PersonStanding className="size-4" aria-label="Third-person view" />
+        </Hint>
+      )}
       {mode === "design" && input === "pad" && (
         <Hint control={<Prompt binding={BINDINGS.brush} input={input} />} active>
           <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />

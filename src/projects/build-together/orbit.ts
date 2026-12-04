@@ -19,8 +19,8 @@ export interface Orbit {
 export const ORBIT_DISTANCE = { min: 1.5, max: 100 };
 /** The camera stays at least this far above the target's horizon, looking down at it. */
 const LEAST_DROP = 0.05;
-/** The camera stays this far above the ground, clear of the baseplate's studs. */
-const LOWEST_EYE = 0.25;
+/** A camera stays this far above the ground, clear of the baseplate's studs. */
+export const LOWEST_EYE = 0.25;
 /** How fast WASD slides the target, in its distance from the camera each second; the run trebles it. */
 const SLIDE_SPEED = 1.2;
 const FAST_SLIDE = 3;

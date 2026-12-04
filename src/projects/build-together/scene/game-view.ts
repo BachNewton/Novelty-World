@@ -1,17 +1,19 @@
 import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
-import type { Action, Mode } from "../controls";
+import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../chase";
+import { actsIn, type Action, type Mode, type View } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
 import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
-import { bodyFacing, headTurn, levelMove, lookDirection, steer, type Look } from "../look";
+import { bodyFacing, headTurn, levelMove, lookDirection, steer, walkFacing, type Look } from "../look";
 import { orbitEye, orbitFrom, panned, slid, turned, zoomed, type Orbit } from "../orbit";
-import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, type Body, type IsSolid } from "../physics";
+import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, freeBody, stepBody, steppedUp, type Body, type IsSolid } from "../physics";
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
 import { brickCells } from "../shapes";
+import { settled } from "../step-settle";
 import { strandedWithout, type BricksIn } from "../studs";
 import type { Brick } from "../types";
 import { isPaintChange } from "../world";
@@ -31,7 +33,8 @@ import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
  * bricks in Play mode, a camera orbiting a target in Design mode), aims at what is under the crosshair or the pointer, shows
  * the held brick there as a ghost, draws everyone else from their presence, keeps the world loaded round the
  * player, and tells the others where this player is and what they are about to do. On foot, the player's own figure
- * goes with them for the sun alone: first person never draws it, but it casts their shadow.
+ * goes with them for the sun alone: first person never draws it, but it casts their shadow. Play mode's
+ * third-person view draws it, from a camera following it, and only walks and looks: nothing is aimed at or built.
  */
 
 /** How far round the player the world is held, in studs: past where the haze has swallowed a brick. */
@@ -60,6 +63,10 @@ export interface GameProbe {
   /** The world's first chunks have loaded and the player is in it. */
   ready(): boolean;
   mode(): Mode;
+  /** Play mode's view: first person or third. */
+  view(): View;
+  /** Where the camera is, in grid units. */
+  camera(): Point3;
   /** The player's feet (Play) or camera (Design), in grid units. */
   position(): Point3;
   look(): Look;
@@ -80,6 +87,7 @@ export interface GameProbe {
 export interface GameViewEvents {
   onFailure(message: string): void;
   onMode(mode: Mode): void;
+  onView(view: View): void;
   onKind(kind: InputKind): void;
   /** The pointer lock was taken or let go, in the mode the player is in as it happened. */
   onLockChange(locked: boolean, mode: Mode): void;
@@ -167,7 +175,8 @@ async function build(
   const brushOutline = new BrushOutline();
   const players = new RemotePlayers(kit, characters);
   const self = new Figure(ownCharacter, "");
-  self.shadowOnly();
+  self.unnamed();
+  self.seen(false);
   stage.scene.add(self.object);
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = 70;
@@ -187,6 +196,7 @@ async function build(
   // ---- The player --------------------------------------------------------------
 
   let mode: Mode = "play";
+  let view: View = "first-person";
   const angle = Math.random() * Math.PI * 2;
   let body: Body = {
     x: (0.5 + Math.round(Math.cos(angle) * SPAWN_SPREAD)) * STUD,
@@ -199,6 +209,11 @@ async function build(
   let facing = look.yaw;
   /** Design mode's camera, orbiting its target; set as Design mode begins. */
   let orbit: Orbit = orbitFrom({ x: body.x, y: body.y + EYE_HEIGHT, z: body.z }, look, null);
+  /** The third-person camera: how far from the head it wants to be, and how far out along its line it stands. */
+  let chaseDistance = CHASE_DISTANCE.start;
+  let chaseOut = chaseDistance;
+  /** How far the camera and the player's own figure trail below the body's height after a step up, easing to nothing. */
+  let stepLag = 0;
   /** How the player's own figure moves: the gait their presence tells the others. */
   let pace: Loop = "idle";
   const eye = new THREE.Vector3();
@@ -217,9 +232,25 @@ async function build(
   const raycaster = new THREE.Raycaster();
   const pointerAt = new THREE.Vector2();
   const lookingAt = new THREE.Vector3();
+  const chaseFrom = new THREE.Vector3();
+  const chaseAlong = new THREE.Vector3();
+
+  /** Play mode's view: the third person draws the player's own figure and builds nothing. */
+  function setView(next: View): void {
+    if (next === view) return;
+    view = next;
+    self.seen(next === "third-person");
+    // The camera comes out from the head, rather than jumping from where it last stood.
+    chaseOut = 0;
+    input.setView(next);
+    events.onView(next);
+  }
 
   function setMode(next: Mode): void {
     if (next === mode) return;
+    // Design mode is seen one way; Play mode comes back to first person.
+    setView("first-person");
+    stepLag = 0;
     if (next === "design") {
       // The camera stays at the eyes, orbiting what they aimed at.
       orbit = orbitFrom({ x: body.x, y: body.y + EYE_HEIGHT, z: body.z }, look, aimed?.point ?? null);
@@ -250,7 +281,8 @@ async function build(
    */
   function aim(pointer: { x: number; y: number } | null, loaded: boolean): void {
     const reach = mode === "play" ? PLAY_REACH : DESIGN_REACH;
-    aimed = loaded ? pointedAt(pointer, reach) : null;
+    // The third-person view builds nothing, so it aims at nothing.
+    aimed = loaded && view === "first-person" ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
     placing = aimed === null ? null : ghostAt(aimed, heldBrick(), mode === "play" ? body : null, bricksIn);
     // Design mode's eraser, eyedropper and brush show what they would act on, and no ghost.
@@ -297,6 +329,7 @@ async function build(
   }
 
   function act(action: Action): void {
+    if (!actsIn(action, view)) return;
     const hand = useHand.getState();
     // A click acts where the pointer is as it lands, not where it was when the last frame was drawn.
     if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint")) aim(input.pointer(), session.snapshot().loaded);
@@ -359,6 +392,9 @@ async function build(
       case "mode":
         setMode(mode === "play" ? "design" : "play");
         return;
+      case "view":
+        if (mode === "play") setView(view === "first-person" ? "third-person" : "first-person");
+        return;
       case "picker":
       case "menu":
         events.onMenu(action);
@@ -372,7 +408,9 @@ async function build(
 
   const input = createInput(container, {
     onAction: act,
-    onSlot: (slot) => useHand.getState().selectSlot(slot),
+    onSlot: (slot) => {
+      if (actsIn("slot", view)) useHand.getState().selectSlot(slot);
+    },
     onKind: events.onKind,
     onLockChange: (locked) => events.onLockChange(locked, mode),
     tool: () => useHand.getState().tool,
@@ -391,21 +429,42 @@ async function build(
     if (mode === "play") {
       look = steer(look, frame.look.turn, frame.look.tilt);
       const from = { x: body.x, z: body.z };
+      const move = levelMove(look.yaw, frame.move);
       // The body waits for the world under it before it moves.
       if (loaded) {
         const solid = solidAround(session, body);
         body = freeBody(body, solid);
-        const move = levelMove(look.yaw, frame.move);
         const speed = frame.run ? RUN_SPEED : WALK_SPEED;
+        const before = body;
         body = stepBody(body, { vx: move.x * speed, vz: move.z * speed, jump: frame.jump }, dt, solid);
+        stepLag = settled(stepLag, steppedUp(before, body), dt);
+      } else {
+        stepLag = 0;
       }
-      facing = bodyFacing(facing, look, Math.hypot(frame.move.x, frame.move.y) > 0.1);
-      eye.set(body.x, body.y + EYE_HEIGHT, body.z);
+      // Where the eyes are drawn from: the body's, but for a step up the camera hasn't caught up with yet.
+      const eyeHeight = body.y + EYE_HEIGHT + stepLag;
+      const walking = Math.hypot(frame.move.x, frame.move.y) > 0.1;
+      if (view === "first-person") {
+        facing = bodyFacing(facing, look, walking);
+        eye.set(body.x, eyeHeight, body.z);
+      } else {
+        // The camera looks at the figure, which faces the way it walks.
+        facing = walkFacing(facing, walking ? move : null, dt);
+        if (frame.wheel !== 0) chaseDistance = chaseZoomed(chaseDistance, Math.exp(frame.wheel * WHEEL_ZOOM));
+        chaseDistance = chaseZoomed(chaseDistance, Math.exp(-frame.zoom * ZOOM_SPEED * dt));
+        const head = { x: body.x, y: eyeHeight, z: body.z };
+        const line = chaseLine(look, chaseDistance);
+        raycaster.set(chaseFrom.set(head.x, head.y, head.z), chaseAlong.set(line.direction.x, line.direction.y, line.direction.z));
+        raycaster.far = line.length;
+        chaseOut = chaseFollow(chaseOut, chaseRoom(head, line.direction, line.length, layer.pick(raycaster)?.distance ?? null), dt);
+        const at = chaseEye(head, line.direction, chaseOut);
+        eye.set(at.x, at.y, at.z);
+      }
       // The own figure moves as others see it: the clip by the pace it really went, the head turned to the look.
       const level = dt > 0 ? Math.hypot(body.x - from.x, body.z - from.z) / dt : 0;
       pace = gait(level, body.onGround ? 0 : body.vy);
       self.loop(pace);
-      self.object.position.set(body.x, body.y, body.z);
+      self.object.position.set(body.x, body.y + stepLag, body.z);
       // The model faces +z; a facing of 0 looks toward −z.
       self.object.rotation.y = facing + Math.PI;
       self.update(dt, headTurn(facing, look));
@@ -453,6 +512,7 @@ async function build(
         position: toGrid(standing),
         facing,
         gait: mode === "play" ? pace : "idle",
+        grounded: mode === "play" && body.onGround,
         look,
         aim: mode !== "design" ? null : brushAt !== null ? toGrid(brushAt.point) : aimed !== null ? toGrid(aimed.point) : null,
         ghost: shownGhost,
@@ -505,6 +565,8 @@ async function build(
     bricks: () => layer.size,
     ready: () => session.snapshot().loaded && stage.frames > 0,
     mode: () => mode,
+    view: () => view,
+    camera: () => toGrid(eye),
     position: () => toGrid(mode === "play" ? body : eye),
     look: () => look,
     target: () => (mode === "design" ? toGrid(orbit.target) : null),
@@ -513,6 +575,7 @@ async function build(
     pose(at, next) {
       look = next;
       facing = next.yaw;
+      stepLag = 0;
       if (mode === "play") body = { x: at.x, y: at.y, z: at.z, vy: 0, onGround: false };
       else orbit = orbitFrom(at, next, null);
     },

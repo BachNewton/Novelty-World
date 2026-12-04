@@ -314,6 +314,8 @@ export interface Presence {
   /** Which way the body faces: radians about the vertical. */
   facing: number;
   gait: Gait;
+  /** The body stands on something: a rise between two presences that both stand is a step up, drawn eased, where a jump's is not. */
+  grounded: boolean;
   /** Where the head looks: yaw about the vertical and pitch up from level, in radians. */
   look: { yaw: number; pitch: number };
   /** Where a Design player points, for the line drawn to it; null when nowhere. */
@@ -362,7 +364,7 @@ export function parsePresence(value: unknown): Presence | null {
   if (!isRecord(value)) return null;
   const { mode, character, facing, gait, look } = value;
   if (mode !== "play" && mode !== "design") return null;
-  if (!isGait(gait)) return null;
+  if (!isGait(gait) || typeof value.grounded !== "boolean") return null;
   if (typeof character !== "string" || character.length === 0 || character.length > MAX_CHARACTER) return null;
   const position = parsePoint(value.position);
   if (position === null || !isFiniteNumber(facing) || !isRecord(look)) return null;
@@ -371,7 +373,7 @@ export function parsePresence(value: unknown): Presence | null {
   if (aim === null && value.aim !== null) return null;
   const ghost = value.ghost === null ? null : parseGhost(value.ghost);
   if (ghost === null && value.ghost !== null) return null;
-  return { mode, character, position, facing, gait, look: { yaw: look.yaw, pitch: look.pitch }, aim, ghost };
+  return { mode, character, position, facing, gait, grounded: value.grounded, look: { yaw: look.yaw, pitch: look.pitch }, aim, ghost };
 }
 
 export function parseGuestMessage(value: unknown): GuestMessage | null {

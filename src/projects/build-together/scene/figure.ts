@@ -183,14 +183,18 @@ export class Figure {
     this.object.add(this.label);
   }
 
-  /**
-   * Leaves the figure to the sun alone: no name, and every part on the layer only the shadow sees, so it casts its
-   * shadow while no view draws it (the player's own body in first person).
-   */
-  shadowOnly(): void {
+  /** Takes the name away: the player's own figure has none over it. */
+  unnamed(): void {
     this.label.removeFromParent();
     this.label.element.remove();
-    this.object.traverse((child) => child.layers.set(SHADOW_ONLY_LAYER));
+  }
+
+  /**
+   * Whether the view draws the figure, or leaves it to the sun alone: every part on the layer only the shadow sees,
+   * so it casts its shadow while no view draws it (the player's own body in first person).
+   */
+  seen(inView: boolean): void {
+    this.object.traverse((child) => child.layers.set(inView ? 0 : SHADOW_ONLY_LAYER));
   }
 
   private action(name: Loop | OneShot): THREE.AnimationAction {

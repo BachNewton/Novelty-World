@@ -8,6 +8,7 @@ const STANDING: Presence = {
   position: { x: 0, y: 0, z: 0 },
   facing: 0,
   gait: "idle",
+  grounded: true,
   look: { yaw: 0, pitch: 0 },
   aim: null,
   ghost: null,

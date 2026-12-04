@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clickRelease, mouseDown, padAction, wheelAction } from "./controls";
+import { actsIn, clickRelease, mouseDown, padAction, wheelAction, type Action } from "./controls";
 
 describe("Design mode's camera controls", () => {
   it("leaves the left button to the tool, and acts on a right or middle click only when it barely moved", () => {
@@ -20,7 +20,21 @@ describe("Design mode's camera controls", () => {
     expect(padAction("RB", "design", "place")).toBe("place");
     expect(padAction("RB", "design", "paint")).toBe("paint");
     expect(padAction("LB", "design", "place")).toBe("remove");
-    expect(wheelAction(100, "design")).toBeNull();
-    expect(wheelAction(100, "play")).toBe("next-shape");
+    expect(wheelAction(100, "design", "first-person")).toBeNull();
+    expect(wheelAction(100, "play", "first-person")).toBe("next-shape");
+  });
+});
+
+describe("Play mode's third-person view", () => {
+  it("is switched by the right stick's click in Play, which takes up the brush in Design", () => {
+    expect(padAction("RS", "play", "place")).toBe("view");
+    expect(padAction("RS", "design", "place")).toBe("brush");
+  });
+
+  it("zooms on the wheel and builds nothing, leaving the view, the mode and the menu", () => {
+    expect(wheelAction(100, "play", "third-person")).toBeNull();
+    const building: (Action | "slot")[] = ["place", "remove", "eyedropper", "turn", "picker", "next-shape", "next-color", "slot", "paint", "brush"];
+    for (const action of building) expect(actsIn(action, "third-person")).toBe(false);
+    for (const action of ["view", "mode", "menu"] as const) expect(actsIn(action, "third-person")).toBe(true);
   });
 });
