@@ -3,19 +3,18 @@ import { themeColor } from "@/shared/lib/three/theme-color";
 import { knownCharacter } from "../characters";
 import { PLATE, STUD } from "../grid";
 import { headTurn } from "../look";
-import { EYE_HEIGHT } from "../physics";
 import { PresenceTimeline } from "../presence-timeline";
 import type { Point3, Presence } from "../protocol";
 import type { RemotePlayer } from "../session";
 import type { BrickKit } from "./brick-kit";
-import { Figure, type CharacterLibrary } from "./figure";
+import { Figure, FloatingHead, type CharacterLibrary } from "./figure";
 import { GhostBrick } from "./ghost";
 
 /**
- * Everyone else in the world, drawn from their presence played back a moment behind (`presence-timeline.ts`):
- * their figure where they stand (or, designing, hovering with its eyes at their camera), playing the gait their
- * own client saw them move at; the head turned to their look; and, for a designer, a line from the head to what
- * they point at, and their ghost brick.
+ * Everyone else in the world, drawn from their presence played back a moment behind (`presence-timeline.ts`). On
+ * foot, their figure where they stand, playing the gait their own client saw them move at, its head turned to their
+ * look. Designing, their head alone, floating at their camera and turned to look where it looks, with a line from
+ * it to what they point at. Either way, their ghost brick.
  */
 
 export function worldPoint(point: Point3): THREE.Vector3 {
@@ -27,19 +26,19 @@ export interface RemoteView {
   name: string;
   character: string;
   mode: Presence["mode"] | null;
-  /** Their feet, in world units, as drawn; null before their figure is. */
+  /** Where they are drawn, in world units: their feet, or a designer's head's middle; null before they are drawn. */
   drawnAt: { x: number; y: number; z: number } | null;
 }
 
 class Remote {
   figure: Figure | null = null;
+  head: FloatingHead | null = null;
   character: string | null = null;
   readonly ghost: GhostBrick;
   readonly line: THREE.Line;
   private readonly timeline = new PresenceTimeline();
-  /** Where the figure's feet are drawn. */
+  /** Where the figure's feet, or the floating head's middle, are drawn. */
   private readonly at = new THREE.Vector3();
-  private readonly head = new THREE.Vector3();
 
   constructor(
     private readonly parent: THREE.Object3D,
@@ -58,7 +57,7 @@ class Remote {
     return this.figure === null ? null : this.at;
   }
 
-  /** Brings the figure to its player as of `now` (ms, this page's clock). */
+  /** Brings the figure or the head to its player as of `now` (ms, this page's clock). */
   update(remote: RemotePlayer, characters: CharacterLibrary, dt: number, now: number): void {
     for (const heard of remote.heard) this.timeline.hear(heard.presence, heard.sentAt, heard.heardAt);
     const presence = this.timeline.sample(now);
@@ -68,31 +67,36 @@ class Remote {
       const gltf = characters.get(character);
       if (gltf === null) return;
       this.figure?.dispose();
+      this.head?.dispose();
       this.figure = new Figure(gltf, remote.player.name);
+      this.head = new FloatingHead(gltf, remote.player.name);
       this.character = character;
-      this.parent.add(this.figure.object);
+      this.parent.add(this.figure.object, this.head.object);
     }
-    const figure = this.figure;
-    if (figure === null) return;
-    figure.setName(remote.player.name);
-
-    // A designer's camera is their eyes: the figure hovers beneath it.
+    const { figure, head } = this;
+    if (figure === null || head === null) return;
+    const designing = presence.mode === "design";
+    figure.object.visible = !designing;
+    head.object.visible = designing;
     this.at.copy(worldPoint(presence.position));
-    if (presence.mode === "design") this.at.y -= EYE_HEIGHT;
-    figure.object.position.copy(this.at);
 
-    figure.loop(presence.gait);
-    // The model faces +z; a facing of 0 looks toward −z.
-    figure.object.rotation.y = presence.facing + Math.PI;
-    figure.update(dt, headTurn(presence.facing, presence.look));
+    if (designing) {
+      head.setName(remote.player.name);
+      head.object.position.copy(this.at);
+      head.update(presence.look);
+    } else {
+      figure.setName(remote.player.name);
+      figure.object.position.copy(this.at);
+      figure.loop(presence.gait);
+      // The model faces +z; a facing of 0 looks toward −z.
+      figure.object.rotation.y = presence.facing + Math.PI;
+      figure.update(dt, headTurn(presence.facing, presence.look));
+    }
 
     if (presence.ghost === null) this.ghost.hide();
     else this.ghost.show(presence.ghost);
-    if (presence.mode === "design" && presence.aim !== null) {
-      figure.object.updateMatrixWorld(true);
-      figure.eyes(this.head);
-      const ends = [this.head, worldPoint(presence.aim)];
-      this.line.geometry.setFromPoints(ends);
+    if (designing && presence.aim !== null) {
+      this.line.geometry.setFromPoints([this.at, worldPoint(presence.aim)]);
       this.line.visible = true;
     } else {
       this.line.visible = false;
@@ -105,6 +109,7 @@ class Remote {
 
   dispose(): void {
     this.figure?.dispose();
+    this.head?.dispose();
     this.ghost.dispose();
     this.line.removeFromParent();
     this.line.geometry.dispose();
@@ -121,7 +126,7 @@ export class RemotePlayers {
     private readonly characters: CharacterLibrary,
   ) {}
 
-  /** Every frame: brings the figures in line with who is here and what they last said. */
+  /** Every frame: brings the figures and heads in line with who is here and what they last said. */
   update(players: ReadonlyMap<string, RemotePlayer>, dt: number): void {
     const now = performance.now();
     for (const [peerId, remote] of this.remotes) {

@@ -12,7 +12,8 @@ import { SHADOW_ONLY_LAYER } from "./stage";
  * as the body that collides, so what others see fits where the player fits. It plays the pack's own clips: idle,
  * walk and sprint by how it moves, interact-right when its player places a brick and pick-up when they remove
  * one; the head turns on the neck to show where the player looks. It is lit, casts a shadow and takes others'. Its
- * name floats over it.
+ * name floats over it. A player in Design mode is the character's head alone, floating where their camera is
+ * (`FloatingHead`).
  *
  * Its loops all play all the time, and a change of gait only moves their weights: so a loop is never started over,
  * and a walk that becomes a sprint and a walk again, or that a one-shot interrupts, carries on in its stride.
@@ -20,11 +21,15 @@ import { SHADOW_ONLY_LAYER } from "./stage";
 
 /** The figure's height in the world: the body's, so a figure fits through any doorway its player walks through. */
 export const FIGURE_HEIGHT = BODY_HEIGHT;
+/** A designer's floating head against the figure's own. */
+const FLOATING_HEAD_SIZE = 2;
 
 export type Loop = Gait;
 export type OneShot = "interact-right" | "pick-up";
 const LOOPS: readonly Loop[] = ["idle", "walk", "sprint"];
 const ONE_SHOTS: readonly OneShot[] = ["interact-right", "pick-up"];
+/** How far a name floats over the top of its player. */
+const NAME_GAP = 0.25;
 /** Seconds a clip takes to blend fully in or out. */
 const FADE = 0.2;
 /** Level speeds, world units a second, at which a figure walks and then sprints. */
@@ -94,6 +99,40 @@ export class CharacterLibrary {
   }
 }
 
+/** The scale that stands a character's model, of these bounds, as tall as the figure. */
+function figureScale(bounds: THREE.Box3): number {
+  return FIGURE_HEIGHT / (bounds.max.y - bounds.min.y);
+}
+
+/** The character's head, as the pack makes it: a part on its own, its pivot at the neck. */
+function headOf(model: THREE.Object3D): THREE.Object3D {
+  const head = model.getObjectByName("head");
+  if (head === undefined) throw new Error("build together: a character has no head");
+  return head;
+}
+
+function castsAndTakesShadows(root: THREE.Object3D): void {
+  root.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return;
+    child.castShadow = true;
+    child.receiveShadow = true;
+  });
+}
+
+/** The name floating over a player, `above` their origin. */
+function nameTag(name: string, above: number): CSS2DObject {
+  const tag = document.createElement("div");
+  tag.className = "rounded-full bg-surface-primary/75 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-text-primary";
+  tag.textContent = name;
+  const label = new CSS2DObject(tag);
+  label.position.y = above;
+  return label;
+}
+
+function rename(label: CSS2DObject, name: string): void {
+  if (label.element.textContent !== name) label.element.textContent = name;
+}
+
 const yawTurn = new THREE.Quaternion();
 const pitchTurn = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -113,20 +152,14 @@ export class Figure {
 
   constructor(gltf: GLTF, name: string) {
     this.model = gltf.scene.clone(true);
-    this.model.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-    });
+    castsAndTakesShadows(this.model);
     const box = new THREE.Box3().setFromObject(this.model);
-    this.model.scale.setScalar(FIGURE_HEIGHT / (box.max.y - box.min.y));
+    this.model.scale.setScalar(figureScale(box));
     this.model.position.y = -box.min.y * this.model.scale.y;
     this.object.add(this.model);
 
-    const head = this.model.getObjectByName("head");
-    if (head === undefined) throw new Error("build together: a character has no head");
-    this.head = head;
-    this.headRest = head.quaternion.clone();
+    this.head = headOf(this.model);
+    this.headRest = this.head.quaternion.clone();
 
     this.mixer = new THREE.AnimationMixer(this.model);
     for (const name of [...LOOPS, ...ONE_SHOTS]) {
@@ -146,11 +179,7 @@ export class Figure {
     // Each figure starts somewhere else in its loop, so a crowd doesn't breathe in step.
     this.mixer.setTime(Math.random() * 2);
 
-    const tag = document.createElement("div");
-    tag.className = "rounded-full bg-surface-primary/75 px-2 py-0.5 text-xs font-semibold whitespace-nowrap text-text-primary";
-    tag.textContent = name;
-    this.label = new CSS2DObject(tag);
-    this.label.position.y = FIGURE_HEIGHT + 0.25;
+    this.label = nameTag(name, FIGURE_HEIGHT + NAME_GAP);
     this.object.add(this.label);
   }
 
@@ -170,13 +199,8 @@ export class Figure {
     return action;
   }
 
-  /** The world point the head looks out from, for a line to what the player aims at. */
-  eyes(target: THREE.Vector3): THREE.Vector3 {
-    return this.head.getWorldPosition(target);
-  }
-
   setName(name: string): void {
-    if (this.label.element.textContent !== name) this.label.element.textContent = name;
+    rename(this.label, name);
   }
 
   /** Switches the loop underneath, blending to it unless a one-shot plays over it. */
@@ -210,6 +234,49 @@ export class Figure {
 
   dispose(): void {
     this.mixer.stopAllAction();
+    this.label.element.remove();
+    this.object.removeFromParent();
+  }
+}
+
+/**
+ * A player in Design mode: their character's head alone, twice the figure's, floating with its middle at their
+ * camera and turned to look where the camera looks, so the others see where they are and what they are looking at.
+ * It is the pack's own head, lit, casting a shadow and taking others'. Its name floats over it.
+ */
+export class FloatingHead {
+  /** At the camera, unturned, so the name stays over the head whichever way it looks. */
+  readonly object = new THREE.Group();
+  readonly label: CSS2DObject;
+  /** Turns the head about its middle. */
+  private readonly turn = new THREE.Group();
+
+  constructor(gltf: GLTF, name: string) {
+    const head = headOf(gltf.scene).clone(false);
+    head.position.set(0, 0, 0);
+    head.quaternion.identity();
+    castsAndTakesShadows(head);
+    const bounds = new THREE.Box3().setFromObject(head);
+    head.position.sub(bounds.getCenter(new THREE.Vector3()));
+    this.turn.scale.setScalar(FLOATING_HEAD_SIZE * figureScale(new THREE.Box3().setFromObject(gltf.scene)));
+    this.turn.add(head);
+    this.object.add(this.turn);
+
+    this.label = nameTag(name, ((bounds.max.y - bounds.min.y) / 2) * this.turn.scale.y + NAME_GAP);
+    this.object.add(this.label);
+  }
+
+  setName(name: string): void {
+    rename(this.label, name);
+  }
+
+  /** Turns the head to `look`. */
+  update(look: Look): void {
+    // The model faces +z, so a yaw of 0 (toward −z) is half a turn, and looking up is a turn about −x.
+    this.turn.rotation.set(-look.pitch, look.yaw + Math.PI, 0, "YXZ");
+  }
+
+  dispose(): void {
     this.label.element.remove();
     this.object.removeFromParent();
   }
