@@ -211,7 +211,6 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| 47430903971 | learned-v4 alone among four learned-v3.1 in the crate, fresh seeds (`lk-v4`), 515 games | 25 |
 | 47430875699 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
 | 47430890017 | the same on train seeds | 24, 26, 27 |
 | 47430917776 | the same at 4 players, train seeds | 27, 28 |
@@ -234,12 +233,14 @@ Its gauntlets, each `learned-v4 --field learned-v3.1,rule-v7.1` through the harn
 | # | Prediction | Confidence |
 |---|---|---|
 | 24 | Against learned-v3.1 at 5 players: better in both mixtures, on train and on holdout seeds | 80% |
-| 25 | Alone among four learned-v3.1 in the crate, 22's run and a second on fresh seeds pooled (about 1,000 decisive games): 37% or more | 55% |
+| 25 | Alone among four learned-v3.1 in the crate, 22's run and a second on fresh seeds pooled (about 1,000 decisive games): 37% or more | 55%: **held**, 38.4% |
 | 26 | Four against one learned-v3.1, the two 5-player gauntlets pooled: 90% or more | 65% |
 | 27 | Against rule-v7.1: better at all eight tables (3 to 6 players, both mixtures, train seeds; 5 players on holdout too) | 85% |
 | 28 | Against learned-v3.1 at 3, 4 and 6 players: worse at none of the six tables; and better at all six | 70%; 40% |
 
 What follows, by the bar ("Its bar"): 24, 27 and 28's first half holding, with 25 and 26 at their points or within a standard error under them, seat it. 24 failing, or a table of 28 read worse, doesn't.
+
+**25 read.** On fresh seeds (`lk-v4`, run 47430903971, its report made from its shards' files) learned-v4 won 207 of 506 decisive games, 40.9% [36.7, 45.2]; with 22's run the two read 387 of 1,008, **38.4% [35.4, 41.4], +159 Elo a seat** over learned-v3.1 alone among four. Its turns on a runner's core: median 1.0 s, nine in ten under 5.9 s, the longest 49 s.
 
 ### The search's own settings, past the seat
 
