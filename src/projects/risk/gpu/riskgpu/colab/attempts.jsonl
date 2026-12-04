@@ -163,3 +163,18 @@
 {"at": "2026-12-03T20:43:34Z", "kind": "ask", "accelerator": "NONE", "via": "probe", "seconds": 3.0, "answer": "granted", "endpoint": "m-s-usw1c3-1jb6vi3ctcry2"}
 {"at": "2026-12-03T20:43:38Z", "kind": "account", "rate": 0.08, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 246, "refill_at": "2026-12-03T21:31:12Z", "via": "probe"}
 {"at": "2026-12-03T20:43:39Z", "kind": "end", "how": "stopped", "endpoint": "m-s-usw1c3-1jb6vi3ctcry2", "via": "probe"}
+{"at": "2026-12-03T21:16:27Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T21:32:48Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.9, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T21:51:58Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "probe"}
+{"at": "2026-12-03T21:52:00Z", "kind": "ask", "accelerator": "NONE", "via": "probe", "seconds": 3.0, "answer": "granted", "endpoint": "m-s-usw3b4-q0sxts8anrzn"}
+{"at": "2026-12-03T21:52:04Z", "kind": "account", "rate": 0.08, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 2446, "refill_at": "2026-12-04T21:31:12Z", "via": "probe"}
+{"at": "2026-12-03T21:52:04Z", "kind": "end", "how": "stopped", "endpoint": "m-s-usw3b4-q0sxts8anrzn", "via": "probe"}
+{"at": "2026-12-03T22:06:07Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T22:39:28Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T23:05:10Z", "kind": "account", "rate": 0, "assignments": 0, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "via": "probe"}
+{"at": "2026-12-03T23:05:12Z", "kind": "ask", "accelerator": "NONE", "via": "probe", "seconds": 3.1, "answer": "granted", "endpoint": "m-s-use4a10-1ci28wz4wup2l"}
+{"at": "2026-12-03T23:05:16Z", "kind": "account", "rate": 0.08, "assignments": 1, "eligible": ["T4", "V5E1"], "ineligible": ["A100", "G4", "H100", "L4", "V6E1"], "remaining_mccu": 2446, "refill_at": "2026-12-04T21:31:12Z", "via": "probe"}
+{"at": "2026-12-03T23:05:17Z", "kind": "end", "how": "stopped", "endpoint": "m-s-use4a10-1ci28wz4wup2l", "via": "probe"}
+{"at": "2026-12-03T23:04:29Z", "kind": "ask", "accelerator": "V5E1", "via": "browser", "answer": "refused", "message": "Cannot connect to TPU backend. You cannot currently connect to a TPU due to usage limits in Colab.", "note": "by hand in the notebook UI (Google's TPU example, runtime type v5e-1 TPU, Connect), 25 min after the script's 22:39 refusal"}
+{"at": "2026-12-03T23:12:48Z", "kind": "ask", "accelerator": "V5E1", "via": "probe", "seconds": 0.8, "answer": "refused", "http": 503, "outcome": 2}
+{"at": "2026-12-03T23:12:47Z", "kind": "ask", "accelerator": "V5E1", "via": "browser", "answer": "refused", "message": "Cannot connect to TPU backend. You cannot currently connect to a TPU due to usage limits in Colab.", "note": "by hand in the notebook UI, seconds after the script's 23:12:48 refusal (that time is WSL's clock, 10 to 15 s ahead of Windows')"}

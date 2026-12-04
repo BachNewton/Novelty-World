@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode, type Ref } from "react";
 import { Bot, Globe, Plus, Trophy, User, X } from "lucide-react";
 import { GameLobby } from "@/shared/components/game-lobby";
+import { ProfileEditor } from "@/shared/components/profile-editor";
 import { Button } from "@/shared/components/ui/button";
 import { Card } from "@/shared/components/ui/card";
 import { PadHints } from "@/shared/components/pad-hints";
@@ -164,18 +165,18 @@ function EloFigure({ elo, whose }: { elo: number; whose: string }) {
   );
 }
 
-/** This device's player, by name, with their Elo on the bots' scale. */
+/** This device's player: their name, editable as on the home page, with their Elo on the bots' scale. */
 function YourElo() {
-  const name = useProfile((profile) => profile.name);
   const { elo } = useEloLedger();
   const hydrated = useHydrated();
   return (
-    <p className={cn("flex items-center gap-2 rounded-md border border-border-default bg-surface-secondary px-3 py-2", !hydrated && "invisible")} data-testid="risk-your-elo">
-      <User aria-hidden size={18} className="shrink-0 text-brand-orange" />
-      <span className="max-w-48 truncate font-medium">{name}</span>
-      <Trophy aria-hidden size={16} className="shrink-0 text-text-secondary" />
-      <EloFigure elo={elo} whose="Your" />
-    </p>
+    <div className="flex flex-col items-center">
+      <ProfileEditor />
+      <p className={cn("flex items-center gap-1.5", !hydrated && "invisible")} data-testid="risk-your-elo">
+        <Trophy aria-hidden size={16} className="shrink-0 text-text-secondary" />
+        <EloFigure elo={elo} whose="Your" />
+      </p>
+    </div>
   );
 }
 

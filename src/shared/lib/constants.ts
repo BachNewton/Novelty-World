@@ -99,6 +99,13 @@ export const PROJECTS: Project[] = [
     icon: "PawPrint",
   },
   {
+    name: "Build Together",
+    slug: "build-together",
+    description: "Snap toy bricks together with friends in shared worlds that grow forever",
+    categorySlug: "3d-games",
+    icon: "Box",
+  },
+  {
     name: "Hearthwood",
     slug: "hearthwood",
     description: "Wander forest and mountain as a hedge-witch: forage, cook by the campfire, and befriend the cats of the woods",

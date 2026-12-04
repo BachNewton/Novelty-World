@@ -1,0 +1,297 @@
+"use client";
+
+import { readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
+import { lockPointer, type InputKind } from "@/shared/lib/input";
+import { keyAction, mouseButton, mouseDown, padAction, rightRelease, slotKey, type Action, type Mode, type Tool } from "./controls";
+import { SLOTS } from "./hand";
+
+/**
+ * The game's controls from the keyboard and mouse, a controller and touch. Movement and looking are read once a
+ * frame; presses arrive as actions.
+ *
+ * In Play mode the mouse plays under pointer lock: a click on the world locks it, and while locked it looks round
+ * and its buttons place and remove. In Design mode the pointer stays free and points at where a click builds; the
+ * right button held and dragged looks round. Touch drives Play mode through the on-screen controls, which feed
+ * `touch`.
+ */
+
+export interface InputFrame {
+  /** Where the player pushes, −1 to 1: x to the right, y ahead. */
+  move: { x: number; y: number };
+  /** Up (positive) or down, −1 to 1: Design mode's camera only. */
+  rise: number;
+  /** The look moved right and down this frame, in radians. */
+  look: { turn: number; tilt: number };
+  run: boolean;
+  /** Jump is held: a player on the ground jumps. */
+  jump: boolean;
+  /** Where the pointer is, in normalised device coordinates, or null to aim at the middle of the view. */
+  pointer: { x: number; y: number } | null;
+}
+
+/** The on-screen controls' way in. */
+export interface TouchFeed {
+  /** The move stick, −1 to 1: x right, y ahead. */
+  stick(x: number, y: number): void;
+  /** A look drag, in CSS pixels. */
+  drag(dx: number, dy: number): void;
+  jump(held: boolean): void;
+}
+
+export interface Input {
+  read(dt: number): InputFrame;
+  readonly touch: TouchFeed;
+  setMode(mode: Mode): void;
+  /** Off while a menu or the picker is open over the world. */
+  setEnabled(enabled: boolean): void;
+  readonly locked: boolean;
+  /** Where Design mode's pointer is now, in normalised device coordinates, or null to aim at the middle of the view. */
+  pointer(): { x: number; y: number } | null;
+  /** Lock the pointer to the world. Only a click or key press may; a lock asked for otherwise is refused. */
+  lock(): void;
+  unlock(): void;
+  dispose(): void;
+}
+
+export interface InputEvents {
+  onAction(action: Action): void;
+  onSlot(slot: number): void;
+  onKind(kind: InputKind): void;
+  onLockChange(locked: boolean): void;
+  /** Design mode's left-click tool, read as the click lands. */
+  tool(): Tool;
+}
+
+const LOOK_PER_PIXEL = 0.0025;
+const TOUCH_LOOK_PER_PIXEL = 0.006;
+const STICK_TURN_SPEED = 2.8;
+const STICK_TILT_SPEED = 1.9;
+/** A move stick pushed this far runs. */
+const RUN_PUSH = 0.92;
+
+function isTyping(target: EventTarget | null): boolean {
+  return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+}
+
+export function createInput(surface: HTMLElement, events: InputEvents): Input {
+  const keys = new Set<string>();
+  let mode: Mode = "play";
+  let enabled = true;
+  let look = { turn: 0, tilt: 0 };
+  let pad: PadSnapshot | null = null;
+  /** The pad's run, toggled by its left stick's click and let go when the stick comes back to rest. */
+  let padRun = false;
+  let pointer: { x: number; y: number } | null = null;
+  /** Design mode's right button: where it went down, while it is held. */
+  let rightFrom: { x: number; y: number } | null = null;
+  const touch = { x: 0, y: 0, jump: false };
+  const isLocked = () => document.pointerLockElement === surface;
+
+  const lock = () => {
+    if (isLocked()) return;
+    // Refused outside a click or key press, and for a moment after Esc let go: play goes on until the next click.
+    lockPointer(surface).catch(() => undefined);
+  };
+
+  const act = (action: Action) => {
+    if (enabled) events.onAction(action);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!enabled || isTyping(e.target)) return;
+    events.onKind("keyboard-mouse");
+    const slot = slotKey(e.code, SLOTS);
+    if (slot !== null) {
+      events.onSlot(slot);
+      return;
+    }
+    const action = keyAction(e.code);
+    if (action !== null) {
+      e.preventDefault();
+      if (!e.repeat) act(action);
+      return;
+    }
+    if (e.code === "Space") e.preventDefault();
+    keys.add(e.code);
+  };
+  const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
+  const onBlur = () => {
+    keys.clear();
+    rightFrom = null;
+  };
+
+  const ndc = (e: PointerEvent | MouseEvent) => {
+    const rect = surface.getBoundingClientRect();
+    return { x: ((e.clientX - rect.left) / rect.width) * 2 - 1, y: -(((e.clientY - rect.top) / rect.height) * 2 - 1) };
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    if (!enabled) return;
+    if (e.pointerType === "touch") {
+      events.onKind("touch");
+      return;
+    }
+    events.onKind("keyboard-mouse");
+    const button = mouseButton(e.button);
+    if (button === null) return;
+    if (button === "middle") e.preventDefault();
+    if (mode === "play" && !isLocked()) {
+      lock();
+      return;
+    }
+    if (mode === "design") {
+      pointer = ndc(e);
+      if (button === "right") {
+        rightFrom = { x: e.clientX, y: e.clientY };
+        surface.setPointerCapture(e.pointerId);
+      }
+    }
+    const action = mouseDown(mode, button, events.tool());
+    if (action !== null) act(action);
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (mode !== "design" || e.button !== 2 || rightFrom === null) return;
+    const from = rightFrom;
+    rightFrom = null;
+    const action = rightRelease(from, { x: e.clientX, y: e.clientY });
+    if (action !== null) act(action);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!enabled || e.pointerType === "touch") return;
+    if (mode === "design") pointer = ndc(e);
+    if ((mode === "play" && isLocked()) || (mode === "design" && rightFrom !== null)) {
+      look.turn += e.movementX * LOOK_PER_PIXEL;
+      look.tilt += e.movementY * LOOK_PER_PIXEL;
+    }
+  };
+  const onPointerLeave = () => {
+    if (rightFrom === null) pointer = null;
+  };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    if (!enabled || e.deltaY === 0) return;
+    act(e.deltaY > 0 ? "next-shape" : "previous-shape");
+  };
+  const onContextMenu = (e: Event) => e.preventDefault();
+  const onPointerLockChange = () => {
+    if (isLocked()) events.onKind("keyboard-mouse");
+    events.onLockChange(isLocked());
+  };
+
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onBlur);
+  surface.addEventListener("pointerdown", onPointerDown);
+  surface.addEventListener("pointerup", onPointerUp);
+  surface.addEventListener("pointermove", onPointerMove);
+  surface.addEventListener("pointerleave", onPointerLeave);
+  surface.addEventListener("wheel", onWheel, { passive: false });
+  surface.addEventListener("contextmenu", onContextMenu);
+  document.addEventListener("pointerlockchange", onPointerLockChange);
+  const unsubscribePads = subscribeGamepads({
+    onFrame(pads, changed) {
+      pad = pads.find((p) => p.standard) ?? null;
+      if (changed && enabled && pad !== null) events.onKind("pad");
+    },
+    onButton(edge) {
+      if (!enabled || !edge.pressed || edge.name === null) return;
+      events.onKind("pad");
+      if (edge.name === "LS") padRun = !padRun;
+      const action = padAction(edge.name);
+      if (action !== null) act(action);
+    },
+  });
+
+  const held = (...codes: string[]) => (codes.some((code) => keys.has(code)) ? 1 : 0);
+
+  return {
+    read(dt) {
+      const frame: InputFrame = { move: { x: 0, y: 0 }, rise: 0, look: { turn: 0, tilt: 0 }, run: false, jump: false, pointer: null };
+      if (!enabled) return frame;
+      frame.move.x = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft") + touch.x;
+      frame.move.y = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown") + touch.y;
+      frame.run = held("ShiftLeft", "ShiftRight") === 1 || Math.hypot(touch.x, touch.y) > RUN_PUSH;
+      frame.jump = held("Space") === 1 || touch.jump;
+      frame.rise = held("Space") - held("KeyC");
+      frame.look = look;
+      look = { turn: 0, tilt: 0 };
+      frame.pointer = mode === "design" ? pointer : null;
+      const controls = pad === null ? null : readPad(pad).controls;
+      if (controls !== null) {
+        frame.move.x += controls.leftStick.x;
+        frame.move.y -= controls.leftStick.y;
+        if (Math.hypot(controls.leftStick.x, controls.leftStick.y) === 0) padRun = false;
+        frame.run ||= padRun;
+        frame.look.turn += controls.rightStick.x * STICK_TURN_SPEED * dt;
+        frame.look.tilt += controls.rightStick.y * STICK_TILT_SPEED * dt;
+        const { A, RB, LB } = controls.buttons;
+        frame.jump ||= A.pressed;
+        frame.rise += (RB.pressed ? 1 : 0) - (LB.pressed ? 1 : 0);
+        // A pad aims at the middle of the view in either mode.
+        if (Math.hypot(controls.rightStick.x, controls.rightStick.y) > 0) pointer = null;
+      }
+      const length = Math.hypot(frame.move.x, frame.move.y);
+      if (length > 1) {
+        frame.move.x /= length;
+        frame.move.y /= length;
+      }
+      frame.rise = Math.max(-1, Math.min(1, frame.rise));
+      return frame;
+    },
+    touch: {
+      stick(x, y) {
+        touch.x = x;
+        touch.y = y;
+        if (x !== 0 || y !== 0) events.onKind("touch");
+      },
+      drag(dx, dy) {
+        if (!enabled) return;
+        events.onKind("touch");
+        look.turn += dx * TOUCH_LOOK_PER_PIXEL;
+        look.tilt += dy * TOUCH_LOOK_PER_PIXEL;
+      },
+      jump(next) {
+        touch.jump = next;
+      },
+    },
+    setMode(next) {
+      mode = next;
+      rightFrom = null;
+      pointer = null;
+      if (next === "design" && isLocked()) document.exitPointerLock();
+    },
+    setEnabled(next) {
+      enabled = next;
+      if (!next) {
+        keys.clear();
+        look = { turn: 0, tilt: 0 };
+        rightFrom = null;
+        touch.x = 0;
+        touch.y = 0;
+        touch.jump = false;
+      }
+    },
+    get locked() {
+      return isLocked();
+    },
+    pointer: () => (mode === "design" ? pointer : null),
+    lock,
+    unlock() {
+      if (isLocked()) document.exitPointerLock();
+    },
+    dispose() {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      surface.removeEventListener("pointerdown", onPointerDown);
+      surface.removeEventListener("pointerup", onPointerUp);
+      surface.removeEventListener("pointermove", onPointerMove);
+      surface.removeEventListener("pointerleave", onPointerLeave);
+      surface.removeEventListener("wheel", onWheel);
+      surface.removeEventListener("contextmenu", onContextMenu);
+      document.removeEventListener("pointerlockchange", onPointerLockChange);
+      if (isLocked()) document.exitPointerLock();
+      unsubscribePads();
+    },
+  };
+}

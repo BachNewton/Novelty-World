@@ -1,5 +1,6 @@
 import { test as base } from "@playwright/test";
 import { cpus } from "os";
+import { fakePointerLock } from "../scripts/fake-pointer-lock.mjs";
 import { holdPages } from "../scripts/page-gate.mjs";
 
 export { expect } from "@playwright/test";
@@ -14,6 +15,8 @@ export { expect } from "@playwright/test";
  * Playwright has no hook that adds an init script to every context, and the
  * multiplayer specs make their own contexts, so wrap the worker's
  * `browser.newContext`: the default `context` fixture goes through it too.
+ * The same wrapper keeps pointer lock inside the page (scripts/fake-pointer-lock.mjs),
+ * since a real lock traps the owner's own mouse cursor while the run goes on.
  *
  * A test whose browser draws on a GPU holds its pages from the run's page gate
  * (scripts/page-gate.mjs) for as long as it runs, so the run never has more open
@@ -36,6 +39,7 @@ export const test = base.extend<{ openPages: number; pageGate: void }, { coreSha
         await context.addInitScript((cores) => {
           Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => cores });
         }, coreShare);
+        await context.addInitScript(fakePointerLock);
         return context;
       };
       await use(browser);

@@ -6,13 +6,18 @@ Starting points that are known to work at this scale, the numbers to watch, and 
 
 Every run has a plan written before it launches, in the project's design doc for the line (`ideas/<line>.md`), in this shape:
 
+- **Decision:** what will be done differently for each way this run can come out. If every outcome leads to the same next step, the run isn't needed.
+- **The bar, and what the reading can see:** the gain that matters to the goal (a step a player would feel, a held-out error the product needs), the largest effect this change could plausibly have and why, and the smallest the reading can show at its size against the base's spread (`ruler.md`). A change that can't clear a third of the bar, or that the reading can't see, is redesigned before it is run: a sharper reading, a reading on fixed positions, several seeds, or another lever.
 - **Hypothesis:** the one thing this run tests, in a sentence.
 - **Change:** the one thing that differs from its base run, and the base run's name.
 - **The base's spread:** what two seeds of the base recipe differ by on the ruler. A one-change run is judged against that spread, not against one run of the base; without it, "held" and "failed" read seed luck as findings. A pair of base seeds is the first run of any new recipe.
 - **Predictions:** two to four numbered, measurable outcomes, each with a confidence, so the morning reads "held" or "failed" and not "interesting". Risk's self-play doc did this for thirty-three predictions and it is the best record in the repo: the predictions that failed taught more than the ones that held.
 - **Kill rule:** what reading stops the run early (a capped rate above a line, a fall below the best by more than the interval twice, held-out loss rising for N evaluations).
-- **Cost:** nights, and what else the machine can't do meanwhile.
+- **Cost:** nights, what else the machine can't do meanwhile, and the hours from launch to an answer on the machine chosen, its queue included (`budget.md`). Of two runs that decide the same thing, the one that answers sooner goes first.
+- **Rehearsed:** for a machine with a queue, where the same command ran through its first iteration, a checkpoint, a resume and its reading.
 - **Next:** what follows each outcome, so the morning decision is already made.
+
+A plan that costs more than an evening is read before launch by an agent asked for the reason it can't answer its question (`record.md`, the second reader): two changes hiding in one flag, a control that differs in more than the change, a reading that can't see the effect, a figure taken from a doc and never checked.
 
 ## Supervised fitting
 
@@ -70,7 +75,9 @@ The health table, logged every iteration and read every morning:
 | Approximate KL per update | 0.005 to 0.03 at clip 0.2 | jumps, or above 0.05: steps too large |
 | Clip fraction | 0.05 to 0.3 | above 0.4: the trust region is doing all the work |
 | Entropy | falling slowly through the run | collapsing early (no exploration), or rising late (cause 2) |
-| Value explained variance | above 0.3 and rising | near 0 or falling: the baseline isn't one (cause 5) |
+| Value against the real outcome, on fresh episodes: variance explained, beside a fit on two or three plain features, and its mean error at an episode's first decision | above the plain fit, and within a few hundredths at the first decision | no better than the plain fit, or reading high or low from the start: the baseline is off (cause 5), or its targets are built wrong (cause 1) |
+| Value explained variance against the trainer's own returns | steady | says little alone: it is agreement with targets made of the head's own predictions, and read 0.96 through a fault that cost 200 Elo |
+| Who sits in the learner's games: each opponent kind's share of seats and wins | the judge's table common in training | most seats held by opponents that never win: cause 3 |
 | Advantage std before normalization | stable or shrinking | growing: the targets got noisier |
 | Capped or stalled rate | under a few percent | rising: cause 2 |
 | In-training win share per opponent kind | moving | saturated: cause 3 |
@@ -78,6 +85,14 @@ The health table, logged every iteration and read every morning:
 | Samples per second | steady | a fall: thermal throttling, a dropped GPU, host syncs crept in |
 
 Self-play with search (expert iteration) also needs exploration noise at the root and temperature sampling for the opening moves; without them a self-play run only reinforces what the net already prefers.
+
+## A search with a learned model, at play and as the teacher
+
+- **Measure it first, on every learner:** the model with the search against the model alone at its most likely move, at the judge's table, and against opponents the search doesn't model as itself, since a search that plays everyone else with its own net is partly a best response to that net.
+- **The budget curve, in the unit the runtime pays:** candidates, rollouts a candidate, where a rollout ends, which decisions are searched at all. For a bot that plays, the unit is rows of the net a turn; on a GPU that plays copies in step, the unit is steps one after another, and more copies a step are nearly free. Read the curve on fixed positions first (`ruler.md`), in games for the settings that survive.
+- **Noise before targets.** Search a sample of positions twice at the budget the recording would use. If the second search repeats the first's overrule less than about half the time, the recording's choices are mostly noise and a net copying them learns nothing. Then either raise the budget where the comparison is close until the search repeats itself, or keep every candidate's rollout scores and regress them (a head that predicts a candidate's score, trained across positions, averages the noise away as a value head does), and take the policy's target from the regressed scores.
+- **Where the rollout ends decides its cost.** A rollout to the searcher's next turn plays every opponent's turn; one to the end of its own turn is a fraction of that, and needs a value that reads the searcher's prospects from another seat's view, which a head trained only on the deciding seat doesn't have. Fit the value for every seat to every seat's real outcome, which a game gives for free, before reading the short rollout.
+- **The loop:** search-with-net must beat net-alone at every generation, read before the next recording starts; the distilled net is read on the position key before it is read in games.
 
 ## Regret and equilibrium learning (two players, hidden information)
 
@@ -117,4 +132,6 @@ A run lives in its own folder under the project's ignored runs directory, in the
 
 A night's queue is one script that runs its jobs in order, each to its own folder, launched in the background from PowerShell so that stopping it stops the whole process tree (a Git Bash task leaves the run playing with nobody reading). The CPU jobs that shard (a recording, labels, a gauntlet) go to GitHub Actions' runners and run beside the GPU job, not after it. Each job checks at its start that the device it expects is there (`torch.cuda.is_available()` and the device name for the eGPU) and fails loudly if not; a job that falls back to the CPU silently wastes the night. An update that doesn't fit beside the environment on the card is taken in chunks, the gradient summed before the step, so the minibatch is a choice and not a memory limit.
 
-At the end of a run, its summary goes to the project's run log (or one in the bot-lab run log's shape, where the project has none yet) and its findings to the line's design doc: what was predicted, what was read, the verdict, and the next step. The owner reads the doc, not the folder.
+Runs that don't depend on each other go at once, each on its own machine, a control beside every change: a rented service's ten GPUs or a free session's two cards read in one evening what one card reads in a week of nights. An unattended run reports its own death: a watcher that reaches the session within minutes of a crash, a non-finite loss or a container that restarted, and a job chained behind another that checks the first one's result before it starts. A run for a machine with a queue is rehearsed first where it starts in minutes (`record.md`).
+
+At the end of a run, its summary goes to the project's run log (or one in the bot-lab run log's shape, where the project has none yet) and its entry to the log of the line's design doc: what was predicted, what was read, the verdict. The state page is brought up to date in the same change (`record.md`). The owner reads the doc, not the folder.

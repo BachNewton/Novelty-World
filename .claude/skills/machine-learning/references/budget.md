@@ -15,6 +15,23 @@ Everything a learner can do here is bounded by one laptop, one external GPU, and
 - **Modal** (modal.com): $30 of credit a month on the free plan, which needs a card on file before any GPU will run; the owner's account caps its usage at $30. Billed by the second for the GPU, the cores and the memory a container holds, with 10 GPUs at once. On the Risk trainer an A10 or an L4 gives the most per dollar (about 1,190 iterations a month, two eGPU nights), and an H100 the most per hour (twice the 4070) at 70% of the iterations: a month's credit is a third of Kaggle's iterations, in bf16 and at the eGPU's speed or better. `modal run` ties a job to the command that started it; anything longer than a test runs detached, writing to a Volume, as Risk's launcher does (`src/projects/risk/docs/modal.md`). `modal billing summary` shows the month's spend.
 - **GitHub Actions is part of the hardware.** The repo is public, so its runners are free: up to 20 machines of 4 vCPUs each at once, Linux, 6 hours a job, about five times the laptop's cores. Any CPU work that splits into independent games or cases goes there first: gauntlets, ladders, recordings, the labels for an imitation or a distillation, native-engine games, a style bot's screens. It is faster than the laptop for such work, and it leaves the laptop's CPU free for what can't be sharded (the trainer's host side, a screen that must answer in minutes, a tool the workflow doesn't offer yet). Risk's workflow splits a run across the machines in rounds and merges the result into the same report a local run prints (`src/projects/risk/docs/actions.md`); a kind of work the workflow doesn't offer is added to it, a few lines beside the tools it has, and landed on `main` first, since GitHub only starts a workflow file that is on `main`. Not for: training (no GPU); a chain of dependent short rounds (a tuner's generations, until the loop carries their state); a run of cheap bots, whose rounds' start-up of minutes costs more than the games. Results come back as an artifact, kept 90 days, that one command imports, and `gh` runs on the owner's own account for this repo (the owner's global instructions). A rare game can differ between the runners and the laptop, since Linux and Windows disagree in the last bit of `pow` on about one input in 3,000; the harness's docs say how to read that.
 
+## The hours to an answer
+
+**The budget is what is free** (the owner's ruling). Nothing is rented: the machines are the owner's own, the free tiers below, and credit a service gives without charge, up to its limit and no further. A plan that needs paid hours is re-planned on free ones, or briefed to the owner as a fork with its price; it is never assumed. Lightning AI's free plan was checked and is not a tier to plan on: its credits are a single grant of five (thirty with a card on file), not a monthly one.
+
+A machine's rate says how long a job runs; how long until it starts is a second number, and for a question whose answer decides the next step it is often the larger. As the sessions here have met them:
+
+| Machine | Starts in | Then | Use it for |
+|---|---|---|---|
+| The eGPU | minutes, once the owner has given the machine | a night at most; dropped by an unplug, a sleep or a crash | anything, when it is free; readings between other work, through the machine's budget |
+| Modal | minutes | billed by the second, ten GPUs at once, a month's credit | short readings that decide a gate, and several arms side by side in one evening |
+| Kaggle's T4 sessions | minutes to two hours | 12 hours a session, 30 hours a week, two cards a session | training pairs and readings that can wait a day; the week's hours expire unused |
+| Kaggle's TPU sessions | 14 to 25 hours in a queue, one session at a time | 9 hours a session, 20 a week | long training that has already run its first iterations somewhere else; never a first try |
+| Colab's free TPU | when Google has a chip spare: refused forty times in one night | about 80 minutes before it is taken back | a rehearsal, when it comes |
+| GitHub Actions | minutes | 6 hours a job, twenty machines | CPU work that splits into games; a long ladder's rounds have taken a day |
+
+So a question is put to the machine that answers it soonest, and a slow machine gets only runs that have been rehearsed on a fast one: two and a half days went to the TPU's queue for runs that died in their first minutes, on faults a twenty-minute rehearsal showed afterwards. A reading's own shape matters as much: one that plays games in step lasts as long as its longest game, so its cap and its opponents are chosen for the time its slowest games take, not its average ones.
+
 ## Throughput, as measured
 
 | What | Rate | Measured under |

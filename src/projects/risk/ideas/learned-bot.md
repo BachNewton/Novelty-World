@@ -59,8 +59,6 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch, from `gpu/` |
 |---|---|---|---|
-| p70-t4c-own, p71-t4c-d4, p71-t4c-d4-raw | Modal, an A10 each | the search on t4c's average: alone among four raw t4c, and alone among four raw d4-500 beside the same seat playing raw (predictions 70 to 73, "Where the line stands") | `python -m riskgpu.modalgpu.launch fetch p70-t4c-own`, and the other two names |
-| p72-t4c-turn, p73-t4c-r24 | Kaggle, a T4 each | the same search at 24 rollouts, and with its rollout ended at the searcher's own turn's end (predictions 74 and 75) | `python -m riskgpu.kaggle.launch fetch p72-t4c-turn` |
 
 **Not yet run.** S1 (prediction 25) can't go on from its saved place: the place was saved before the search kept its rollouts and took a budget that follows the noise, so the search the resume would run is not the one that played its first 110 games. It is run again from the start, its saved place (`runs/readings3/s1-k3r6-256.json.resume.pt`) deleted first, at a commit and settings it will finish on: most of a night on the eGPU alone (`cores:2+egpu:3`). S2, the search's second test (prediction 26, below): most of a night on the eGPU alone. A searched reading saves its place beside its `--out` every ten minutes and goes on with `--resume` to the result an unbroken run gives, so a stopped night costs at most ten minutes of it. h0c's sharp panel at 200 (what 22's "What follows" waits on), and both at 100, in `runs/selfplay/h0` and `h0c`. xd1's, yb0's and yb1's (13), which the fork doesn't wait on: a night of asking Colab for its free TPU every ten minutes was refused all 40 times, so these single readings, and h0's and h0c's at 100 and 200, go to whichever TPU or card is free first. The averaged checkpoint's panel (`runs/selfplay/avg-s2-2-150-225.pt`, test 3), now of little interest. The eGPU trainer's speed changes for the 256 × 6 net, not made: the CUDA memory fraction at 0.87 (at 0.92 Windows can spill the card's memory into system memory without an error), `--compile` with a static compile of full chunks, and a chunk of 768, each measured by a paired ratio or a count of work.
 
@@ -111,6 +109,26 @@ More arms of the raw recipe wait: by the record each is worth well under a seat.
 
 What follows. 76 holds: what the lookahead sees can be learned, and step 3's teaching run is planned before any bot is built round a search. Under 0.001, with the head fitting its training games no better than the held-out ones: the frozen trunk doesn't carry what the gaps depend on, and the fit is repeated with the trunk trained as well before the lever is closed. Between the two: the key is too small to say, and it is grown (a few thousand decisions at 24 rollouts, which the eGPU plays in one batch) before anything is decided on it.
 
+**q1 read: what the lookahead sees can be learned from the position, and this fit is short of data.** `python -m riskgpu.selfplay.qfit` (kept in the package), 13 seconds on the eGPU, its outputs in `runs/readings/q1/`. The head was fitted on 484,152 searched decisions and read two ways: on the key, and on 62,769 held-out decisions in 103 games, where the pick's gain is its recorded mean less the first choice's. Those means are noisy and they are unbiased for a picker that never saw them, so the held-out reading is far the sharper of the two.
+
+| Head | Picks a rival scored above the first choice by | Overrules | Held-out gain a decision | On the key |
+|---|---|---|---|---|
+| the trunk's tokens | anything | 59.6% | +0.00058 [0.00023, 0.00094] | +0.0025 [0.0007, 0.0043] |
+| | 0.005 | 17.3% | +0.00058 [0.00037, 0.00079] | +0.0019 [0.0007, 0.0032] |
+| | 0.010 | 7.6% | +0.00052 [0.00037, 0.00067] | +0.0008 [−0.0003, 0.0021] |
+| no tokens: the move's kind, its amount and the policy's own probabilities | 0.005 | 0.2% | +0.00001 [−0.00002, 0.00004] | 0 |
+
+Its data curve, at 0.005 on the held-out games, beside the share of the recorded gaps' variance it explains there:
+
+| Decisions fitted | 30,000 | 60,000 | 121,000 | 242,000 | 484,152 |
+|---|---|---|---|---|---|
+| Held-out gain | −0.00029 | −0.00009 | +0.00026 | +0.00027 | +0.00058 |
+| Explained, held out | −2.1% | −0.6% | +0.5% | +0.7% | +1.1% |
+
+76 **held on its letter** on the key (0.0025 with every rival picked) and the size it read there is not the one to believe: the held-out games, with over a hundred times the decisions, read 0.0006. The key is 500 early decisions of 101 games and reads high. What stands: the head learns something real from the position (its interval is clear of zero on each half of the held-out games, and the head without the trunk's tokens learns nothing); at this much data it keeps about a sixth of what the 6-rollout search keeps; and it is still climbing, with nothing under 100,000 decisions and twice the gain from 242,000 to 484,152. It explains 6.9% of the gaps' variance on the games it was fitted on and 1.1% on the others, so it is short of data, not of a signal to find. A smaller head and a heavier weight decay read the same.
+
+What follows. The teacher is a real lever and, on this much data, a small one. What it is short of is rollouts: this fit had 8.7 million. The frozen trunk is not the shortfall: with a copy of the trunk trained beside the head (`--features trunk`, four epochs) the held-out gain reads the same, 0.00054 [0.00037, 0.00073] at 0.005 and 0.00071 [0.00045, 0.00102] with every rival picked, at 1.35% of the gaps' variance explained. Two things bear on how far more rollouts go, each a reading before a recording is made for it: the labels spread thin over many more positions, two rollouts a candidate on a wider shortlist at decisions sampled from raw games, since a fit averages across positions what more rollouts average within one; and what a rollout costs, which the short leaf's reading (75) bears on. Its recording is a job for the TPU's loop, rehearsed first. Meanwhile the search at the table keeps six times what this head does today, so neither lever waits on the other: the teacher's recording and the searching bot's build go on side by side.
+
 **Open, though the log below reads as closed.**
 
 - **A league of strong nets.** k3's reading, that the league's weak opponents hold the policy up, was taken on the trainer before its bootstrap was repaired, in a league of two anchors and the run's own snapshots, and has not been repeated. In t4c's last fifty iterations 38% of all seats are greedy and GD's personas, which win one seat in a hundred, 9% the two old anchors, and 18% the run's own snapshots: a table of four strong opponents, the panel's table, is under one training table in a hundred. The value head carries that league: among its equals d4-500's value reads about 0.2 above the outcome through the middle of its range (`runs/readings4/value/calibrate-d4-500-mirror.log`). On the repaired trainer this arm is untested.
@@ -130,6 +148,46 @@ What follows. 76 holds: what the lookahead sees can be learned, and step 3's tea
 What follows. 70 and 71 hold: a gain is there on today's nets, against a net the search doesn't model as well as its own; the line goes on to q1 and to the readings a seat is judged on (four against one, opponents outside the line), not to a seat. 70 holds and 71 fails: the gain leans on the search modelling every opponent as itself, and it is read with the opponents' own net as the model before anything is built. 70 fails under 25%: what the search gains a decision doesn't add up in games on today's nets, and the repeat reading is taken on t4c itself before anything else. 70 between 25% and 30%, or failing while 71 holds: nothing is concluded, and the reading is taken again at a thousand games or more and two dozen rollouts, which the batch's timing says costs little more. 75 holds: the short rollout is the play-time search's first candidate; it fails: the value for another seat's view is fitted to every seat's real outcome before the short rollout is read again.
 
 What these five readings can't carry, set down before any is read. At 512 games a share is known to about four points, so 30% and 37% are not told apart, and 74's three points and 75's half lie inside the noise of a difference between two such readings: they are read as directions. 72's "as on every net before it" is wrong for d4-500, which S1's search overruled at 14.4% of its decisions. The cap of 300 makes d4-500 an opponent other than the seated one, whose clock counts down from 600; p71's raw control read 15.5% [12.2, 19.3] there with 111 of its 512 games cut, where the same pair at a cap of 600 reads 26.5%. And all five are one mixture, among two nets of one line.
+
+**p70 and p71 read: the search's gain is there on today's best net, and against a net it doesn't model.** 512 games each on an A10 in bf16, the searcher alone among four raw nets at their most likely move (`runs/readings/p70-t4c-own`, `p71-t4c-d4`, `p71-t4c-d4-raw`):
+
+| The searcher is t4c's average, three candidates, 6 rollouts | Wins of decisive games (par 20%) | Elo a seat, by the Luce reading | Cut at the cap | Overrules |
+|---|---|---|---|---|
+| among four raw t4c, cap 350 | 35.8% [31.7, 40.2] of 483 | +139 [+107, +172] | 29 of 512 | 18.7% |
+| among four raw d4-500, cap 300 | 31.4% [27.2, 35.9] of 433 | +105 [+70, +140] | 79 | 19.4% |
+| the same seat playing raw among four d4-500, cap 300 | 15.5% [12.2, 19.3] of 401 | −54 | 111 | |
+
+- 70 **held** at 30% and **failed** at 37%, on a reading that can't tell the two apart: 37% lies inside its interval.
+- 71 **held** on its first half, with no overlap at all: sixteen points over the raw control at the same table, about 160 Elo a seat, as large as against its own kind. Its second half **failed** (35% or more): the raw seat starts well under par at this cap.
+- 72 **failed**: the search overruled t4c's first choice at 19% of searched decisions, not 25% to 35%. With d4-500's 14.4% that is two sharper nets overruled less than the 30% of the nets before them.
+- 73 **held**: 1.87 and 1.84 hours.
+
+What it says: on the best raw net there is, a search of three candidates and six rollouts is worth about a seat's step alone among four, and it owes that to the lookahead and not to knowing its opponents, since it gains as much among d4-500 as among copies of itself. What it doesn't say is what a seat's bar asks: both readings are alone among four, among nets of one line, at a short cap, and at 512 games. By "What follows", the line goes on to those readings. Four searchers against one raw net, and a searcher among an exploiter's kind, can be read on a GPU; a bot the line never met (rule-v7.1) can only be read in the harness, which is the Rust bot's first use.
+
+**p72 and p73 read: more rollouts read higher, and the short rollout as it stands loses to no search at all.** 384 games each on a T4 in full precision, the searcher alone among four raw t4c, cap 350 (`runs/readings/p73-t4c-r24`, `p72-t4c-turn`):
+
+| Three candidates, 24 rollouts | Wins of decisive games (par 20%) | Elo a seat | Overrules | Rows of the net a searched decision |
+|---|---|---|---|---|
+| the rollout to the searcher's next turn | 41.9% [36.9, 47.0] of 363 | +184 [+148, +220] | 11.1% | 1,335 |
+| the rollout ended at the searcher's own turn's end | 17.0% [13.5, 21.2] of 359 | −35 | 10.4% | 474 |
+| (p70: 6 rollouts, to the next turn) | 35.8% [31.7, 40.2] of 483 | +139 | 18.7% | 374 |
+
+- 74 **held** on the point, six points over p70 where three were asked, and is a direction, as set down: the two intervals overlap. It agrees with what the repeat reading says more rollouts should do, and with fewer overrules (11% against 19%), more of them right.
+- 75 **failed**, and past failing: the short rollout reads under par. A searcher that scores its candidates from the next seat's view picks worse moves than the net's own first choice. That is the value the tool's own note warns of: the searcher's prospects read from another seat's view, a slot the trainer barely fits. By "What follows", the short rollout waits on a value fitted to every seat's real outcome; until then the bot pays for the full round, about 1,300 rows of the net a searched decision at 24 rollouts.
+
+**The night's readings on the eGPU: four against one, and the search's budget on a key of fixed positions.** The owner gave the machine until 09:00.
+
+- **p77, four searchers against one.** Four searching t4c (three candidates, 6 rollouts) against one raw d4-500 at its most likely move, 256 games, cap 350, beside the same four playing raw on 1,024 games (`runs/readings/p77-out`, `p77-out-raw`).
+- **The key** (`python -m riskgpu.selfplay.key`): 4,000 searched decisions from e2's held-out games, d0-300's six most likely moves each, 48 rollouts a candidate to the searcher's next turn, with each rollout's value also read where the searcher's own turn ends. A search at any setting (candidates, rollouts, margin, where the rollout ends) is then read on it by drawing its rollouts from one half and scoring its pick on the other, in minutes and with no new games.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 77 | p77: the four searchers read above the same four playing raw by more than the two intervals' overlap; and win 90% or more of decisive games, a seat's step in numbers | 75%; 50% |
+| 78 | On the key, candidates four to six add a quarter or more to what picking the best of three is worth | 55% |
+| 79 | On the key, 6 rollouts with no margin keep more than 6 rollouts with the margin of 0.02 | 70% |
+| 80 | On the key, a rollout ended at the searcher's own turn's end, at 24 rollouts, keeps half or more of what the full rollout keeps at 24, for a fifth of its rows or less | 35% |
+
+What follows. 77's first half failing: the search's gain is a lone seat's and not a table's, and the Rust bot's four-against-one gauntlet is read before anything else is built on it. 78 holds: the bot searches five or six candidates and the teaching recording keeps six. 79 holds: the margin goes from the bot's defaults. 80 holds: the short rollout is the bot's first setting and the recording's, at five times the positions for the same rows; it fails: the value is fitted to every seat's outcome before the short rollout is tried again, and the bot pays for the full round.
 
 ## The brief
 

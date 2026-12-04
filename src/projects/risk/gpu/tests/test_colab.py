@@ -89,17 +89,18 @@ def test_a_day_of_tpu_spends_the_allowance_until_its_refill():
                     {"at": "2026-11-29T23:17:00Z", "kind": "ask", "accelerator": "V5E1", "answer": "refused", "outcome": 2})
     v = verdict(rec, "V5E1", utc("2026-11-30T03:00:00Z"))
     assert v["state"] == "spent" and v["next_ask"] == "2026-11-30T21:16:00Z"
-    # Past the refill the record says nothing against asking.
-    assert verdict(rec, "V5E1", utc("2026-11-30T21:20:00Z"))["state"] == "ask"
+    # Past the refill the record says nothing against asking, and doesn't know what came back.
+    after = verdict(rec, "V5E1", utc("2026-11-30T21:20:00Z"))
+    assert after["state"] == "ask" and after["allowance"]["remaining_mccu"] is None
 
 
-def test_a_refusal_with_the_allowance_left_is_a_chip_to_ask_for_again_soon():
+def test_a_refusal_with_the_allowance_left_is_worth_asking_again_soon():
     # Twenty minutes of the chip, then a refusal: most of the allowance is left.
     rec = record_of(READING,
                     {"at": "2026-11-29T21:15:30Z", "kind": "ask", "accelerator": "V5E1", "answer": "granted", "endpoint": "e1"},
                     {"at": "2026-11-29T21:36:00Z", "kind": "end", "how": "stopped", "endpoint": "e1"},
                     {"at": "2026-11-29T22:00:00Z", "kind": "ask", "accelerator": "V5E1", "answer": "refused", "outcome": 2})
     v = verdict(rec, "V5E1", utc("2026-11-29T22:05:00Z"))
-    assert v["state"] == "no-chip" and v["next_ask"] == "2026-11-29T22:30:00Z"
+    assert v["state"] == "limited" and v["next_ask"] == "2026-11-29T22:30:00Z"
     assert 4800 < v["allowance"]["remaining_mccu"] < 5000
     assert verdict(rec, "V6E1", utc("2026-11-29T22:05:00Z"))["state"] == "entitled-not"

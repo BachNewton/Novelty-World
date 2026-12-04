@@ -32,13 +32,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseListedRoom(value: unknown): ListedRoom | null {
   if (!isRecord(value)) return null;
-  const { code, hostName, players, capacity, listedAt } = value;
+  const { code, hostName, players, capacity, listedAt, detail } = value;
+  if (detail !== undefined && typeof detail !== "string") return null;
   return typeof code === "string" &&
     typeof hostName === "string" &&
     typeof players === "number" &&
     typeof capacity === "number" &&
     typeof listedAt === "number"
-    ? { code, hostName, players, capacity, listedAt }
+    ? { code, hostName, players, capacity, listedAt, ...(detail === undefined ? {} : { detail }) }
     : null;
 }
 

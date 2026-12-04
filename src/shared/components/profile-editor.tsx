@@ -36,7 +36,7 @@ export function ProfileEditor() {
   }
 
   return (
-    <div className={`mt-3 flex items-center justify-center gap-2${mounted ? "" : " invisible"}`}>
+    <div className={`mt-3 flex h-8 items-center justify-center gap-2${mounted ? "" : " invisible"}`}>
       {isEditing ? (
         <input
           ref={attachInput}
@@ -49,7 +49,7 @@ export function ProfileEditor() {
           }}
           onBlur={save}
           maxLength={20}
-          className="rounded-md border border-border-default bg-surface-secondary px-2 py-1 text-center text-sm text-text-primary focus:border-brand-orange focus:outline-none"
+          className="h-full rounded-md border border-border-default bg-surface-secondary px-2 text-center text-sm text-text-primary focus:border-brand-orange focus:outline-none"
         />
       ) : (
         <>

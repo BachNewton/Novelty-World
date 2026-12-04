@@ -1,0 +1,110 @@
+"use client";
+
+import { useMemo, useRef } from "react";
+import { X } from "lucide-react";
+import { PadHints } from "@/shared/components/pad-hints";
+import { Prompt } from "@/shared/components/prompts";
+import { usePadNavigation } from "@/shared/lib/gamepad";
+import type { InputKind } from "@/shared/lib/input";
+import { cn } from "@/shared/lib/utils";
+import { BINDINGS } from "../controls";
+import { SHAPE_IDS, useHand } from "../hand";
+import { FAMILIES, PALETTE } from "../palette";
+import type { BrickPictures } from "../scene/brick-pictures";
+import { brickColumns, SHAPES, type ShapeId } from "../shapes";
+import { pictureBackdrop, ShapePicture, shapeName } from "./shape-picture";
+
+/** How many stud columns a shape stands on: a corner stands on three of its four. */
+const area = (shape: ShapeId) => brickColumns({ shape, turn: 0, x: 0, y: 0, z: 0 }).length;
+const length = (shape: ShapeId) => Math.max(SHAPES[shape].x, SHAPES[shape].z);
+
+/** The shapes by kind, each kind from small to large: by the studs it stands on, then by its length. */
+const GROUPS = (
+  [
+    ["Bricks", (shape: ShapeId) => shape.startsWith("brick-") && !shape.includes("slope")],
+    ["Plates", (shape: ShapeId) => shape.startsWith("plate-")],
+    ["Slopes", (shape: ShapeId) => shape.includes("slope")],
+  ] as const
+).map(([name, holds]) => ({ name, shapes: SHAPE_IDS.filter(holds).sort((a, b) => area(a) - area(b) || length(a) - length(b)) }));
+
+/**
+ * Every shape and every colour at once: a shape goes into the held hotbar slot, a colour is the one held. Every
+ * shape's picture is shown at one stud size, so they compare as the bricks do.
+ */
+export function Picker({ input, pictures, onClose }: { input: InputKind; pictures: BrickPictures | null; onClose: () => void }) {
+  const root = useRef<HTMLDivElement>(null);
+  usePadNavigation(root, { reveal: input === "pad" });
+  const { slots, slot, color, holdShape, setColor } = useHand();
+  const held = slots[slot];
+  const backdrop = pictureBackdrop(color);
+  const drawn = useMemo(() => new Map(SHAPE_IDS.map((shape) => [shape, pictures?.picture(shape, color) ?? null])), [pictures, color]);
+
+  return (
+    // On a phone the dialog starts below the frame meter, which holds the top-right corner over every overlay.
+    <div ref={root} className="absolute inset-0 z-20 flex items-center justify-center bg-surface-primary/60 p-2 max-sm:pt-14" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-label="Bricks and colours"
+        className="flex max-h-full w-full max-w-3xl flex-col gap-3 overflow-y-auto [--stud:12px] sm:[--stud:20px] lg:max-w-6xl rounded-lg border border-border-default bg-surface-secondary p-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-text-primary">Shapes</h2>
+          <button type="button" data-pad-back="" aria-label="Close" onClick={onClose} className="flex items-center gap-1 rounded-md p-1 text-text-secondary hover:text-text-primary">
+            <Prompt binding={BINDINGS.picker} input={input} />
+            <X className="size-5" />
+          </button>
+        </div>
+        {GROUPS.map((group) => (
+          <section key={group.name} className="flex flex-col gap-1">
+            <h3 className="text-sm text-text-secondary">{group.name}</h3>
+            <div className="flex flex-wrap gap-1" role="radiogroup" aria-label={group.name}>
+              {group.shapes.map((shape) => (
+                <button
+                  key={shape}
+                  type="button"
+                  role="radio"
+                  aria-checked={shape === held}
+                  aria-label={shapeName(shape)}
+                  title={shapeName(shape)}
+                  data-pad-start={shape === held ? "" : undefined}
+                  onClick={() => holdShape(shape)}
+                  className={cn(
+                    "relative flex min-h-10 min-w-10 rounded-md border-2 p-1 pt-3.5 sm:min-h-12 sm:pt-4",
+                    backdrop,
+                    shape === held ? "border-brand-orange" : "border-transparent hover:border-border-hover",
+                  )}
+                >
+                  <ShapePicture shape={shape} picture={drawn.get(shape) ?? null} stud="var(--stud)" className="static size-full" />
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+        <h2 className="font-semibold text-text-primary">Colours</h2>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Colours">
+          {FAMILIES.map((family) => (
+            <div key={family} className="flex gap-0.5" aria-label={family}>
+              {PALETTE.map((c, index) =>
+                c.family !== family ? null : (
+                  <button
+                    key={c.name}
+                    type="button"
+                    role="radio"
+                    aria-checked={index === color}
+                    aria-label={c.name}
+                    title={c.name}
+                    onClick={() => setColor(index)}
+                    className={cn("size-8 rounded-sm border-2", index === color ? "border-text-primary" : "border-transparent")}
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ),
+              )}
+            </div>
+          ))}
+        </div>
+        <PadHints hints={[["A", "Choose"], ["B", "Close"]]} />
+      </div>
+    </div>
+  );
+}

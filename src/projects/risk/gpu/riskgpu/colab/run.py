@@ -6,7 +6,7 @@
 run in WSL from `src/projects/risk/gpu/` with the Colab CLI's own Python, as `probe.py` is. It asks
 for the runtime by `probe.py`'s one-request ask, and while the answer is no, asks again when the
 record says asking is worth it (after the allowance's refill when it is spent, every half hour when
-the chips are taken), for at most `--hours`. Granted, it ships the GPU package's code, the board,
+refused with allowance left), for at most `--hours`. Granted, it ships the GPU package's code, the board,
 the blitz tables and every `--ship` path (a checkpoint, a data file) as one archive in 16 MB parts,
 then runs each job in turn, cheapest first as given: `python -m <module> <arguments>` in the
 runtime's copy of `src/projects/risk/gpu/`, its working folder `/content/out/<i>`, where the job
