@@ -18,7 +18,7 @@ import type { BrickPictures } from "../scene/brick-pictures";
 import type { Aim, GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
-import { ColorColumn, ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
+import { ColorGrid, ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
 import { Picker } from "./picker";
 import { TouchControls } from "./touch-controls";
 
@@ -32,8 +32,8 @@ type Overlay = "none" | "picker" | "menu" | "gone";
 
 /** How long a refused change is shown. */
 const REFUSAL_MS = 3500;
-/** How long the palette's column stays after the colour's last step. */
-const COLOR_COLUMN_MS = 1000;
+/** How long the palette's grid stays after the colour's last step. */
+const COLOR_GRID_MS = 1000;
 
 function firstInputKind(): InputKind {
   return window.matchMedia("(pointer: coarse)").matches ? "touch" : "keyboard-mouse";
@@ -108,8 +108,8 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
           onColorStep() {
             setColorStepping(true);
             clearTimeout(colorTimer.current);
-            // The column's own lifetime: it stays while the colour steps, and goes a moment after the last step.
-            colorTimer.current = setTimeout(() => setColorStepping(false), COLOR_COLUMN_MS);
+            // The grid's own lifetime: it stays while the colour steps, and goes a moment after the last step.
+            colorTimer.current = setTimeout(() => setColorStepping(false), COLOR_GRID_MS);
           },
         },
       });
@@ -220,7 +220,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
               <Hotbar input={inputKind} mode={mode} pictures={pictures} onPicker={() => setOverlay("picker")} />
             </div>
           )}
-          {!immersive && <ColorColumn shown={colorStepping && overlay === "none"} />}
+          {!immersive && <ColorGrid shown={colorStepping && overlay === "none"} />}
           {refusal !== null && (
             <div role="alert" className="absolute inset-x-0 top-24 flex justify-center px-4">
               <span className="rounded-md bg-surface-elevated px-3 py-1.5 text-sm text-text-primary shadow">{refusal}</span>

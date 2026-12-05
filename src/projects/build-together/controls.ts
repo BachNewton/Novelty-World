@@ -1,5 +1,6 @@
 import type { Binding } from "@/shared/components/prompts";
 import { isDrag } from "@/shared/lib/input";
+import type { ColorMove } from "./color-grid";
 
 /**
  * The game's controls, pure: what each key, mouse button and pad button does in each mode, for the input to act
@@ -9,7 +10,9 @@ import { isDrag } from "@/shared/lib/input";
  * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
  * dragged slides it, a click of either acting as Play's; its pad's triggers zoom.
  * On a pad, in both modes, the bumpers place and remove, the d-pad's left and right step the hotbar and its up and
- * down the colour. On the keyboard the up and down arrows step the colour as the d-pad does, a press a step.
+ * down the colour, a step at a time along the palette's grid in reading order. On the keyboard the arrows move round
+ * that grid, a press a step: left and right along it in reading order, as the d-pad's up and down do, and up and down
+ * a row.
  */
 
 export type Mode = "play" | "design";
@@ -33,6 +36,9 @@ export type Action =
   | "previous-shape"
   | "next-color"
   | "previous-color"
+  /** The colour a row down the palette's grid, in the same column. */
+  | "next-color-row"
+  | "previous-color-row"
   | "debug"
   /** Play mode's view: first person or the immersive third person. */
   | "view"
@@ -44,6 +50,14 @@ export type Action =
   | "open-hand"
   | "smaller-brush"
   | "larger-brush";
+
+/** The move round the palette's grid each colour action makes. */
+export const COLOR_MOVES = {
+  "previous-color": "previous",
+  "next-color": "next",
+  "previous-color-row": "up",
+  "next-color-row": "down",
+} as const satisfies Partial<Record<Action, ColorMove>>;
 
 /** What Design mode's left click does: a builder on a trackpad picks it, without a right or middle button. */
 export type Tool = "place" | "remove" | "paint";
@@ -59,7 +73,7 @@ export const BINDINGS = {
   menu: { pad: "Menu", key: "Esc", fills: false },
   jump: { pad: "A", key: "Space", fills: false },
   shape: { pad: "DpadLeftRight", key: null, fills: false },
-  color: { pad: "DpadUpDown", key: "↑↓", fills: false },
+  color: { pad: "DpadUpDown", key: "←↑↓→", fills: false },
   run: { pad: "L3", key: "Shift", fills: false },
   brush: { pad: "R3", key: "B", fills: false },
   paint: { pad: "RB", key: null, fills: false },
@@ -85,8 +99,10 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyX: "open-hand",
   BracketLeft: "smaller-brush",
   BracketRight: "larger-brush",
-  ArrowUp: "previous-color",
-  ArrowDown: "next-color",
+  ArrowLeft: "previous-color",
+  ArrowRight: "next-color",
+  ArrowUp: "previous-color-row",
+  ArrowDown: "next-color-row",
   // By its place on the keyboard, so it is the key left of 1 with or without Shift, whatever the layout.
   Backquote: "debug",
 };

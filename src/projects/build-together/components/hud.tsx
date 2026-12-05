@@ -10,12 +10,13 @@ import { cn } from "@/shared/lib/utils";
 import { BINDINGS, MOUSE, SLOT_LABELS, type Mode, type Tool } from "../controls";
 import { useHand } from "../hand";
 import { BRUSH_SIZES, type BrushSize } from "../paint";
-import { FAMILIES, PALETTE } from "../palette";
+import { COLOR_GRID, COLOR_GRID_COLUMNS } from "../color-grid";
+import { PALETTE } from "../palette";
 import type { Aim } from "../scene/game-view";
 import type { BrickPictures } from "../scene/brick-pictures";
 import { pictureBackdrop, ShapePicture, shapeName } from "./shape-picture";
 
-/** The pieces drawn over the world: the connection while it isn't connected, the mode, the hotbar, the hand's controls, the palette while the colour steps, and who else is here for the menu. */
+/** The pieces drawn over the world: the connection while it isn't connected, the mode, the hotbar, the hand's controls, the palette's grid while the colour steps, and who else is here for the menu. */
 
 const PANEL = "rounded-lg bg-surface-primary/75 text-text-primary backdrop-blur-sm";
 
@@ -314,31 +315,31 @@ export function DesignTools({ input }: { input: InputKind }) {
 }
 
 /**
- * The palette as a column, by family, the colour held picked out, while the d-pad or the arrows step through it. It
- * floats over the right edge's middle and fades in and out, so nothing else moves for it.
+ * The palette as its grid of three columns, a row to each group of like colours, the colour held picked out, while the
+ * d-pad or the arrows move through it. It floats over the right edge's middle and fades in and out, so nothing else
+ * moves for it.
  */
-export function ColorColumn({ shown }: { shown: boolean }) {
+export function ColorGrid({ shown }: { shown: boolean }) {
   const color = useHand((s) => s.color);
   return (
     <div aria-hidden={!shown} className={cn("pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 transition-opacity duration-150", shown ? "opacity-100" : "opacity-0")}>
-      <ol aria-label="Colour" className={cn(PANEL, "flex flex-col items-end gap-1.5 p-1.5")}>
-        {FAMILIES.map((family) => (
-          <li key={family}>
-            <ol className="flex flex-col items-end gap-0.5">
-              {PALETTE.map((c, i) =>
-                c.family === family ? (
-                  <li
-                    key={c.name}
-                    aria-label={c.name}
-                    aria-current={i === color}
-                    className={cn("h-4 rounded-sm border sm:h-5", i === color ? "w-8 border-2 border-brand-orange sm:w-10" : "w-4 border-text-secondary/50 sm:w-5")}
-                    style={{ backgroundColor: c.hex }}
-                  />
-                ) : null,
+      <ol aria-label="Colour" className={cn(PANEL, "grid gap-x-1 gap-y-1.5 p-2")} style={{ gridTemplateColumns: `repeat(${COLOR_GRID_COLUMNS}, auto)` }}>
+        {COLOR_GRID.map((i) => {
+          const c = PALETTE[i];
+          const held = i === color;
+          return (
+            <li
+              key={c.name}
+              aria-label={c.name}
+              aria-current={held}
+              className={cn(
+                "size-5 rounded-sm sm:size-6",
+                held ? "relative z-10 scale-125 border-2 border-surface-primary ring-2 ring-brand-orange" : "border border-text-secondary/50",
               )}
-            </ol>
-          </li>
-        ))}
+              style={{ backgroundColor: c.hex }}
+            />
+          );
+        })}
       </ol>
     </div>
   );

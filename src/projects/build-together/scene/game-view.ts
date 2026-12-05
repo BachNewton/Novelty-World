@@ -3,7 +3,7 @@ import type { InputKind } from "@/shared/lib/input";
 import { forceWebGL } from "@/shared/lib/three/backend";
 import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../chase";
-import { actsIn, type Action, type Mode, type View } from "../controls";
+import { COLOR_MOVES, actsIn, type Action, type Mode, type View } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
 import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
 import { heldBrick, useHand } from "../hand";
@@ -396,7 +396,9 @@ async function build(
         return;
       case "next-color":
       case "previous-color":
-        hand.stepColor(action === "next-color" ? 1 : -1);
+      case "next-color-row":
+      case "previous-color-row":
+        hand.moveColor(COLOR_MOVES[action]);
         events.onColorStep();
         return;
       case "mode":
