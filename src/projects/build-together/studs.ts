@@ -7,8 +7,9 @@ import { brickBox, columnKey, type Box } from "./world";
  * How bricks hold together, pure: by their studs, as the toy's do. A brick holds on to another where one sits on the
  * other's top over a column where the lower has a stud and the upper's underside takes it, whichever of the two is
  * placed second (so a brick can hang under another by its own studs). The whole ground is studded, so a brick on it
- * holds on wherever its underside takes a stud. A brick that holds on to nothing floats: it can't be placed, and a
- * brick can't be removed while something holds on to it alone.
+ * holds on wherever its underside takes a stud. Every brick is connected to the ground, hold by hold: a brick goes
+ * only where it holds on to the ground or to a brick connected to it, and a brick can't be removed while that would
+ * cut any brick off from the ground.
  */
 
 /** A stud column of a shape's unturned footprint, `[x, z]` from its lowest corner. */
@@ -26,6 +27,16 @@ type Placed = Pick<Brick, "shape" | "turn" | "x" | "y" | "z">;
 
 /** The bricks shown filling any cell of a box: where a brick's neighbours are looked for. */
 export type BricksIn = (box: Box) => readonly Brick[];
+
+/**
+ * The bricks a player's game holds, as the search for the ground sees them: those shown in a box, and whether every
+ * brick that could fill a box is known, its chunks loaded. Past what is loaded the search can't see, so a brick
+ * whose neighbours lie there counts as connected to the ground.
+ */
+export interface Shown {
+  bricksIn: BricksIn;
+  loaded: (box: Box) => boolean;
+}
 
 /** A placed brick's studs on top, or the columns its underside takes them in, as world columns (`columnKey`). */
 function columns(brick: Placed, side: keyof ShapeStuds): number[] {
@@ -48,12 +59,23 @@ export function onGround(brick: Placed): boolean {
   return brick.y === 0 && SHAPE_STUDS[brick.shape].bottom.length > 0;
 }
 
+/** The boxes a brick's holds are looked for in: the layer of cells just above it, and the one just below. */
+function besideBoxes(brick: Placed): { above: Box; below: Box } {
+  const box = brickBox(brick);
+  return { above: { ...box, y: box.y + box.sy, sy: 1 }, below: { ...box, y: box.y - 1, sy: 1 } };
+}
+
 /** The bricks a brick holds on to: those it sits on by a stud, and those sitting on it by one. */
 export function heldBy(brick: Placed, bricksIn: BricksIn): Brick[] {
-  const box = brickBox(brick);
-  const above = bricksIn({ ...box, y: box.y + box.sy, sy: 1 }).filter((other) => snapsOnto(other, brick));
-  const below = brick.y === 0 ? [] : bricksIn({ ...box, y: box.y - 1, sy: 1 }).filter((other) => snapsOnto(brick, other));
-  return [...above, ...below];
+  return [...holdersAbove(brick, bricksIn), ...holdersBelow(brick, bricksIn)];
+}
+
+function holdersAbove(brick: Placed, bricksIn: BricksIn): Brick[] {
+  return bricksIn(besideBoxes(brick).above).filter((other) => snapsOnto(other, brick));
+}
+
+function holdersBelow(brick: Placed, bricksIn: BricksIn): Brick[] {
+  return brick.y === 0 ? [] : bricksIn(besideBoxes(brick).below).filter((other) => snapsOnto(brick, other));
 }
 
 /** Whether a brick placed as `brick` would hold on to anything: the ground, or a brick by a stud. */
@@ -61,10 +83,73 @@ export function holdsOn(brick: Placed, bricksIn: BricksIn): boolean {
   return onGround(brick) || heldBy(brick, bricksIn).length > 0;
 }
 
+/** What a search for the ground found: whether it reached it, and the bricks it reached. */
+interface Reached {
+  grounded: boolean;
+  bricks: Brick[];
+}
+
 /**
- * The bricks that would hold on to nothing if `brick` were removed: those holding on to it and to nothing else. A
- * brick already floating holds on to nothing to begin with, so it is never among them.
+ * Searches outward from `from` through stud holds, both ways, never through the brick `without`, until it reaches a
+ * brick on the ground or one whose neighbours lie past what is loaded. It goes down first, depth first, so in an
+ * ordinary build it walks straight down to the ground; a group that never gets there it walks whole. On reaching the
+ * ground the bricks it reached are all connected to it; otherwise they are every brick connected to `from`.
  */
-export function strandedWithout(brick: Brick, bricksIn: BricksIn): Brick[] {
-  return heldBy(brick, bricksIn).filter((other) => !onGround(other) && heldBy(other, bricksIn).every((b) => b.id === brick.id));
+function searchGround(from: readonly Brick[], shown: Shown, without: string | null): Reached {
+  const reached = new Map<string, Brick>();
+  const stack: Brick[] = [];
+  const visit = (brick: Brick) => {
+    if (brick.id === without || reached.has(brick.id)) return;
+    reached.set(brick.id, brick);
+    stack.push(brick);
+  };
+  from.forEach(visit);
+  for (let brick = stack.pop(); brick !== undefined; brick = stack.pop()) {
+    const { above, below } = besideBoxes(brick);
+    if (onGround(brick) || !shown.loaded(above) || !shown.loaded(below)) return { grounded: true, bricks: [...reached.values()] };
+    // Pushed last, the bricks below are visited first.
+    holdersAbove(brick, shown.bricksIn).forEach(visit);
+    holdersBelow(brick, shown.bricksIn).forEach(visit);
+  }
+  return { grounded: false, bricks: [...reached.values()] };
+}
+
+/** Whether a brick placed as `brick` would be connected to the ground: on it, or holding on to a brick that is. */
+export function connected(brick: Placed, shown: Shown): boolean {
+  if (onGround(brick)) return true;
+  const holders = heldBy(brick, shown.bricksIn);
+  return holders.length > 0 && searchGround(holders, shown, null).grounded;
+}
+
+/**
+ * The bricks that removing `brick` would cut off from the ground: each brick holding on to it is searched from,
+ * without it, until the ground is found or its group is walked whole, and a group already found either way isn't
+ * searched again. A brick that was itself cut off from the ground before cuts nothing grounded off, so a floating
+ * group can always be taken apart.
+ */
+export function cutOffWithout(brick: Brick, shown: Shown): Brick[] {
+  const decided = new Set<string>();
+  const cut: Brick[] = [];
+  for (const start of heldBy(brick, shown.bricksIn)) {
+    if (decided.has(start.id)) continue;
+    const { grounded, bricks } = searchGround([start], shown, brick.id);
+    for (const b of bricks) decided.add(b.id);
+    if (!grounded) cut.push(...bricks);
+  }
+  if (cut.length === 0 || !searchGround([brick], shown, null).grounded) return [];
+  return cut;
+}
+
+/** The bricks of `bricks` not connected to the ground, all of them known. */
+export function floating(bricks: readonly Brick[], bricksIn: BricksIn): Brick[] {
+  const shown: Shown = { bricksIn, loaded: () => true };
+  const decided = new Set<string>();
+  const found: Brick[] = [];
+  for (const start of bricks) {
+    if (decided.has(start.id)) continue;
+    const { grounded, bricks: group } = searchGround([start], shown, null);
+    for (const b of group) decided.add(b.id);
+    if (!grounded) found.push(...group);
+  }
+  return found;
 }

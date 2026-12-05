@@ -261,6 +261,11 @@ export class BrickWorld {
     return false;
   }
 
+  /** Whether every brick that could fill a cell of `box` is known: each chunk one could belong to held and loaded. */
+  loaded(box: Box): boolean {
+    return chunksReaching(box).every((key) => this.chunks.get(key)?.loading === false);
+  }
+
   /** The chunks this world holds or is loading. */
   heldChunks(): ChunkKey[] {
     return [...this.chunks.keys()];
