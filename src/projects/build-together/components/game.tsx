@@ -154,6 +154,12 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   useEffect(() => {
     if (overlay === "none") return;
     const onKey = (e: KeyboardEvent) => {
+      // The picker shows the material's switch, so its key works there as it does in play.
+      if (overlay === "picker" && e.code === "KeyT" && !e.repeat) {
+        e.preventDefault();
+        useHand.getState().stepMaterial();
+        return;
+      }
       if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE") || (overlay === "debug" && e.code === "Backquote")) {
         e.preventDefault();
         // The Graphics menu is the menu's own: it goes back there.

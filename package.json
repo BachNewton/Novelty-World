@@ -13,6 +13,7 @@
     "test": "node scripts/slot.mjs unit -- node scripts/affected-tests.mjs",
     "test:watch": "vitest",
     "test:slow": "node scripts/slot.mjs slow -- node scripts/affected-tests.mjs --config vitest.slow.config.ts",
+    "check": "node scripts/check.mjs",
     "sim": "tsx src/projects/monopoly/bots/eval/simulate-cli.ts",
     "sim:versus": "tsx src/projects/monopoly/bots/eval/versus-cli.ts",
     "sim:gauntlet": "tsx src/projects/monopoly/bots/eval/gauntlet-cli.ts",

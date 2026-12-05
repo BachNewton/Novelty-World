@@ -1,26 +1,31 @@
 import * as THREE from "three/webgpu";
 import { brickPlacement } from "../grid";
+import { MATERIALS } from "../material";
 import { paletteColor } from "../palette";
 import type { Brick } from "../types";
 import type { BrickKit } from "./brick-kit";
 
-/** How much of the scene behind shows through a ghost. */
+/** How strongly a ghost is drawn, as a share of the brick it shows: a solid brick at half, a see-through one at half its own. */
 const GHOST_OPACITY = 0.5;
 
 /**
- * A see-through brick: where a player is about to place one, in its shape, turn and colour. It draws no shadow and
- * hides nothing, and each ghost has its own material, so several players' ghosts take their own colours.
+ * A ghost brick: where a player is about to place one, in its shape, turn, colour and material, drawn as that brick
+ * at half its strength. It draws no shadow and hides nothing, and each ghost has its own materials, so several
+ * players' ghosts take their own colours.
  */
 export class GhostBrick {
   readonly mesh: THREE.Mesh;
-  private readonly material: THREE.MeshStandardMaterial;
+  private readonly solid: THREE.MeshStandardMaterial;
+  private readonly seeThrough: THREE.MeshStandardNodeMaterial;
 
   constructor(private readonly kit: BrickKit) {
-    this.material = kit.material.clone();
-    this.material.transparent = true;
-    this.material.opacity = GHOST_OPACITY;
-    this.material.depthWrite = false;
-    this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.material);
+    this.solid = kit.material.clone();
+    this.solid.transparent = true;
+    this.solid.opacity = GHOST_OPACITY;
+    this.solid.depthWrite = false;
+    this.seeThrough = kit.seeThrough.clone();
+    this.seeThrough.opacity = kit.seeThrough.opacity * GHOST_OPACITY;
+    this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.solid);
     this.mesh.visible = false;
   }
 
@@ -29,7 +34,9 @@ export class GhostBrick {
     this.mesh.geometry = this.kit.geometry(brick.shape);
     this.mesh.position.set(position.x, position.y, position.z);
     this.mesh.rotation.set(0, rotationY, 0);
-    this.material.color.set(paletteColor(brick.color).hex);
+    const material = brick.material === MATERIALS.seeThrough ? this.seeThrough : this.solid;
+    material.color.set(paletteColor(brick.color).hex);
+    this.mesh.material = material;
     this.mesh.visible = true;
   }
 
@@ -39,6 +46,7 @@ export class GhostBrick {
 
   dispose(): void {
     this.mesh.removeFromParent();
-    this.material.dispose();
+    this.solid.dispose();
+    this.seeThrough.dispose();
   }
 }

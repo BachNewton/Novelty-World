@@ -26,7 +26,9 @@
  *                 relative, root-relative or `@/` specifier that resolves to
  *                 nothing on disk. Its imports aren't all known.
  *
- * Setup files run before every test, so they are part of every closure.
+ * Setup files run before every test, so they are part of every closure. A check
+ * (`*.check.ts`, run by name with `npm run check`) is never selected, and a change
+ * to one is no change here.
  *
  * Everything runs when a changed path is a force trigger (below) or the diff
  * can't be computed. It never falls back to zero tests by accident.
@@ -46,7 +48,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createVitest } from "vitest/node";
-import { diffBase, git, homeOf, projectOf } from "./affected-tests-rules.mjs";
+import { diffBase, git, homeOf, isCheck, projectOf } from "./affected-tests-rules.mjs";
 
 // Each changes how tests behave without being a module a test imports. The walk
 // stops at node_modules, so a dependency bump is in no closure.
@@ -85,7 +87,7 @@ function changedPaths(root) {
       ["diff", "--name-only", "--no-renames", "--cached"],
       ["ls-files", "--others", "--modified", "--exclude-standard"],
     ].map((listArgs) => gitList(top, listArgs));
-    return { top, base: base.ref, paths: [...new Set(lists.flat())] };
+    return { top, base: base.ref, paths: [...new Set(lists.flat())].filter((p) => !isCheck(p)) };
   } catch (error) {
     const detail = String(error.stderr || error.message).trim().split("\n")[0];
     return { error: `could not compute the change (${detail})` };

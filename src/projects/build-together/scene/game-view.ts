@@ -19,8 +19,10 @@ import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
 import { cutOffWithout, type Shown } from "../studs";
 import type { Brick } from "../types";
+import { fixedMoment, momentAt, type Moment } from "../time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
+import { MATERIALS } from "../material";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
 import { ChunkOutlines } from "./chunk-outlines";
@@ -31,7 +33,8 @@ import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
 import { BrickFlash, BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
-import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
+import { Stage, type Backend, type Drawn } from "./stage";
+import { SEE_THROUGH_LAYER } from "./cascades";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
@@ -61,6 +64,8 @@ export interface GameProbe {
   backend(): Backend;
   /** What the last frame drew, as the renderer counts it, shadows included: draw calls and triangles, and the shadow passes' share. */
   drawn(): Drawn & { shadows: Drawn };
+  /** The moment the last frame was lit for, where its shadow-casting light shone from and how strongly, and how many times that light has turned. */
+  light(): { moment: Moment; from: "sun" | "moon"; direction: { x: number; y: number; z: number }; strength: number; turns: number };
   /** Bricks drawn. */
   bricks(): number;
   /** The world's first chunks have loaded and the player is in it. */
@@ -155,7 +160,9 @@ export async function createGameView(
   options: GameViewOptions,
 ): Promise<GameView> {
   const { events } = options;
-  const stage = new Stage(container, events.onFailure, await forceWebGL());
+  // The address can hold the time still, for looking at the light (`?time=`, `?moon=`); otherwise it is the wall clock's.
+  const held = fixedMoment(window.location.search);
+  const stage = new Stage(container, events.onFailure, await forceWebGL(), () => held ?? momentAt(Date.now()));
   const characters = new CharacterLibrary();
   let kit: BrickKit | null = null;
   try {
@@ -184,7 +191,8 @@ async function build(
   const flash = new BrickFlash(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
-  const baseplate = new Baseplate(kit, groundPaint, SUN_FROM);
+  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection);
+  stage.onLightTurn(() => baseplate.bake(stage.renderer));
   const brushOutline = new BrushOutline();
   const chunkOutlines = new ChunkOutlines();
   const players = new RemotePlayers(kit, characters);
@@ -247,6 +255,8 @@ async function build(
 
   const shown: Shown = { bricksIn: (box) => session.world.inBox(box), loaded: (box) => session.world.loaded(box) };
   const raycaster = new THREE.Raycaster();
+  // See-through bricks are built on and taken as any brick is.
+  raycaster.layers.enable(SEE_THROUGH_LAYER);
   const pointerAt = new THREE.Vector2();
   const lookingAt = new THREE.Vector3();
   const chaseFrom = new THREE.Vector3();
@@ -397,6 +407,7 @@ async function build(
         if (brick === undefined) return;
         hand.holdShape(brick.shape);
         hand.setColor(brick.color);
+        hand.setMaterial(brick.material);
         return;
       }
       case "paint":
@@ -413,6 +424,9 @@ async function build(
         return;
       case "turn":
         hand.turnHeld();
+        return;
+      case "material":
+        hand.stepMaterial();
         return;
       case "next-shape":
       case "previous-shape":
@@ -560,6 +574,9 @@ async function build(
     if (chunkOutlines.shown) {
       chunkOutlines.update({ held: session.world.heldChunks(), loading: new Set(session.world.loadingChunks()), focus: focusedAt, viewDistance: heldOut });
     }
+    layer.sortSeeThrough(camera.position);
+    stage.colouredShadows = useGraphics.getState().colouredShadows;
+    stage.seeThrough = layer.seeThroughBounds();
     players.update(session.remotes, dt);
     groundPaint.upload();
 
@@ -581,10 +598,12 @@ async function build(
 
   // ---- Before the first frame ---------------------------------------------------------
 
-  // Every kind of thing a frame can hold is in the scene while the pipelines are built: a brick, a figure, another
-  // player's ghost and their aim line. The stand-ins go once they are built.
-  const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0 };
+  // Every kind of thing a frame can hold is in the scene while the pipelines are built: a brick of each material, a
+  // figure, another player's ghost and their aim line. The stand-ins go once they are built.
+  const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0, material: MATERIALS.solid };
+  const seeThroughStandIn: Brick = { ...standIn, id: "see-through-stand-in", x: -2, material: MATERIALS.seeThrough };
   layer.set(standIn);
+  layer.set(seeThroughStandIn);
   ghost.show(standIn);
   glow.show(standIn);
   flash.show([standIn]);
@@ -593,7 +612,7 @@ async function build(
   figure.object.position.set(0, 0, -6);
   stage.scene.add(figure.object);
   const otherGhost = new GhostBrick(kit);
-  otherGhost.show({ ...standIn, x: 2 });
+  otherGhost.show({ ...seeThroughStandIn, x: 2 });
   stage.scene.add(otherGhost.mesh);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1, -6), new THREE.Vector3(0, 0, -4)]), new THREE.LineBasicMaterial());
   stage.scene.add(line);
@@ -606,6 +625,7 @@ async function build(
   baseplate.bake(stage.renderer);
   await stage.start();
   layer.remove(standIn.id);
+  layer.remove(seeThroughStandIn.id);
   ghost.hide();
   glow.hide();
   flash.hide();
@@ -638,6 +658,10 @@ async function build(
     frames: () => stage.frames,
     backend: () => stage.backend,
     drawn: () => stage.drawn,
+    light: () => {
+      const { moment, lighting, turns } = stage.lighting;
+      return { moment, from: lighting.key.from, direction: lighting.key.direction, strength: lighting.key.strength, turns };
+    },
     bricks: () => layer.size,
     ready: () => session.snapshot().loaded && stage.frames > 0,
     mode: () => mode,

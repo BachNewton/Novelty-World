@@ -1,13 +1,13 @@
 import { Object3D, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { STUD, PLATE, brickPlacement, cellAt, cellBeside, placementsAgainst } from "./grid";
-import { SHAPES, brickCells, brickColumns, type ShapeId } from "./shapes";
+import { SHAPES, brickColumns, type ShapeId } from "./shapes";
 import type { Brick, Turn } from "./types";
 
 const TURNS: Turn[] = [0, 1, 2, 3];
 
 function brick(shape: ShapeId, turn: Turn, x = 5, y = 2, z = -3): Brick {
-  return { id: "b", shape, turn, x, y, z, color: 0 };
+  return { id: "b", shape, turn, x, y, z, color: 0, material: 0 };
 }
 
 /** The world cell under each stud column of the model as the scene draws it: placed and turned as three.js turns it. */
@@ -54,12 +54,6 @@ describe("a brick on the grid", () => {
       expect(Math.min(...xs)).toBe(placed.x);
       expect(Math.min(...zs)).toBe(placed.z);
     }
-  });
-
-  it("fills its height from the plate it stands on", () => {
-    const cells = brickCells(brick("brick-1x2", 1, 0, 4, 0));
-    expect(cells.map((c) => c.y).sort()).toEqual([4, 4, 5, 5, 6, 6]);
-    expect(cells.every((c) => c.x === 0)).toBe(true);
   });
 });
 

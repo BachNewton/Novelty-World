@@ -9,10 +9,14 @@ import type { InputKind } from "@/shared/lib/input";
 import { cn } from "@/shared/lib/utils";
 import { BINDINGS } from "../controls";
 import { SHAPE_IDS, useHand } from "../hand";
+import { MATERIAL_NAMES, MATERIAL_ORDER } from "../material";
 import { FAMILIES, PALETTE } from "../palette";
 import type { BrickPictures } from "../scene/brick-pictures";
 import { brickColumns, SHAPES, type ShapeId } from "../shapes";
 import { pictureBackdrop, ShapePicture, shapeName } from "./shape-picture";
+
+/** The shape each material is shown by in the picker's switch. */
+const MATERIAL_SHAPE: ShapeId = "brick-2x2";
 
 /** How many stud columns a shape stands on: a corner stands on three of its four. */
 const area = (shape: ShapeId) => brickColumns({ shape, turn: 0, x: 0, y: 0, z: 0 }).length;
@@ -28,16 +32,18 @@ const GROUPS = (
 ).map(([name, holds]) => ({ name, shapes: SHAPE_IDS.filter(holds).sort((a, b) => area(a) - area(b) || length(a) - length(b)) }));
 
 /**
- * Every shape and every colour at once: a shape goes into the held hotbar slot, a colour is the one held. Every
- * shape's picture is shown at one stud size, so they compare as the bricks do.
+ * Every shape, every colour and every material at once: a shape goes into the held hotbar slot, a colour and a
+ * material are the ones held. Every shape's picture is shown at one stud size, so they compare as the bricks do, in
+ * the colour and material held; each material is shown by a brick of it in the colour held.
  */
 export function Picker({ input, pictures, onClose }: { input: InputKind; pictures: BrickPictures | null; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   usePadNavigation(root, { reveal: input === "pad" });
-  const { slots, slot, color, holdShape, setColor } = useHand();
+  const { slots, slot, color, material, holdShape, setColor, setMaterial } = useHand();
   const held = slots[slot];
-  const backdrop = pictureBackdrop(color);
-  const drawn = useMemo(() => new Map(SHAPE_IDS.map((shape) => [shape, pictures?.picture(shape, color) ?? null])), [pictures, color]);
+  const backdrop = pictureBackdrop(color, material);
+  const drawn = useMemo(() => new Map(SHAPE_IDS.map((shape) => [shape, pictures?.picture(shape, color, material) ?? null])), [pictures, color, material]);
+  const materials = useMemo(() => MATERIAL_ORDER.map((kind) => ({ kind, picture: pictures?.picture(MATERIAL_SHAPE, color, kind) ?? null })), [pictures, color]);
 
   return (
     // On a phone the dialog starts below the frame meter, which holds the top-right corner over every overlay.
@@ -81,7 +87,31 @@ export function Picker({ input, pictures, onClose }: { input: InputKind; picture
             </div>
           </section>
         ))}
-        <h2 className="font-semibold text-text-primary">Colours</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-semibold text-text-primary">Colours</h2>
+          <div className="flex items-center gap-1">
+            <Prompt binding={BINDINGS.material} input={input} />
+            <div className="flex gap-1" role="radiogroup" aria-label="Material">
+              {materials.map(({ kind, picture }) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="radio"
+                  aria-checked={kind === material}
+                  aria-label={MATERIAL_NAMES[kind]}
+                  title={MATERIAL_NAMES[kind]}
+                  onClick={() => setMaterial(kind)}
+                  className={cn("flex h-11 w-12 items-center justify-center rounded-md border-2 p-1", pictureBackdrop(color, kind), kind === material ? "border-brand-orange" : "border-transparent hover:border-border-hover")}
+                >
+                  {picture !== null && (
+                    // eslint-disable-next-line @next/next/no-img-element -- a data URL drawn in the browser, which next/image can't optimise
+                    <img src={picture.url} alt="" draggable={false} className="max-h-full max-w-full object-contain" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Colours">
           {FAMILIES.map((family) => (
             <div key={family} className="flex gap-0.5" aria-label={family}>

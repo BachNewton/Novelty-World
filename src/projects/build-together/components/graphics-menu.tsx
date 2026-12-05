@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef } from "react";
-import { ArrowLeft, Eye } from "lucide-react";
+import { ArrowLeft, Eye, SunDim } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
 import { useGraphics } from "../graphics";
+import { ToggleRow } from "./toggle-row";
 import { VIEW_DISTANCE } from "../view";
 
 /** The graphics settings, a row each, kept on this device and applied as they change; back leads to the menu. */
@@ -18,6 +19,7 @@ export function GraphicsMenu({ input, onBack }: { input: InputKind; onBack: () =
       <div role="dialog" aria-label="Graphics" className="flex w-80 max-w-full flex-col gap-4 rounded-lg border border-border-default bg-surface-secondary p-4">
         <h2 className="text-lg font-bold text-text-primary">Graphics</h2>
         <ViewDistance />
+        <ColouredShadows />
         <Button variant="secondary" data-pad-back="" onClick={onBack}>
           <ArrowLeft aria-hidden className="mr-2 size-4" />
           Back
@@ -57,4 +59,11 @@ function ViewDistance() {
       />
     </div>
   );
+}
+
+/** Whether sunlight through see-through bricks takes their colour; off, it passes them and they cast no shadow. */
+function ColouredShadows() {
+  const on = useGraphics((s) => s.colouredShadows);
+  const setColouredShadows = useGraphics((s) => s.setColouredShadows);
+  return <ToggleRow icon={SunDim} label="Coloured glass shadows" on={on} onToggle={() => setColouredShadows(!on)} />;
 }

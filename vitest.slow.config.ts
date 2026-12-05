@@ -4,7 +4,7 @@
 // suite.
 import { defineConfig } from "vitest/config";
 import path from "path";
-import { NESTED_CHECKOUTS } from "./vitest.config";
+import { CHECKS, NESTED_CHECKOUTS } from "./vitest.config";
 import { VitestLoadReporter } from "./scripts/load-reporters.mjs";
 
 export default defineConfig({
@@ -20,6 +20,6 @@ export default defineConfig({
     // logical cores (about one file per physical core) gives each test the CPU its limit was set for.
     // The longest file, the simulation's seeds, sets the suite's length either way.
     maxWorkers: "50%",
-    exclude: ["e2e/**", "node_modules/**", ...NESTED_CHECKOUTS],
+    exclude: ["e2e/**", "node_modules/**", ...CHECKS, ...NESTED_CHECKOUTS],
   },
 });

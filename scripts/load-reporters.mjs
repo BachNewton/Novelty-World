@@ -26,7 +26,8 @@ import {
   readProcesses,
   workIn,
 } from "./machine-load.mjs";
-import { appendRun, placeOf, relativeFile } from "./test-runs.mjs";
+import { narrowing, ranWhole } from "./affected-e2e-rules.mjs";
+import { appendRun, placeOf, relativeFile, treeOf } from "./test-runs.mjs";
 
 class LoadWatch {
   samples = [cpuTimes()];
@@ -126,7 +127,7 @@ class LoadWatch {
   }
 
   /** Appends the run's record to the machine's log; `run` is what only the runner knows. */
-  async record({ kind, workers, files, passed, skipped, interrupted }) {
+  async record({ kind, workers, files, passed, skipped, interrupted, ...proof }) {
     const place = await this.place;
     if (place instanceof Error) {
       console.warn(`Test run log: this run went unrecorded (${place.message.split("\n")[0]}).`);
@@ -159,6 +160,8 @@ class LoadWatch {
         cpu: round(cpu),
         verdict,
       })),
+      ...proof,
+      ...(proof.passedSpecs && { passedSpecs: proof.passedSpecs.map(relative) }),
     });
   }
 }
@@ -243,10 +246,16 @@ export class PlaywrightLoadReporter {
   workers = null;
   suite = null;
   files = new Map();
+  // Playwright builds and serves the app between making its reporters and onBegin, and sets E2E_BASE_URL from the
+  // server it started: the tree read at both ends brackets the build, and the server is told apart before either.
+  server = process.env.E2E_BASE_URL === undefined ? "own" : "given";
+  treeBefore = treeOf(process.cwd());
+  treeAfter = null;
 
   onBegin(config, suite) {
     this.workers = config.workers;
     this.suite = suite;
+    this.treeAfter = treeOf(process.cwd());
     for (const test of suite.allTests()) this.files.set(test.location.file, 0);
   }
 
@@ -263,11 +272,23 @@ export class PlaywrightLoadReporter {
     });
   }
 
+  /** The spec files this run ran whole, every test of which passed or was skipped; a test that never ran has no result. */
+  passedSpecs(tests) {
+    const place = process.argv.indexOf("test");
+    const narrowed = narrowing(place === -1 ? [] : process.argv.slice(place + 1));
+    const bySpec = new Map();
+    for (const test of tests) bySpec.set(test.location.file, [...(bySpec.get(test.location.file) ?? []), test]);
+    return [...bySpec]
+      .filter(([file, specTests]) => ranWhole(file.replaceAll("\\", "/"), narrowed) && specTests.every((test) => test.results.length > 0 && ["expected", "skipped"].includes(test.outcome())))
+      .map(([file]) => file);
+  }
+
   async onEnd(result) {
     await this.watch.end(true);
     const lines = this.watch.report(true);
     if (lines) console.log(lines.join("\n"));
     const tests = this.suite?.allTests() ?? [];
+    const [before, after] = await Promise.all([this.treeBefore, this.treeAfter]);
     await this.watch.record({
       kind: "playwright",
       workers: this.workers,
@@ -275,6 +296,10 @@ export class PlaywrightLoadReporter {
       passed: tests.filter((test) => ["expected", "flaky"].includes(test.outcome())).length,
       skipped: tests.filter((test) => test.outcome() === "skipped").length,
       interrupted: result.status === "interrupted",
+      commit: before?.commit ?? null,
+      clean: before !== null && after !== null && before.commit === after.commit && !before.dirty && !after.dirty,
+      server: this.server,
+      passedSpecs: this.passedSpecs(tests),
     });
   }
 }

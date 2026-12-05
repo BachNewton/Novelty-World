@@ -33,7 +33,7 @@ export const PLAY_REACH = 5;
 export const DESIGN_REACH = 160;
 
 /** The brick in hand: its shape, its quarter turns and its colour. */
-export type Held = Pick<Brick, "shape" | "turn" | "color">;
+export type Held = Pick<Brick, "shape" | "turn" | "color" | "material">;
 
 /** What a ray from the eye met: a brick (by id) or the ground, the point, the face's outward normal, and how far. */
 export interface Aimed {

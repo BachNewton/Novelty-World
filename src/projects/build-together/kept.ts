@@ -5,6 +5,7 @@ import { PLATE, STUD, type Vec3 } from "./grid";
 import { PITCH_LIMIT, type Look } from "./look";
 import { settled, type Orbit } from "./orbit";
 import { isBrushSize, type BrushSize } from "./paint";
+import { isMaterial, type Material } from "./material";
 import { isPaletteIndex } from "./palette";
 import { MAX_COORD } from "./protocol";
 import { isShapeId, type ShapeId } from "./shapes";
@@ -16,13 +17,14 @@ import { VIEW_DISTANCE } from "./view";
  * player's on this device, the same in every world; where they were is each world's own, kept by the world's id.
  */
 
-/** The hand as kept: the character, the hotbar and the slot held or the open hand, the colour, the turn, and Design's tool and brush. */
+/** The hand as kept: the character, the hotbar and the slot held or the open hand, the colour and material, the turn, and Design's tool and brush. */
 export interface KeptHand {
   character: string;
   slots: ShapeId[];
   slot: number;
   open: boolean;
   color: number;
+  material: Material;
   turn: Held["turn"];
   tool: Tool;
   brush: BrushSize;
@@ -52,7 +54,7 @@ const isShape = (value: unknown): value is ShapeId => typeof value === "string" 
 /** The hand kept, each part checked: one that isn't what it should be is the default's. */
 export function keptHand(value: unknown, defaults: KeptHand): KeptHand {
   const kept = isRecord(value) ? value : {};
-  const { character, slots, slot, open, color, turn, tool, brush } = kept;
+  const { character, slots, slot, open, color, material, turn, tool, brush } = kept;
   const hotbar =
     Array.isArray(slots) && slots.length === defaults.slots.length && slots.every(isShape) && new Set(slots).size === slots.length ? slots : defaults.slots;
   return {
@@ -61,15 +63,20 @@ export function keptHand(value: unknown, defaults: KeptHand): KeptHand {
     slot: typeof slot === "number" && Number.isInteger(slot) && slot >= 0 && slot < hotbar.length ? slot : defaults.slot,
     open: typeof open === "boolean" ? open : defaults.open,
     color: typeof color === "number" && isPaletteIndex(color) ? color : defaults.color,
+    material: isMaterial(material) ? material : defaults.material,
     turn: turn === 0 || turn === 1 || turn === 2 || turn === 3 ? turn : defaults.turn,
     tool: oneOf(TOOLS, tool) ? tool : defaults.tool,
     brush: isBrushSize(brush) ? brush : defaults.brush,
   };
 }
 
-/** The graphics settings as kept: how far the world is loaded and drawn, in studs. */
+/**
+ * The graphics settings as kept: how far the world is loaded and drawn, in studs, and whether sunlight through
+ * see-through bricks takes their colour (off, it passes them, and they cast no shadow).
+ */
 export interface KeptGraphics {
   viewDistance: number;
+  colouredShadows: boolean;
 }
 
 /** A view distance the Graphics menu's slider can stop at. */
@@ -81,7 +88,10 @@ export function isViewDistance(value: unknown): value is number {
 /** The graphics settings kept, each part checked: one that isn't what it should be is the default's. */
 export function keptGraphics(value: unknown, defaults: KeptGraphics): KeptGraphics {
   const kept = isRecord(value) ? value : {};
-  return { viewDistance: isViewDistance(kept.viewDistance) ? kept.viewDistance : defaults.viewDistance };
+  return {
+    viewDistance: isViewDistance(kept.viewDistance) ? kept.viewDistance : defaults.viewDistance,
+    colouredShadows: typeof kept.colouredShadows === "boolean" ? kept.colouredShadows : defaults.colouredShadows,
+  };
 }
 
 /** A point within the world's bounds, in world units, at or above the ground. */

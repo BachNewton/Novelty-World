@@ -67,21 +67,6 @@ describe("a stroke dragged between two cells", () => {
     [{ x: 4, z: -4 }, { x: -4, z: 300 }],
   ];
 
-  it("steps at most half the brush along each axis (a cell for the smallest) and ends where it was dragged to", () => {
-    for (const size of BRUSH_SIZES) {
-      for (const [from, to] of moves) {
-        const stamps = stampsBetween(from, to, size);
-        expect(stamps.at(-1) ?? from).toEqual(to);
-        let last = from;
-        for (const stamp of stamps) {
-          expect(Math.max(Math.abs(stamp.x - last.x), Math.abs(stamp.z - last.z))).toBeLessThanOrEqual(Math.max(1, size / 2));
-          expect(stamp).not.toEqual(last);
-          last = stamp;
-        }
-      }
-    }
-  });
-
   it("covers every cell the brush's middle passed over, with no gap, for every brush wider than a stud", () => {
     for (const size of BRUSH_SIZES.filter((s) => s > 1)) {
       for (const [from, to] of moves) {

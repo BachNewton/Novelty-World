@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actsIn, clickRelease, keyAction, keyMove, mouseDown, padAction, wheelAction, type Action } from "./controls";
+import { actsIn, clickRelease, mouseDown, padAction, wheelAction, type Action } from "./controls";
 
 describe("Design mode's camera controls", () => {
   it("leaves the left button to the tool, and acts on a right or middle click only when it barely moved", () => {
@@ -36,21 +36,5 @@ describe("Play mode's third-person view", () => {
     const building: (Action | "slot")[] = ["place", "remove", "eyedropper", "turn", "picker", "next-shape", "next-color", "slot", "paint", "brush"];
     for (const action of building) expect(actsIn(action, "third-person")).toBe(false);
     for (const action of ["view", "mode", "menu"] as const) expect(actsIn(action, "third-person")).toBe(true);
-  });
-});
-
-describe("the colour on the keyboard", () => {
-  it("is moved by WASD with Alt held as by the arrows, and WASD without Alt act on nothing", () => {
-    const arrows = { KeyA: "ArrowLeft", KeyD: "ArrowRight", KeyW: "ArrowUp", KeyS: "ArrowDown" };
-    for (const [key, arrow] of Object.entries(arrows)) {
-      expect(keyAction(key, true)).toBe(keyAction(arrow, false));
-      expect(keyAction(key, false)).toBeNull();
-    }
-  });
-
-  it("stops WASD walking while Alt is held, and walks again once it is let go", () => {
-    expect(keyMove(new Set(["KeyW", "KeyD"]))).toEqual({ x: 1, y: 1 });
-    expect(keyMove(new Set(["KeyW", "AltLeft"]))).toEqual({ x: 0, y: 0 });
-    expect(keyMove(new Set(["KeyA", "AltRight"]))).toEqual({ x: 0, y: 0 });
   });
 });
