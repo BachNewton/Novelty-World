@@ -211,11 +211,13 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| 47430875699 | learned-v4's gauntlet, 5 players, holdout seeds | 24, 26, 27 |
-| 47430890017 | the same on train seeds | 24, 26, 27 |
-| 47447340111 | learned-v4's gauntlet at 4 players, train seeds, the seat native (`learned-v4@native`) | 27, 28 |
-| 47447351348 | the same at 3 players | 27, 28 |
-| 47447363120 | the same at 6 players | 27, 28 |
+| 47430890017 | learned-v4's gauntlet, 5 players, train seeds | 24, 26, 27 |
+| 47469331958 | one learned-v3.1 (the crate's stand-in) among four learned-v4, 5 players, fresh seeds (`lk-v4o`), 200 games | 24, 26 |
+| 47469339447 | learned-v4 alone among three learned-v3.1, 4 players (`lk-v4-4`), 400 games | 28 |
+| 47469346371 | alone among five, 6 players (`lk-v4-6`), 402 games | 28 |
+| 47469354912 | one learned-v3.1 among three learned-v4, 4 players (`lk-v4-4o`), 200 games | 28 |
+| 47469363476 | one learned-v3.1 among five learned-v4, 6 players (`lk-v4-6o`), 150 games | 28 |
+| on the laptop | alone among two at 3 players (`lk-v4-3`, 399 games), then one learned-v3.1 among two learned-v4 (`lk-v4-3o`, 201 games) | 28 |
 
 ## The seat: learned-v4
 
@@ -239,6 +241,21 @@ Its gauntlets, each `--field learned-v3.1,rule-v7.1` through the harness, and it
 | 28 | Against learned-v3.1 at 3, 4 and 6 players: worse at none of the six tables; and better at all six | 70%; 40% |
 
 What follows, by the bar ("Its bar"): 24, 27 and 28's first half holding, with 25 and 26 at their points or within a standard error under them, seat it. 24 failing, or a table of 28 read worse, doesn't.
+
+**The gauntlets were re-planned at their first round.** A gauntlet fits its Elo over the field too, so on seeds and tables with no kept games it first plays its field against itself: of the holdout run's 670 first-round games, 570 were learned-v3.1 against rule-v7.1, a rule bot whose search takes seconds a decision, and each candidate pairing got 25. Three hours in, the four runs without kept field games had finished one round each, and none could have decided by morning. They were stopped (47430875699 on holdout seeds; 47447340111, 47447351348 and 47447363120 at 4, 3 and 6 players), their first rounds' games read as they stand, and the bar's remaining tables read another way:
+
+- **The train-seed gauntlet at 5 players (47430890017) plays on**: its field games were kept from the plain bot's gauntlet, so its rounds are the candidate's. The provisional Elo is read from it.
+- **Against learned-v3.1 at every other table**, fixed-size runs in the crate, where learned-v3.1's stand-in plays as it does in the harness ("Milestone 3, read") and a game costs a tenth as much: alone at 3, 4 and 6 players (about 400 games each), in numbers at 3 to 6 (150 to 200 games each, the 5-player one on fresh seeds, which with 25's fresh-seed run is the holdout reading). Each is read as a bar read on the GPU is (`CLAUDE.md`, "Measuring bots"): the candidate side's 95% interval beside the shares 30 Elo a seat either way gives at its par, **better** wholly above par, **worse** wholly below, **level** inside the margin's shares.
+- **Against rule-v7.1** the stopped runs' first rounds are what there is past 5 players' train seeds: 24 to 27 games a pairing at 3 and 4 players, none at 6.
+
+The first rounds, candidate pairings only (the seat native at 3 and 4 players):
+
+| Table | Alone among learned-v3.1 | In numbers against one learned-v3.1 | Alone among rule-v7.1 | In numbers against one rule-v7.1 |
+|---|---|---|---|---|
+| 5 players, holdout | 7 of 25 | 21 of 25 | 19 of 25 | 25 of 25 |
+| 5 players, train (the run that plays on) | 8 of 25 | 23 of 25 | 15 of 22 | 25 of 25 |
+| 4 players | 6 of 24 | 23 of 24 | 16 of 24 | 23 of 24 |
+| 3 players | 10 of 27 | 18 of 27 | 20 of 27 | 21 of 27 |
 
 **25 read.** On fresh seeds (`lk-v4`, run 47430903971, its report made from its shards' files) learned-v4 won 207 of 506 decisive games, 40.9% [36.7, 45.2]; with 22's run the two read 387 of 1,008, **38.4% [35.4, 41.4], +159 Elo a seat** over learned-v3.1 alone among four. Its turns on a runner's core: median 1.0 s, nine in ten under 5.9 s, the longest 49 s.
 
