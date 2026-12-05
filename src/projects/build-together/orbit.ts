@@ -15,7 +15,7 @@ export interface Orbit {
   distance: number;
 }
 
-/** How near and how far the camera may be from its target, in world units: a brick's studs, to a whole build in the haze. */
+/** How near and how far the camera may be from its target, in world units: a brick's studs, to a whole build. */
 export const ORBIT_DISTANCE = { min: 1.5, max: 100 };
 /** The camera stays at least this far above the target's horizon, looking down at it. */
 const LEAST_DROP = 0.05;

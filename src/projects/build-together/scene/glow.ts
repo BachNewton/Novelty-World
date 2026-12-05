@@ -35,8 +35,6 @@ export class BrickGlow {
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
-      // Added to a brick the haze has already faded, the haze's own colour would glow too.
-      fog: false,
     });
     this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.material);
     this.mesh.visible = false;

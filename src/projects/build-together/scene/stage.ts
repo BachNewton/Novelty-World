@@ -1,12 +1,11 @@
 import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { color, fog, positionWorld, smoothstep, uniform } from "three/tsl";
-import { HAZE, SEEN_FROM_CAMERA } from "../view";
+import { FAR } from "../view";
 import { CascadedShadow } from "./cascades";
 
 /**
- * The world's light and air, in one place every view reads: a pale sky that the distance from the player fades
- * into, a soft sky-and-ground fill and a warm sun with hard shadows.
+ * The world's light, in one place every view reads: a pale sky, a soft sky-and-ground fill and a warm sun with hard
+ * shadows.
  */
 const SKY = "#aed8f2";
 const SUN = "#fff3e0";
@@ -102,16 +101,14 @@ function outlineOnGround(box: THREE.DirectionalLight, outline: Outline): void {
 /**
  * The renderer, the scene, the camera and the light, and the frame loop that draws them. A view puts what it shows
  * into `scene` (the ground among it) and calls `start` once it is all there, so every pipeline is built before the
- * first frame. The sun's shadows follow `focus`, the player; the haze is measured from `hazeFocus` (`viewFocus`).
+ * first frame. The sun's shadows follow `focus`, the player (`viewFocus`).
  */
 export class Stage {
   readonly renderer: THREE.WebGPURenderer;
   readonly labels = new CSS2DRenderer();
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, SEEN_FROM_CAMERA);
+  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, FAR);
   readonly focus = new THREE.Vector3();
-  /** Where the haze is measured from, across the ground: the world is held round it. */
-  readonly hazeFocus = new THREE.Vector3();
   private readonly sun = sunlight();
   private readonly shadowBoxes = SHADOW_REACHES.map(shadowBox);
   private readonly shadows = new CascadedShadow(this.sun, SUN_FROM, this.shadowBoxes, SHADOW_BLEND);
@@ -147,13 +144,7 @@ export class Stage {
     this.labels.domElement.className = "pointer-events-none absolute inset-0";
     container.appendChild(this.labels.domElement);
 
-    const sky = new THREE.Color(SKY);
-    this.scene.background = sky;
-    // The haze thickens across the ground from where the world is held round, not from the camera: what is held is
-    // a circle round that point, so its edge is hidden wherever the camera stands. One node for the whole scene:
-    // every material that takes the scene's fog takes this one.
-    const across = positionWorld.xz.sub(uniform(this.hazeFocus).xz).length();
-    this.scene.fogNode = fog(color(sky), smoothstep(HAZE.from, HAZE.to, across));
+    this.scene.background = new THREE.Color(SKY);
     this.scene.add(skyFill());
     this.sun.castShadow = true;
     // The sun's shadow is its boxes'. Three reads a light's own shadow node from here, though its type
@@ -238,7 +229,7 @@ export class Stage {
       helper.traverse((part) => {
         if (!(part instanceof THREE.Line) || !(part.material instanceof THREE.LineBasicMaterial)) return;
         part.renderOrder = Number.MAX_SAFE_INTEGER;
-        Object.assign(part.material, { depthTest: false, depthWrite: false, transparent: true, fog: false });
+        Object.assign(part.material, { depthTest: false, depthWrite: false, transparent: true });
       });
       this.scene.add(helper);
     }

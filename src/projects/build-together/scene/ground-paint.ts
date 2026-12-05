@@ -2,22 +2,22 @@ import * as THREE from "three/webgpu";
 import { CHUNK_STUDS, type ChunkKey } from "../chunks";
 import { BARE, CHUNK_CELLS } from "../paint";
 import { PALETTE } from "../palette";
-import { DROP_MARGIN, LOAD_RADIUS } from "../view";
+import { DROP_MARGIN, VIEW_DISTANCE } from "../view";
 
 /**
  * The ground's colours, for the ground's shader and the real studs to read: one texel a stud cell, in a square
  * `RING` cells across that the world wraps round, so a chunk always has the same place in it (its coordinates modulo
- * the square) and nothing moves as the player does. Every chunk held fits in it without two sharing a place, so
- * every cell the haze leaves showing reads its own chunk's colours; a cell further out may read a far chunk sharing
- * its place, where the haze has hidden it. A chunk let go is painted bare. Its colours are the palette's in sRGB,
- * read back linear, with mipmaps, so a field of studs too small to draw averages its colours as the picture of a stud
- * averages its light.
+ * the square) and nothing moves as the player does. A chunk let go is painted bare. Every cell within half the square
+ * of where the world is held round (`viewFocus`) has a place of its own, and every chunk held lies within that, so
+ * each of those cells reads its own chunk's colours, or bare; the ground draws every cell further out bare. Its colours
+ * are the palette's in sRGB, read back linear, with mipmaps, so a field of studs too small to draw averages its
+ * colours as the picture of a stud averages its light.
  */
 
-/** The most chunks held along each axis: every one the held square touches. */
-const HELD_ACROSS = Math.ceil((2 * (LOAD_RADIUS + DROP_MARGIN)) / CHUNK_STUDS) + 1;
-/** The square's side, in cells: the chunks held across, to the next power of two, which the texture's wrapping wants. */
-export const RING = CHUNK_STUDS * 2 ** Math.ceil(Math.log2(HELD_ACROSS));
+/** The furthest a held cell lies from the focus's cell along either axis: the farthest view, the drop margin and the chunk that rounds it out. */
+const HELD_REACH = VIEW_DISTANCE.max + DROP_MARGIN + CHUNK_STUDS;
+/** The square's side, in cells: past twice the held reach, at the next power of two, which the texture's wrapping wants. */
+export const RING = 2 ** (Math.floor(Math.log2(2 * HELD_REACH)) + 1);
 
 const CHUNKS_ACROSS = RING / CHUNK_STUDS;
 
@@ -28,6 +28,8 @@ function srgbBytes(index: number): [number, number, number] {
 
 export class GroundPaint {
   readonly texture: THREE.DataTexture;
+  /** Bare ground's colour, linear, for the cells beyond the held square. */
+  readonly bare = new THREE.Color(PALETTE[BARE].hex);
   private readonly data = new Uint8Array(RING * RING * 4);
   private readonly colors = PALETTE.map((_, index) => srgbBytes(index));
   private changed = false;

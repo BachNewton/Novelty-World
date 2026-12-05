@@ -8,11 +8,12 @@ import { isBrushSize, type BrushSize } from "./paint";
 import { isPaletteIndex } from "./palette";
 import { MAX_COORD } from "./protocol";
 import { isShapeId, type ShapeId } from "./shapes";
+import { VIEW_DISTANCE } from "./view";
 
 /**
  * What this browser keeps between visits, read back part by part: each part that is missing, of an older shape or
- * malformed falls back to its default alone, and the rest is kept. The hand is the player's, the same in every
- * world; where they were is each world's own, kept by the world's id.
+ * malformed falls back to its default alone, and the rest is kept. The hand and the graphics settings are the
+ * player's on this device, the same in every world; where they were is each world's own, kept by the world's id.
  */
 
 /** The hand as kept: the character, the hotbar and the slot held or the open hand, the colour, the turn, and Design's tool and brush. */
@@ -64,6 +65,23 @@ export function keptHand(value: unknown, defaults: KeptHand): KeptHand {
     tool: oneOf(TOOLS, tool) ? tool : defaults.tool,
     brush: isBrushSize(brush) ? brush : defaults.brush,
   };
+}
+
+/** The graphics settings as kept: how far the world is loaded and drawn, in studs. */
+export interface KeptGraphics {
+  viewDistance: number;
+}
+
+/** A view distance the Graphics menu's slider can stop at. */
+export function isViewDistance(value: unknown): value is number {
+  const { min, max, step } = VIEW_DISTANCE;
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max && (value - min) % step === 0;
+}
+
+/** The graphics settings kept, each part checked: one that isn't what it should be is the default's. */
+export function keptGraphics(value: unknown, defaults: KeptGraphics): KeptGraphics {
+  const kept = isRecord(value) ? value : {};
+  return { viewDistance: isViewDistance(kept.viewDistance) ? kept.viewDistance : defaults.viewDistance };
 }
 
 /** A point within the world's bounds, in world units, at or above the ground. */

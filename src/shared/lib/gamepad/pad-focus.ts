@@ -1,10 +1,11 @@
 import { nextInDirection, type Direction } from "./navigation";
 
 /*
- * A controller's focus on a screen's own controls, in the DOM: the buttons
- * and links under a root, each focused for real, so Enter and Space act on
- * it too. Text fields are skipped: a controller can't type, so it passes
- * them by. The d-pad moves the focus (`nextInDirection`), A presses the
+ * A controller's focus on a screen's own controls, in the DOM: the buttons,
+ * links and sliders under a root, each focused for real, so Enter and Space
+ * act on it too. Text fields are skipped: a controller can't type, so it
+ * passes them by. The d-pad moves the focus (`nextInDirection`), except that
+ * left and right on a slider step its value, as the arrow keys do; A presses the
  * control focused, B presses the root's last `data-pad-back` control showing
  * and Menu its last `data-pad-menu` one. A screen's starting control is its
  * `data-pad-start` one, else its first.
@@ -16,7 +17,7 @@ import { nextInDirection, type Direction } from "./navigation";
  * control they haven't seen picked.
  */
 
-const CONTROLS = "button, a[href]";
+const CONTROLS = 'button, a[href], input[type="range"]';
 
 function shows(element: Element): boolean {
   return element.getClientRects().length > 0 && element.checkVisibility({ visibilityProperty: true });
@@ -66,6 +67,10 @@ export function padMove(root: HTMLElement, direction: Direction): void {
     showPadFocus(root);
     return;
   }
+  if (from instanceof HTMLInputElement && (direction === "left" || direction === "right")) {
+    stepSlider(from, direction === "right" ? 1 : -1);
+    return;
+  }
   const controls = padControls(root);
   const next = nextInDirection(
     controls.map((control) => control.getBoundingClientRect()),
@@ -73,6 +78,16 @@ export function padMove(root: HTMLElement, direction: Direction): void {
     direction,
   );
   if (next !== null) focusControl(controls[next]);
+}
+
+/** A slider stepped as its arrow keys would, telling its listeners as a drag does. */
+function stepSlider(slider: HTMLInputElement, by: 1 | -1): void {
+  const was = slider.value;
+  if (by > 0) slider.stepUp();
+  else slider.stepDown();
+  if (slider.value === was) return;
+  slider.dispatchEvent(new Event("input", { bubbles: true }));
+  slider.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 function lastMarked(root: HTMLElement, mark: string): HTMLElement | null {
