@@ -14,8 +14,11 @@
 //! than the margin. Every stream is seeded from the bot's own seed for the decision, so the same
 //! seed and position give the same move; the work is counted in rows of the net.
 
+mod placement;
 #[cfg(test)]
 mod tests;
+
+pub use placement::Placement;
 
 use crate::bot::{Bot, BotInput};
 use crate::engine::{Event, EventKind, Game, Move, Options, Phase, Seat};
@@ -62,6 +65,8 @@ pub struct Knobs {
     /// A search's bound: once its rollouts have cost this many rows of the net with a copy still
     /// unscored, it is given up and the first choice played (0: none).
     pub search_rows: u64,
+    /// Placements searched a step at a time, or as whole plans (`placement.rs`).
+    pub placement: Placement,
 }
 
 impl Knobs {
@@ -79,6 +84,7 @@ impl Knobs {
             cap: 600,
             turn_searches: 0,
             search_rows: 0,
+            placement: Placement::Step,
         }
     }
 
@@ -95,7 +101,8 @@ impl Knobs {
 
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
-    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0}`.
+    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0,
+    /// "placement":"step"}` (or `"plan"`).
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -116,6 +123,10 @@ impl Knobs {
                 "cap" => k.cap = int()? as u32,
                 "turnSearches" => k.turn_searches = value.as_u64().ok_or_else(bad)? as u32,
                 "searchRows" => k.search_rows = value.as_u64().ok_or_else(bad)?,
+                "placement" => {
+                    k.placement =
+                        Placement::parse(value.as_str().ok_or_else(bad)?).ok_or_else(bad)?
+                }
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -432,6 +443,12 @@ impl Bot for LookaheadV1 {
                 .map(|&(_, m, a)| decode(m, a, input.options, me, &owner, &armies)),
         );
 
+        // Under `"placement":"plan"` a placement's candidates are whole plans, its rows counted.
+        let (plans, plan_rows) = placement::plans(k, net, input, &record, log, &z, &legal, first)
+            .unwrap_or_else(|| (candidates.iter().map(|&mv| vec![mv]).collect(), 0));
+        tally.rows_decision += plan_rows;
+        let candidates: Vec<Move> = plans.iter().map(|p| p[0]).collect();
+
         // The rollouts, every copy of every candidate side by side.
         let seat = input.seat;
         let turn0 = view.turn;
@@ -443,11 +460,14 @@ impl Bot for LookaheadV1 {
                 &mut Rng::from_seed(&format!("{}|hidden|{r}", input.seed)),
             );
             let world = build_world(view, &record, &hidden, &format!("{}|dice|{r}", input.seed));
-            for (c, &mv) in candidates.iter().enumerate() {
+            for (c, plan) in plans.iter().enumerate() {
                 let mut game = world;
                 let mut log = log;
-                game.apply_with(seat, mv, &mut log)
-                    .unwrap_or_else(|e| panic!("lookahead-v1's candidate {mv:?} is illegal: {e}"));
+                for &mv in plan {
+                    game.apply_with(seat, mv, &mut log).unwrap_or_else(|e| {
+                        panic!("lookahead-v1's candidate {mv:?} is illegal: {e}")
+                    });
+                }
                 copies.push(Copy {
                     game,
                     log,
@@ -460,7 +480,7 @@ impl Bot for LookaheadV1 {
             }
         }
         let size = TOKENS * net.width;
-        let mut spent = 0u64;
+        let mut spent = plan_rows;
         loop {
             let mut acting: Vec<(usize, Options)> = Vec::new();
             let mut leaves: Vec<usize> = Vec::new();
@@ -567,10 +587,14 @@ impl Bot for LookaheadV1 {
         }
         let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
         tally.searched[kind] += 1;
-        if means[best] > means[0] + k.margin && candidates[best] != first {
+        let chosen = if means[best] > means[0] + k.margin {
+            candidates[best]
+        } else {
+            candidates[0]
+        };
+        if chosen != first {
             tally.overruled[kind] += 1;
-            return candidates[best];
         }
-        first
+        chosen
     }
 }

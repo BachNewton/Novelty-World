@@ -65,7 +65,7 @@ fn a_searcher_plays_whole_games_and_the_same_seed_gives_the_same_moves() {
 
 #[test]
 fn knobs_read_every_setting_and_refuse_unknown_ones() {
-    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000}"#).unwrap();
+    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000,"placement":"plan"}"#).unwrap();
     assert_eq!(
         k,
         Knobs {
@@ -80,6 +80,7 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
             cap: 350,
             turn_searches: 8,
             search_rows: 2000,
+            placement: Placement::Plan,
         }
     );
     assert_eq!(
@@ -87,6 +88,7 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
         Leaf::Own(2)
     );
     assert!(Knobs::parse(r#"{"rollouts":8}"#).is_err());
+    assert!(Knobs::parse(r#"{"placement":"whole"}"#).is_err());
     assert!(Knobs::parse(r#"{"leaf":"turns:0"}"#).is_err());
 }
 
@@ -121,4 +123,45 @@ fn a_turn_and_a_search_are_bounded_by_work() {
     let t = bounded.tally();
     assert!(t.late.iter().sum::<u64>() > 0, "{t:?}");
     assert!(t.given_up.iter().sum::<u64>() > 0, "{t:?}");
+}
+
+#[test]
+fn a_planner_places_legally_and_in_no_more_moves_than_the_raw_net() {
+    let knobs = Knobs::parse(r#"{"k":3,"r":2,"placement":"plan"}"#).unwrap();
+    let planner = LookaheadV1::new(knobs.clone()).unwrap();
+    let again = LookaheadV1::new(knobs).unwrap();
+    let raw = LookaheadV1::new(Knobs::parse(RAW).unwrap()).unwrap();
+    let first = play("lookahead-plan", &[&planner, &raw, &raw], 24);
+    let second = play("lookahead-plan", &[&again, &raw, &raw], 24);
+    assert_eq!(first, second);
+    assert!(planner.tally().searched[0] > 0, "{:?}", planner.tally());
+    // Seat 0's placements, counted by the seat's own decisions: the planner's and, on the same
+    // seed, the raw net's.
+    let placements = |bot: &LookaheadV1| {
+        let mut n = 0;
+        drive(
+            "lookahead-plan",
+            3,
+            24,
+            |_, input| {
+                let who = if input.seat == 0 { bot } else { &raw };
+                let mv = who.decide(input);
+                if input.seat == 0 && matches!(mv, Move::Place { .. }) {
+                    n += 1;
+                }
+                Ok(mv)
+            },
+            |_| {},
+        )
+        .unwrap();
+        n
+    };
+    let planned = placements(
+        &LookaheadV1::new(Knobs::parse(r#"{"k":3,"r":2,"placement":"plan"}"#).unwrap()).unwrap(),
+    );
+    let raw_placements = placements(&LookaheadV1::new(Knobs::parse(RAW).unwrap()).unwrap());
+    assert!(
+        planned <= raw_placements,
+        "{planned} placements against the raw net's {raw_placements}"
+    );
 }
