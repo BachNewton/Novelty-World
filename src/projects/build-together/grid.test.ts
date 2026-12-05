@@ -1,6 +1,6 @@
 import { Object3D, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { STUD, PLATE, brickPlacement, cellAt, cellBeside, placementAgainst } from "./grid";
+import { STUD, PLATE, brickPlacement, cellAt, cellBeside, placementsAgainst } from "./grid";
 import { SHAPES, brickCells, brickColumns, type ShapeId } from "./shapes";
 import type { Brick, Turn } from "./types";
 
@@ -70,24 +70,20 @@ describe("from a face back to the grid", () => {
     // The top of a brick standing on plate 0, and the top of one of its studs.
     expect(cellBeside({ x: 1.1, y: 3 * PLATE, z: 0.3 }, top)).toEqual({ x: 1, y: 3, z: 0 });
     expect(cellBeside({ x: 1.1, y: 3 * PLATE + 0.18, z: 0.3 }, top)).toEqual({ x: 1, y: 3, z: 0 });
-    expect(placementAgainst({ x: 0.4, y: 3 * PLATE, z: 0.4 }, { x: 0, y: -1, z: 0 }, "brick-2x2", 0).y).toBe(0);
+    expect(placementsAgainst({ x: 0.4, y: 3 * PLATE, z: 0.4 }, { x: 0, y: -1, z: 0 }, "brick-2x2", 0).every((cell) => cell.y === 0)).toBe(true);
   });
 
   it("puts a brick against a side face in the next column, reaching away from it", () => {
     // The +x and −x faces of a 1×1 brick in cell (2, 0, 0), inset as the models are.
-    const plusX = placementAgainst({ x: 3 * STUD - 0.005, y: 0.5, z: 0.4 }, { x: 1, y: 0, z: 0 }, "brick-1x4", 0);
-    expect(plusX).toEqual({ x: 3, y: 1, z: 0 });
-    const minusX = placementAgainst({ x: 2 * STUD + 0.005, y: 0.5, z: 0.4 }, { x: -1, y: 0, z: 0 }, "brick-1x4", 0);
-    expect(minusX).toEqual({ x: -2, y: 1, z: 0 });
-    // Turned a quarter, the 1×4 reaches along z instead, centred on the point across it.
-    expect(placementAgainst({ x: 0.4, y: 0.5, z: 3 * STUD - 0.005 }, { x: 0, y: 0, z: 1 }, "brick-1x4", 1)).toEqual({ x: 0, y: 1, z: 3 });
-  });
-
-  it("centres a footprint on the point as nearly as the studs allow", () => {
-    // Odd widths centre on the point's cell, even ones on the stud boundary nearest it.
-    expect(placementAgainst({ x: 3.3 * STUD, y: 0, z: 3.3 * STUD }, top, "brick-1x1", 0)).toEqual({ x: 3, y: 0, z: 3 });
-    expect(placementAgainst({ x: 3.3 * STUD, y: 0, z: 3.3 * STUD }, top, "brick-2x2", 0)).toEqual({ x: 2, y: 0, z: 2 });
-    expect(placementAgainst({ x: 3.7 * STUD, y: 0, z: 3.3 * STUD }, top, "brick-2x2", 0)).toEqual({ x: 3, y: 0, z: 2 });
-    expect(placementAgainst({ x: 3.3 * STUD, y: 0, z: 3.3 * STUD }, top, "brick-slope-3x2", 0)).toEqual({ x: 2, y: 0, z: 2 });
+    const plusX = placementsAgainst({ x: 3 * STUD - 0.005, y: 0.5, z: 0.4 }, { x: 1, y: 0, z: 0 }, "brick-1x4", 0);
+    expect(plusX).toEqual([{ x: 3, y: 1, z: 0 }]);
+    const minusX = placementsAgainst({ x: 2 * STUD + 0.005, y: 0.5, z: 0.4 }, { x: -1, y: 0, z: 0 }, "brick-1x4", 0);
+    expect(minusX).toEqual([{ x: -2, y: 1, z: 0 }]);
+    // Turned a quarter, the 1×4 reaches along z instead, and slides across the face along x.
+    const plusZ = placementsAgainst({ x: 0.4, y: 0.5, z: 3 * STUD - 0.005 }, { x: 0, y: 0, z: 1 }, "brick-1x4", 1);
+    expect(plusZ).toEqual([{ x: 0, y: 1, z: 3 }]);
+    const across = placementsAgainst({ x: 0.4, y: 0.5, z: 3 * STUD - 0.005 }, { x: 0, y: 0, z: 1 }, "brick-1x4", 0);
+    expect(across.map((cell) => cell.x)).toEqual([-3, -2, -1, 0]);
+    expect(across.every((cell) => cell.y === 1 && cell.z === 3)).toBe(true);
   });
 });

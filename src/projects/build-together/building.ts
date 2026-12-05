@@ -1,16 +1,31 @@
-import { placementAgainst, type Vec3 } from "./grid";
+import { cellAt, cellBeside, facing, placementsAgainst, PLATE, STUD, type Vec3 } from "./grid";
 import { bodyOverlapsCells, type Body } from "./physics";
 import type { GhostBrick } from "./protocol";
-import { brickCells } from "./shapes";
+import { brickCells, brickColumns, SHAPES, turnedSize } from "./shapes";
 import { holdsOn, type BricksIn } from "./studs";
-import type { Brick, Turn } from "./types";
+import type { Brick, Cell, Turn } from "./types";
 import { brickBox, bricksOverlap } from "./world";
 
 /**
- * Where a held brick would go, pure: against the face a player aims at, within their reach, never below the ground,
- * never into a brick already there, never floating, holding on to nothing by its studs, and, on foot, never where it
- * would trap them.
+ * Where a held brick would go, pure: against the face a player aims at, within their reach, grabbing the stud they
+ * aim at, never below the ground, never into a brick already there, never floating, holding on to nothing by its
+ * studs, and, on foot, never where it would trap them.
  */
+
+/**
+ * How close to the edge of the aimed brick's face, in studs, the held brick begins to be pushed outward past it.
+ * On a face too narrow for it the push begins at the face's middle.
+ */
+export const EDGE_PUSH_FROM = 2;
+/** How close to the edge, in studs, the push is whole: the held brick reaches as far out as it can and still grab the aimed stud. */
+export const EDGE_PUSH_FULL = 1;
+/**
+ * How much nearer, in studs, another placement must be to where the aim wants the brick before the ghost leaves the
+ * one it last showed, so a wobble of the aim doesn't flip it back and forth.
+ */
+export const STICKINESS = 0.3;
+
+const UP: Vec3 = { x: 0, y: 1, z: 0 };
 
 /** How far a player on foot reaches from their eyes, in world units: about six studs, as a block game's arm. */
 export const PLAY_REACH = 5;
@@ -44,17 +59,74 @@ export function nearer(a: Aimed | null, b: Aimed | null): Aimed | null {
 }
 
 /**
- * The brick the held one would be, laid against the aimed face, or null where none can go: below the ground, into
- * a brick shown (`bricksIn`), where it would hold on to nothing, or, for a player on foot (`body`), where it would
- * fill a cell their body is in.
+ * Where the aim wants the held brick's middle along one axis across the face, in studs: on the aim point, pushed
+ * outward as the aim nears an edge of the aimed brick's face (`face`, its extent along the axis), until at the edge
+ * the brick reaches out as far as it goes. On the ground there is no edge, and it stays on the aim point.
  */
-export function ghostAt(aimed: Aimed, held: Held, body: Pick<Body, "x" | "y" | "z"> | null, bricksIn: BricksIn): GhostBrick | null {
-  const cell = placementAgainst(aimed.point, aimed.normal, held.shape, held.turn);
-  if (cell.y < 0) return null;
-  const ghost: GhostBrick = { ...held, ...cell };
-  if (body !== null && bodyOverlapsCells(body, brickCells({ ...ghost, id: "" }))) return null;
-  if (bricksIn(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost))) return null;
-  return holdsOn(ghost, bricksIn) ? ghost : null;
+function wantedMiddle(at: number, length: number, face: readonly [number, number] | null): number {
+  if (face === null) return at;
+  const half = (face[1] - face[0]) / 2;
+  const fromMiddle = at - (face[0] + face[1]) / 2;
+  const toEdge = Math.max(0, half - Math.abs(fromMiddle));
+  const from = Math.min(EDGE_PUSH_FROM, half);
+  const full = Math.min(EDGE_PUSH_FULL, from / 2);
+  const push = Math.min(1, Math.max(0, (from - toEdge) / (from - full)));
+  return at + Math.sign(fromMiddle) * push * (length / 2);
+}
+
+/**
+ * The brick the held one would be, laid against the aimed face, or null where none can go. Every placement that
+ * grabs the stud cell just outside the face, under the aim point, is a candidate; they are ranked by how near their
+ * middle is to where the aim wants it (`wantedMiddle`), and the best that is valid is the ghost: not below the
+ * ground, not into a brick shown (`bricksIn`), holding on to something by a stud, and, for a player on foot
+ * (`body`), not into a cell their body is in. The ghost last shown (`last`) stays while it is valid and nearly as
+ * good as the best.
+ */
+export function ghostAt(
+  aimed: Aimed,
+  held: Held,
+  body: Pick<Body, "x" | "y" | "z"> | null,
+  bricksIn: BricksIn,
+  last: GhostBrick | null = null,
+): GhostBrick | null {
+  const { point } = aimed;
+  const target = aimedBrick(aimed, bricksIn);
+  // Any face of a stud, its side as much as its top, is the brick's top at that stud.
+  const onStud = target !== null && point.y > (target.y + SHAPES[target.shape].plates) * PLATE;
+  const normal = onStud ? UP : aimed.normal;
+  const grabbed = cellBeside(point, normal);
+  const size = turnedSize(held);
+  const across = (["x", "z"] as const).filter((axis) => axis !== facing(normal));
+  const wanted = across.map((axis) => {
+    const face = target === null ? null : ([target[axis], target[axis] + turnedSize(target)[axis]] as const);
+    return wantedMiddle(point[axis] / STUD, size[axis], face);
+  });
+  const distance = (cell: Cell) => Math.hypot(...across.map((axis, i) => cell[axis] + size[axis] / 2 - wanted[i]));
+  const candidates = placementsAgainst(point, normal, held.shape, held.turn)
+    .map((cell): GhostBrick => ({ ...held, ...cell }))
+    .filter((ghost) => brickColumns(ghost).some((column) => column.x === grabbed.x && column.z === grabbed.z))
+    .map((ghost) => ({ ghost, distance: distance(ghost) }))
+    .sort((a, b) => a.distance - b.distance);
+  const valid = (ghost: GhostBrick) =>
+    ghost.y >= 0 &&
+    !(body !== null && bodyOverlapsCells(body, brickCells({ ...ghost, id: "" }))) &&
+    !bricksIn(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost)) &&
+    holdsOn(ghost, bricksIn);
+  const best = candidates.find(({ ghost }) => valid(ghost));
+  if (best === undefined) return null;
+  const kept = last === null ? undefined : candidates.find(({ ghost }) => sameGhost(ghost, last));
+  return kept !== undefined && kept.distance <= best.distance + STICKINESS && valid(kept.ghost) ? kept.ghost : best.ghost;
+}
+
+/** The brick whose face was aimed at, found round the point (which may be on a stud, above the brick's top plate); null on the ground. */
+function aimedBrick(aimed: Aimed, bricksIn: BricksIn): Brick | null {
+  if (aimed.brick === null) return null;
+  const at = cellAt(aimed.point);
+  return bricksIn({ x: at.x - 1, y: at.y - 1, z: at.z - 1, sx: 3, sy: 3, sz: 3 }).find((brick) => brick.id === aimed.brick) ?? null;
+}
+
+function sameGhost(a: GhostBrick, b: GhostBrick): boolean {
+  return a.shape === b.shape && a.turn === b.turn && a.x === b.x && a.y === b.y && a.z === b.z;
 }
 
 const NEXT_TURN: Record<Turn, Turn> = { 0: 1, 1: 2, 2: 3, 3: 0 };

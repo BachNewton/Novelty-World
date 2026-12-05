@@ -54,10 +54,10 @@ export function cellBeside(point: Vec3, normal: Vec3): Cell {
   return cellAt({ x: point.x + normal.x * NUDGE, y: point.y + normal.y * NUDGE, z: point.z + normal.z * NUDGE });
 }
 
-type Axis = "x" | "y" | "z";
+export type Axis = "x" | "y" | "z";
 
 /** The axis a face mostly faces along; a slope's diagonal face counts as facing up or down. */
-function facing(normal: Vec3): Axis {
+export function facing(normal: Vec3): Axis {
   const ax = Math.abs(normal.x);
   const ay = Math.abs(normal.y);
   const az = Math.abs(normal.z);
@@ -66,21 +66,24 @@ function facing(normal: Vec3): Axis {
 }
 
 /**
- * The corner cell of a brick laid against a face. Along the way the face looks, the brick starts in the cell just
- * outside it and reaches away from it; across the face, its footprint is centred on the point as nearly as the
- * studs allow. A brick against a side face stands on the plate the point is at.
+ * Every corner cell of a brick laid against a face whose footprint covers the cell just outside it, under the
+ * point. Along the way the face looks, the brick starts in that cell and reaches away from the face. Against a side
+ * face it stands on the plate the point is at and slides only across the face, along the ground; against a top or
+ * bottom face it slides both ways across it.
  */
-export function placementAgainst(point: Vec3, normal: Vec3, shape: ShapeId, turn: Turn): Cell {
+export function placementsAgainst(point: Vec3, normal: Vec3, shape: ShapeId, turn: Turn): Cell[] {
   const beside = cellBeside(point, normal);
   const size = turnedSize({ shape, turn });
-  const plates = SHAPES[shape].plates;
+  const lengths = { x: size.x, y: SHAPES[shape].plates, z: size.z };
   const axis = facing(normal);
-  const outside: Vec3 = { x: point.x + normal.x * NUDGE, y: point.y, z: point.z + normal.z * NUDGE };
-  const along = (n: number, cell: number, length: number) => (n > 0 ? cell : cell - (length - 1));
-  const centred = (at: number, length: number) => Math.round(at / STUD - length / 2);
-  return {
-    x: axis === "x" ? along(normal.x, beside.x, size.x) : centred(outside.x, size.x),
-    y: axis === "y" ? along(normal.y, beside.y, plates) : beside.y,
-    z: axis === "z" ? along(normal.z, beside.z, size.z) : centred(outside.z, size.z),
+  const corner = (along: Axis): number[] => {
+    if (along === axis) return [normal[axis] > 0 ? beside[axis] : beside[axis] - (lengths[axis] - 1)];
+    if (along === "y") return [beside.y];
+    const span: number[] = [];
+    for (let start = beside[along] - lengths[along] + 1; start <= beside[along]; start++) span.push(start);
+    return span;
   };
+  const cells: Cell[] = [];
+  for (const x of corner("x")) for (const z of corner("z")) for (const y of corner("y")) cells.push({ x, y, z });
+  return cells;
 }

@@ -309,7 +309,7 @@ async function build(
     aimed = loaded && view === "first-person" ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
     const held = heldBrick();
-    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, bricksIn);
+    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, bricksIn, placing);
     // Design mode's eraser and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
     // The brush paints the ground, under any brick in the way.
