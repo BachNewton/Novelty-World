@@ -5,8 +5,8 @@ The design of `lookahead-v1` (`native/src/bots/lookahead_v1/`, the net in `nativ
 ## Where it stands
 
 - **Built**: the net and the search in the crate (milestones 1 and 2), the WebAssembly build that makes the native build's moves (milestone 4), and **learned-v4**, the search at a seat's settings, playable at a real table ("The seat: learned-v4"): the crate as a module the server bundles, registered with the harness, proven in a production build of the site where two of it played their turns through the server's route.
-- **Measured** against learned-v3.1, the seated best ("The seat", the tables): better at 4, 5 and 6 players alone and in numbers, level alone at 3 and better there in numbers. At 5 players, the harness and the crate pooled: alone among four 37.0% [34.4, 39.8], +149 Elo a seat; four against one 86.0% [82.5, 88.9], +75. Against rule-v7.1 it is far ahead at every table read (3 to 5 players).
-- **Not seated.** By its bar ("Its bar") it is a seat's step alone and half of one in numbers: 86% where 90% was asked, 2.4 standard errors under. And on the server its turn costs about six times learned-v3.1's (a mean of about 2 s natively and 5 s in WebAssembly, where learned-v3.1's whole turn takes under one), which the host's free plan may not carry ("What seating it would take") and the owner has not ruled on. The seat itself is the branch `claude/risk-learned-v4-seat`: the roster's entry, its frozen games, its provisional Elo and the doc's lines, checks green, one merge from a table.
+- **Measured** against learned-v3.1, the seated best ("The seat", the tables): better at 4, 5 and 6 players alone and in numbers, level alone at 3 and better there in numbers. At 5 players, every game of the harness and the crate together: alone among four 37.2% [34.8, 39.7] on 1,521 games, +150 Elo a seat; four against one 86.4% [83.7, 88.6] on 762, +80. Against rule-v7.1 it is far ahead at every table read (3 to 5 players).
+- **Not seated.** By its bar ("Its bar") it is a seat's step alone and half of one in numbers: 86.4% where 90% was asked, nearly three standard errors under. And on the server its turn costs about six times learned-v3.1's (a mean of about 2 s natively and 5 s in WebAssembly, where learned-v3.1's whole turn takes under one), which the host's free plan may not carry ("What seating it would take") and the owner has not ruled on. The seat itself is the branch `claude/risk-learned-v4-seat`: the roster's entry, its frozen games, its provisional Elo and the doc's lines, checks green, one merge from a table.
 - **The search's settings are read out.** One to twelve rollouts, three or six candidates, attacks alone or every kind, one round deep or two: all within a few points of each other alone among four ("Milestone 3, read", "The second batch", "The search's own settings, past the seat"). What isn't read is whether more rollouts buy more in numbers than alone (32, in flight): the plain bot at R 6 read 94.2% four against one.
 - **Next**: collect 31 and 32 ("Runs in flight"). If 32 holds, the seat's budget is R 6 and the question is where a turn of that cost runs: the player's device (the module in a Web Worker, the server validating, "What seating it would take") rather than a server function. If it fails, the search is at its size on this net and a seat's step in numbers waits on the net (`learned-bot.md`, "Where the line stands").
 
@@ -207,7 +207,6 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| 47487919584 | a ladder of `learned-v4@native` and `learned-v3.1` at 5 players in the harness, both mixtures (`risk-results`) | 31 |
 | 47489341551 | four against one learned-v3.1 at six rollouts, bounded at 16 searches and 1,800 rows, on `lk-v4o`'s deals, 200 games (`--bots lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0},lookahead-v1~{"turnSearches":16,"searchRows":1800} --players 5 --seeds lk-v4o --count 200 --rotate`) | 32 |
 
 ## The seat: learned-v4
@@ -227,7 +226,7 @@ Its gauntlets, each `--field learned-v3.1,rule-v7.1` through the harness, and it
 |---|---|---|
 | 24 | Against learned-v3.1 at 5 players: better in both mixtures, on train and on holdout seeds | 80%: **held** on the fixed-size readings (both intervals wholly above par, on fresh seeds too); the gauntlets' SPRTs, stopped early, had decided neither |
 | 25 | Alone among four learned-v3.1 in the crate, 22's run and a second on fresh seeds pooled (about 1,000 decisive games): 37% or more | 55%: **held**, 38.4% |
-| 26 | Four against one learned-v3.1, the two 5-player gauntlets pooled: 90% or more | 65%: **failed**, 86.0% on every game read |
+| 26 | Four against one learned-v3.1, the two 5-player gauntlets pooled: 90% or more | 65%: **failed**, 86.4% on every game read |
 | 27 | Against rule-v7.1: better at all eight tables (3 to 6 players, both mixtures, train seeds; 5 players on holdout too) | 85%: **unread as written**: far ahead in every pairing played (3 to 5 players, 24 to 105 games each), 6 players not played |
 | 28 | Against learned-v3.1 at 3, 4 and 6 players: worse at none of the six tables; and better at all six | 70%; 40%: the first **held**, the second **failed** at one table (alone at 3 players, where par is inside its interval) |
 
@@ -266,7 +265,7 @@ The first rounds, candidate pairings only (the seat native at 3 and 4 players):
 
 | # | Prediction | Confidence |
 |---|---|---|
-| 31 | The native seat alone among four of the real learned-v3.1 reads inside the crate's interval, 35.4% to 41.4% | 55% |
+| 31 | The native seat alone among four of the real learned-v3.1 reads inside the crate's interval, 35.4% to 41.4% | 55%: **held**, 37.9% |
 
 | 32 | Four against one learned-v3.1 in the crate with three times the rollouts (`lookahead-v1~{"turnSearches":16,"searchRows":1800}`, R 6, on the fresh-seed run's deals `lk-v4o`, 200 games): 90% or more, where learned-v4's R 2 read 87.4% on those deals | 50% |
 
@@ -277,6 +276,8 @@ What follows: 31 holding says the stand-in is learned-v3.1 and the gauntlet's lo
 **The train-seed gauntlet, stopped at four rounds.** Its report against learned-v3.1 is made from its kept games with each pairing ended at 170 decisive (`--field learned-v3.1 --max 170 --games-from`): alone 53 to 121 (30.5% [24.1, 37.7]), four against one 149 to 25 (85.6% [79.7, 90.1]), both short of the SPRT's bounds, win Elo +85 over learned-v3.1. With the holdout run's first round (+62, standard error 52) it is what a provisional Elo is read from. Against rule-v7.1 its games stand at 29 of 41 alone and 104 of 105 in numbers.
 
 **The stand-in is learned-v3.1.** Before 31's ladder ended, a check with no sampling in it: 36 games in the harness (the native seat rotated through five seats on seven deals and one more), each played twice, once among four of the real learned-v3.1 and once among four of the crate's stand-in through the native seam. All 36 pairs are the same game, move for move (the seat won 14 of each 36). So the crate's readings against the stand-in are readings against learned-v3.1, the harness and the crate measure one thing on different deals, and their readings pool: at 5 players, alone 447 of 1,207 (37.0% [34.4, 39.8], +149 Elo a seat), in numbers 381 of 443 (86.0% [82.5, 88.9], +75).
+
+**31 read.** The ladder's first round, 320 games a mixture, after which it was stopped: the native seat against the real learned-v3.1 in the harness won 119 of 314 alone (37.9% [32.7, 43.4]) and 277 of 319 four against one (86.8% [82.7, 90.1]), the crate's readings. With every 5-player game together: alone 566 of 1,521, **37.2% [34.8, 39.7]**; in numbers 658 of 762, **86.4% [83.7, 88.6]**. One thing is left unexplained and unchecked: the gauntlets' own games, the only ones the seat played in WebAssembly, read 30.2% alone on 199 (60 wins), 2.3 standard errors under the native seat's 38.3% on 1,322. The seat check holds the two builds to the same moves on this laptop; it has not been run on a runner, where those games were played. It is run there before a gauntlet of the WebAssembly seat is believed over the native readings, or the other way round.
 
 **25 read.** On fresh seeds (`lk-v4`, run 47430903971, its report made from its shards' files) learned-v4 won 207 of 506 decisive games, 40.9% [36.7, 45.2]; with 22's run the two read 387 of 1,008, **38.4% [35.4, 41.4], +159 Elo a seat** over learned-v3.1 alone among four. Its turns on a runner's core: median 1.0 s, nine in ten under 5.9 s, the longest 49 s.
 
@@ -332,4 +333,4 @@ Fixed after the plain bot's 5-player gauntlet on train seeds and before any othe
 - **Its games end**: tables of several of it against one other bot cap no more often than learned-v3.1's do (9 of 383 against rule-v7.1).
 - **A turn's work is bounded**, and the bound's cost in the readings above is none a reading can see.
 
-**learned-v4 against it.** Alone at 5 players it is at the bar: 37.0% [34.4, 39.8] on 1,207 games. In numbers it is under it: 86.0% [82.5, 88.9] on 443, where 90% was asked. It is worse at no table and better at seven of eight against learned-v3.1; its games end (3 of 996 capped with several of it against one learned-v3.1); its turn is bounded at a cost no reading sees. Against rule-v7.1 the tables are not all played. So it is a seat's step alone and about half of one in numbers, and it is not seated on that: the line's rule keeps a smaller gain to build on. What would change it: more rollouts, if they buy in numbers what they don't alone (32); a ruling that this step is enough; or the next net.
+**learned-v4 against it.** Alone at 5 players it is at the bar: 37.2% [34.8, 39.7] on 1,521 games. In numbers it is under it: 86.4% [83.7, 88.6] on 762, where 90% was asked. It is worse at no table and better at seven of eight against learned-v3.1; its games end (3 of 996 capped with several of it against one learned-v3.1); its turn is bounded at a cost no reading sees. Against rule-v7.1 the tables are not all played. So it is a seat's step alone and about half of one in numbers, and it is not seated on that: the line's rule keeps a smaller gain to build on. What would change it: more rollouts, if they buy in numbers what they don't alone (32); a ruling that this step is enough; or the next net.

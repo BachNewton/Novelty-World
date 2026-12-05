@@ -1696,5 +1696,5 @@ learned-v3.1 (`bots/learned-v3.1/`) is the same network and weights, d4-500, wit
 | 5 | 387 of 1,008, 38.4% (par 20%) | 174 of 199, 87.4% (par 80%) |
 | 6 | 131 of 369, 35.5% (par 16.7%) | 137 of 149, 91.9% (par 83.3%) |
 
-- **In the harness**, the seat in WebAssembly against the real learned-v3.1 at 5 players (the train-seed gauntlet's first four rounds and the holdout gauntlet's first): alone 60 of 199 (30.2%), in numbers 207 of 244 (84.8%); against rule-v7.1, alone 48 of 66, in numbers 129 of 130.
+- **In the harness**, the seat in WebAssembly against the real learned-v3.1 at 5 players (the train-seed gauntlet's first four rounds and the holdout gauntlet's first): alone 60 of 199 (30.2%), in numbers 207 of 244 (84.8%); against rule-v7.1, alone 48 of 66, in numbers 129 of 130. The native seat against the real learned-v3.1 there (a ladder's first round): alone 119 of 314 (37.9%), in numbers 277 of 319 (86.8%). Every 5-player game together: alone 566 of 1,521 (37.2%), in numbers 658 of 762 (86.4%).
 - **The seat check** (`eval/native/seat-check-cli.ts`): a whole game with learned-v4 in WebAssembly and again with the native build, 559 of its decisions, the same game.
