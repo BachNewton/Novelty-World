@@ -204,11 +204,16 @@ export class BrickLayer {
     }
   }
 
-  /** How many see-through bricks are drawn. */
-  get seeThrough(): number {
-    let count = 0;
-    for (const bucket of this.buckets.values()) if (bucket.material === MATERIALS.seeThrough) count += bucket.ids.length;
-    return count;
+  /** Where the see-through bricks are: the bounds of each region's of each shape, in the world. */
+  seeThroughBounds(): THREE.Sphere[] {
+    const bounds: THREE.Sphere[] = [];
+    for (const bucket of this.buckets.values()) {
+      if (bucket.material !== MATERIALS.seeThrough) continue;
+      if (bucket.mesh.boundingSphere === null) bucket.mesh.computeBoundingSphere();
+      const local = bucket.mesh.boundingSphere;
+      if (local !== null) bounds.push(local.clone().translate(bucket.mesh.position));
+    }
+    return bounds;
   }
 
   /**

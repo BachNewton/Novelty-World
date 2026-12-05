@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgetPlace, keepPlace, keptGraphics, keptHand, placeKey, readPlace, type KeptHand, type Place } from "./kept";
+import { forgetPlace, keepPlace, keptDebug, keptGraphics, keptHand, placeKey, readPlace, type KeptDebug, type KeptHand, type Place } from "./kept";
 
 const DEFAULT_HAND: KeptHand = {
   character: "character-a",
@@ -127,5 +127,20 @@ describe("the graphics settings kept", () => {
 
   it("falls back for settings of an older shape", () => {
     expect(keptGraphics({ view: { distance: 200 } }, DEFAULTS)).toEqual(DEFAULTS);
+  });
+});
+
+describe("the debug overlays kept", () => {
+  const DEFAULTS: KeptDebug = { shadowBoxes: false, sunDirection: false, groundBands: false, chunks: false, frameMeter: true };
+
+  it("keeps each overlay's switch", () => {
+    const shown: KeptDebug = { shadowBoxes: true, sunDirection: false, groundBands: true, chunks: true, frameMeter: false };
+    expect(keptDebug(shown, DEFAULTS)).toEqual(shown);
+  });
+
+  it("falls back for a switch that isn't a yes or a no, keeping the rest", () => {
+    for (const chunks of ["true", 1, null, {}]) expect(keptDebug({ chunks, shadowBoxes: true }, DEFAULTS)).toEqual({ ...DEFAULTS, shadowBoxes: true });
+    expect(keptDebug("not settings", DEFAULTS)).toEqual(DEFAULTS);
+    expect(keptDebug([true, true], DEFAULTS)).toEqual(DEFAULTS);
   });
 });

@@ -153,3 +153,31 @@ export function keepPlace(storage: Pick<Storage, "setItem">, world: string, plac
 export function forgetPlace(storage: Pick<Storage, "removeItem">, world: string): void {
   storage.removeItem(placeKey(world));
 }
+
+/**
+ * The debug menu's overlays as kept, each on or off: the sun's shadow boxes, its direction, where the ground changes
+ * how it is drawn, the chunks held, and the frame meter.
+ */
+export interface KeptDebug {
+  shadowBoxes: boolean;
+  sunDirection: boolean;
+  groundBands: boolean;
+  chunks: boolean;
+  frameMeter: boolean;
+}
+
+/** The debug overlays kept, each checked: one that isn't a yes or a no is the default's. */
+export function keptDebug(value: unknown, defaults: KeptDebug): KeptDebug {
+  const kept = isRecord(value) ? value : {};
+  const shown = (key: keyof KeptDebug) => {
+    const part = kept[key];
+    return typeof part === "boolean" ? part : defaults[key];
+  };
+  return {
+    shadowBoxes: shown("shadowBoxes"),
+    sunDirection: shown("sunDirection"),
+    groundBands: shown("groundBands"),
+    chunks: shown("chunks"),
+    frameMeter: shown("frameMeter"),
+  };
+}
