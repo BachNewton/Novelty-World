@@ -36,6 +36,10 @@ exports[`seated bots are frozen > learned-v3.1 plays the moves it was rated on (
 
 exports[`seated bots are frozen > learned-v3.1 plays the moves it was rated on (frozen-b) 1`] = `"56eeb6c0406adb50b7dd175b57cec99b"`;
 
+exports[`seated bots are frozen > learned-v4 plays the moves it was rated on (frozen-a) 1`] = `"153be44aa40c493902c268adecefe07b"`;
+
+exports[`seated bots are frozen > learned-v4 plays the moves it was rated on (frozen-b) 1`] = `"fdcd2a41533c15ece308d50f39ed4397"`;
+
 exports[`seated bots are frozen > rule-v1 plays the moves it was rated on (frozen-a) 1`] = `"4f2016764705c349ae0b5dda736ac914"`;
 
 exports[`seated bots are frozen > rule-v1 plays the moves it was rated on (frozen-b) 1`] = `"f2cb1a71548641433c369a403204d141"`;
