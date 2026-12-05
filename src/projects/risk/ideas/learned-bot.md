@@ -113,7 +113,6 @@ The state page: what is measured, what is inferred from it, what is open, and wh
 - Whether a net trained toward the search's results gains more than a head does: the net's own policy pulled toward the search's pick and its value toward the search's score, on the positions it will play. Untried here; it is what the head was a cheap stand-in for.
 - Where a searching bot runs. On the server learned-v4's turn costs about six times learned-v3.1's, and the host's free plan gives 4 hours of function CPU a month, which about sixteen four-seat games of it would use; on the player's device it costs the server nothing and is not built (`lookahead-v1.md`, "What seating it would take").
 - What the search is worth against people, and learned-v4 against rule-v7.1 at 6 players.
-- Why the games the seat played in WebAssembly read lower alone than the native seat's (30.2% on 199 against 38.3% on 1,322, 2.3 standard errors). The two builds make the same moves on this laptop; the check has not been run on a runner (`lookahead-v1.md`, "31 read").
 - A league of strong nets on the repaired trainer. k3's reading, that the weak opponents hold the policy up, predates the repair.
 
 **What the next session does, in order.**
