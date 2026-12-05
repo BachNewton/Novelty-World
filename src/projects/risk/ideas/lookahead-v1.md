@@ -207,7 +207,7 @@ Removed from here once collected and read. A native-games run's report is its `r
 
 | Run | Reading | Prediction |
 |---|---|---|
-| RUN_33 | the six-rollout bot, bounded at 16 searches and 1,800 rows, alone among four learned-v3.1 on `lk-c2`'s deals, 515 games (`--bots lookahead-v1~{"turnSearches":16,"searchRows":1800},lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0} --players 5 --seeds lk-c2 --count 515 --rotate`) | 33 |
+| 47498471147 | the six-rollout bot, bounded at 16 searches and 1,800 rows, alone among four learned-v3.1 on `lk-c2`'s deals, 515 games (`--bots lookahead-v1~{"turnSearches":16,"searchRows":1800},lookahead-v1~{"weights":"d4-500","pick":"weigh-ends","skipMass":0} --players 5 --seeds lk-c2 --count 515 --rotate`) | 33 |
 
 ## The seat: learned-v4
 
