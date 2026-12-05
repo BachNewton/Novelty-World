@@ -13,6 +13,7 @@ import { cn } from "@/shared/lib/utils";
 import { createWorld, deleteWorld, listWorlds } from "../api";
 import { CHARACTERS } from "../characters";
 import { useHand } from "../hand";
+import { forgetPlace } from "../kept";
 import { GAME, MAX_WORLD_NAME, normalizeWorldName, type WorldSummary } from "../protocol";
 import { lobbyWorlds, readListings, remember, worldListing, type Builder, type LobbyWorld } from "../world-list";
 
@@ -138,6 +139,7 @@ export function Lobby({ onEnter }: { onEnter: (world: WorldSummary) => void }) {
   if (deleting !== null) {
     const remove = async () => {
       await deleteWorld(deleting.id);
+      forgetPlace(localStorage, deleting.id);
       dropped(deleting.id);
       setAnnounced(deleting.id);
       setDeleting(null);

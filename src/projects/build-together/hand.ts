@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { nextTurn, type Held } from "./building";
 import { CHARACTERS } from "./characters";
 import type { Tool } from "./controls";
+import { keptHand, type KeptHand } from "./kept";
 import { BRUSH_SIZES, type BrushSize } from "./paint";
 import { PALETTE, colorIndex } from "./palette";
 import { SHAPES, type ShapeId } from "./shapes";
@@ -117,10 +118,12 @@ export const useHand = create<HandState>()(
       migrate: (persisted, version) => {
         let state = persisted as Partial<HandState>;
         if (version < 1 && (state.tool as string | undefined) === "eyedropper") state = { ...state, tool: "place" };
-        if (version < 2 && state.slots !== undefined) state = { ...state, slots: fullHotbar(state.slots) };
+        if (version < 2 && Array.isArray(state.slots)) state = { ...state, slots: fullHotbar(state.slots) };
         return state;
       },
-      partialize: ({ character, slots, slot, open, color, turn, tool, brush }) => ({ character, slots, slot, open, color, turn, tool, brush }),
+      // Each part kept is checked as it is read back: one that isn't what it should be is the default's, and the rest is kept.
+      merge: (kept, current) => ({ ...current, ...keptHand(kept, current) }),
+      partialize: ({ character, slots, slot, open, color, turn, tool, brush }): KeptHand => ({ character, slots, slot, open, color, turn, tool, brush }),
     },
   ),
 );

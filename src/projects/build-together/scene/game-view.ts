@@ -8,6 +8,7 @@ import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
 import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
+import { forgetPlace, keepPlace, readPlace } from "../kept";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, walkFacing, type Look } from "../look";
 import { designStart, orbitAt, orbitEye, panned, slid, turned, zoomed, type Orbit } from "../orbit";
 import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, fillsOf, freeBody, stepBody, stepped, type Body, type FillOf } from "../physics";
@@ -51,6 +52,8 @@ const MAX_DT = 0.05;
 const SPAWN_SPREAD = 3;
 /** A player starts looking a little down, at the ground in reach in front of them. */
 const START_LOOK: Look = { yaw: 0, pitch: -0.4 };
+/** How often where the player is gets kept while they play, against a crash: every other keeping is on an event. */
+const KEEP_EVERY_MS = 5000;
 
 /** What the page tells tools: what is drawn, and where everyone is. Read-only but for `pose`, which tools use to aim. */
 export interface GameProbe {
@@ -99,6 +102,14 @@ export interface GameViewEvents {
   onColorStep(): void;
 }
 
+export interface GameViewOptions {
+  session: WorldSession;
+  /** The world's id, which where the player was in it is kept by. */
+  world: string;
+  character: string;
+  events: GameViewEvents;
+}
+
 export interface GameView {
   readonly probe: GameProbe;
   readonly input: Input;
@@ -137,7 +148,7 @@ function solidAround(session: WorldSession, body: Body): FillOf {
 
 export async function createGameView(
   container: HTMLElement,
-  options: { session: WorldSession; character: string; events: GameViewEvents },
+  options: GameViewOptions,
 ): Promise<GameView> {
   const { events } = options;
   const stage = new Stage(container, events.onFailure, await forceWebGL());
@@ -160,9 +171,9 @@ async function build(
   kit: BrickKit,
   characters: CharacterLibrary,
   ownCharacter: Awaited<ReturnType<CharacterLibrary["load"]>>,
-  options: { session: WorldSession; character: string; events: GameViewEvents },
+  options: GameViewOptions,
 ): Promise<GameView> {
-  const { session, events } = options;
+  const { session, world, events } = options;
   const layer = new BrickLayer(kit);
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
@@ -195,15 +206,14 @@ async function build(
 
   let mode: Mode = "play";
   let view: View = "first-person";
+  // A player comes back where they were in this world; the bricks they are in, if any were built there since, lift them out once loaded.
+  const place = readPlace(localStorage, world);
   const angle = Math.random() * Math.PI * 2;
-  let body: Body = {
-    x: (0.5 + Math.round(Math.cos(angle) * SPAWN_SPREAD)) * STUD,
-    y: 0,
-    z: (0.5 + Math.round(Math.sin(angle) * SPAWN_SPREAD)) * STUD,
-    vy: 0,
-    onGround: true,
-  };
-  let look: Look = START_LOOK;
+  let body: Body =
+    place.at === null
+      ? { x: (0.5 + Math.round(Math.cos(angle) * SPAWN_SPREAD)) * STUD, y: 0, z: (0.5 + Math.round(Math.sin(angle) * SPAWN_SPREAD)) * STUD, vy: 0, onGround: true }
+      : { ...place.at, vy: 0, onGround: false };
+  let look: Look = place.look ?? START_LOOK;
   let facing = look.yaw;
   /** Design mode's camera, orbiting its target; set as Design mode begins. */
   let orbit: Orbit = designStart(body, look, null);
@@ -281,6 +291,12 @@ async function build(
     self.object.visible = next === "play";
     input.setMode(next);
     events.onMode(next);
+  }
+
+  /** Keeps where the player is in this world, for their next visit; a deleted world's goes with it. */
+  function keep(): void {
+    if (session.snapshot().gone !== null) forgetPlace(localStorage, world);
+    else keepPlace(localStorage, world, { mode, view, at: { x: body.x, y: body.y, z: body.z }, look, orbit });
   }
 
   /**
@@ -401,12 +417,15 @@ async function build(
         return;
       case "mode":
         setMode(mode === "play" ? "design" : "play");
+        keep();
         return;
       case "open-hand":
         if (mode === "play") hand.openHand();
         return;
       case "view":
-        if (mode === "play") setView(view === "first-person" ? "third-person" : "first-person");
+        if (mode !== "play") return;
+        setView(view === "first-person" ? "third-person" : "first-person");
+        keep();
         return;
       case "picker":
       case "menu":
@@ -428,6 +447,18 @@ async function build(
     onLockChange: (locked) => events.onLockChange(locked, mode),
     tool: () => useHand.getState().tool,
   });
+
+  // Back in the mode and view they left, Design's camera where it was.
+  if (place.mode === "design") {
+    setMode("design");
+    if (place.orbit !== null) {
+      orbit = place.orbit;
+      look = orbit.look;
+      eye.copy(orbitEye(orbit));
+    }
+  } else if (place.view === "third-person") {
+    setView("third-person");
+  }
 
   // ---- Each frame ------------------------------------------------------------------
 
@@ -571,6 +602,14 @@ async function build(
   line.geometry.dispose();
   line.material.dispose();
 
+  // Where the player is changes every frame, so it is kept as the visit ends or the page goes, and on a modest beat against a crash.
+  const keepEvery = setInterval(keep, KEEP_EVERY_MS);
+  const keepIfHidden = () => {
+    if (document.visibilityState === "hidden") keep();
+  };
+  document.addEventListener("visibilitychange", keepIfHidden);
+  window.addEventListener("pagehide", keep);
+
   const probe: GameProbe = {
     frames: () => stage.frames,
     backend: () => stage.backend,
@@ -602,6 +641,10 @@ async function build(
     input,
     act,
     dispose() {
+      keep();
+      clearInterval(keepEvery);
+      document.removeEventListener("visibilitychange", keepIfHidden);
+      window.removeEventListener("pagehide", keep);
       unsubscribeBricks();
       unsubscribeActions();
       input.dispose();

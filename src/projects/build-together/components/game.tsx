@@ -92,6 +92,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
       const { createGameView } = await import("../scene/game-view");
       const created = await createGameView(element, {
         session,
+        world: world.id,
         character,
         events: {
           onFailure: setFailure,
@@ -129,7 +130,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
       viewRef.current = null;
       delete window.__buildTogether;
     };
-  }, [session, character]);
+  }, [session, world.id, character]);
 
   // An overlay takes the controls and frees the mouse; closing it locks the mouse again in Play mode, in the click
   // or key press that closed it (React runs this within that event). Closed from a pad, the lock is refused, and
