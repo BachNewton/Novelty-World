@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Hand, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
+import { Eraser, Hammer, Hand, LayoutGrid, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
@@ -76,12 +76,11 @@ export function ModeSwitch({ mode, input, onSwitch }: { mode: Mode; input: Input
 
 /**
  * The hotbar: in Play mode the open hand, holding nothing, then the shapes at hand in the colour held, the held one
- * lit, then the colour (which opens the picker) and the turn, which touch has a button of its own for. A slot is
- * picked by its number key (the open hand by X), the wheel in Play mode, the d-pad, or a click or tap.
+ * lit, then the button that opens the picker. A slot is picked by its number key (the open hand by X), the wheel in
+ * Play mode, the d-pad, or a click or tap.
  */
-export function Hotbar({ input, mode, pictures, onPicker, onTurn }: { input: InputKind; mode: Mode; pictures: BrickPictures | null; onPicker: () => void; onTurn: () => void }) {
-  const { slots, slot, open, color, turn, selectSlot, openHand } = useHand();
-  const hex = PALETTE[color].hex;
+export function Hotbar({ input, mode, pictures, onPicker }: { input: InputKind; mode: Mode; pictures: BrickPictures | null; onPicker: () => void }) {
+  const { slots, slot, open, color, selectSlot, openHand } = useHand();
   const drawn = useMemo(() => slots.map((shape) => pictures?.picture(shape, color) ?? null), [pictures, slots, color]);
   const backdrop = pictureBackdrop(color);
   return (
@@ -96,7 +95,7 @@ export function Hotbar({ input, mode, pictures, onPicker, onTurn }: { input: Inp
             aria-label="Open hand"
             title="Open hand"
             onClick={openHand}
-            className={cn("relative flex h-10 w-8 items-center justify-center rounded-md border-2 text-text-secondary sm:h-13 sm:w-11", open ? "border-brand-orange text-text-primary" : "border-transparent")}
+            className={cn("relative flex h-10 w-7 items-center justify-center rounded-md border-2 text-text-secondary sm:h-13 sm:w-11", open ? "border-brand-orange text-text-primary" : "border-transparent")}
           >
             <Hand className="size-5 sm:size-6" aria-hidden />
             {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{BINDINGS.openHand.key}</span>}
@@ -111,23 +110,23 @@ export function Hotbar({ input, mode, pictures, onPicker, onTurn }: { input: Inp
             aria-label={shapeName(shape)}
             title={shapeName(shape)}
             onClick={() => selectSlot(i)}
-            className={cn("relative h-10 w-8 rounded-md border-2 p-0.5 sm:h-13 sm:w-11", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+            className={cn("relative h-10 w-7 rounded-md border-2 p-0.5 sm:h-13 sm:w-11", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
           >
             <ShapePicture shape={shape} picture={drawn[i]} tag="below" className="size-full" />
             {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{i + 1}</span>}
           </button>
         ))}
       </div>
-      <button type="button" onClick={onPicker} aria-label={`Colour: ${PALETTE[color].name}. Choose a brick and colour`} title="Bricks and colours" className="flex items-center gap-1 rounded-md px-1">
-        <span className="size-7 rounded-md border-2 border-text-primary sm:size-9" style={{ backgroundColor: hex }} />
+      <button
+        type="button"
+        onClick={onPicker}
+        aria-label="Bricks and colours"
+        title="Bricks and colours"
+        className="flex h-10 items-center gap-1 rounded-md border-2 border-border-hover bg-surface-elevated px-1 text-text-primary hover:border-text-secondary sm:h-13 sm:px-2"
+      >
+        <LayoutGrid className="size-5 sm:size-6" aria-hidden />
         <Prompt binding={BINDINGS.picker} input={input} className="text-sm" />
       </button>
-      {input !== "touch" && (
-      <button type="button" onClick={onTurn} aria-label={`Turn the brick (now ${turn * 90}°)`} title="Turn" className="flex items-center gap-1 rounded-md px-1 text-text-secondary hover:text-text-primary">
-        <RotateCw className="size-6" style={{ transform: `rotate(${-turn * 90}deg)` }} />
-        <Prompt binding={BINDINGS.turn} input={input} className="text-sm" />
-      </button>
-      )}
     </div>
   );
 }
@@ -137,13 +136,16 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
 }
 
 /**
- * Placing (or, with Design's brush in hand, painting) on the input in use, and in Play mode removing, each dimmed
- * while there is nothing for it to do, and the way into Play's third-person view. Design mode shows neither its remove nor its camera: its tools show the one,
- * and an editor's camera is known by hand.
+ * Placing (or, with Design's brush in hand, painting) on the input in use, in Play mode removing, and turning the
+ * brick held, its arrow turned as the brick is (a click turns it too), each dimmed while there is nothing for it to
+ * do, and the way into Play's third-person view. Design mode shows neither its remove nor its camera: its tools show
+ * the one, and an editor's camera is known by hand. Touch has buttons of its own for all of them.
  */
-export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode; aim: Aim }) {
+export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mode: Mode; aim: Aim; onTurn: () => void }) {
   const tool = useHand((s) => s.tool);
   const brush = useHand((s) => s.brush);
+  const turn = useHand((s) => s.turn);
+  const open = useHand((s) => s.open);
   if (input === "touch") return null;
   const glyph = (action: "place" | "remove" | "paint") =>
     input === "pad" ? <Prompt binding={BINDINGS[action]} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
@@ -178,6 +180,12 @@ export function HandPrompts({ input, mode, aim }: { input: InputKind; mode: Mode
         <Hint control={glyph("remove")} active={aim.brick}>
           Remove
         </Hint>
+      )}
+      {!painting && (
+        <button type="button" onClick={onTurn} aria-label={`Turn the brick (now ${turn * 90}°)`} title="Turn" className={cn("pointer-events-auto flex items-center gap-1.5", open && "opacity-40")}>
+          <Prompt binding={BINDINGS.turn} input={input} />
+          <RotateCw className="size-4" style={{ transform: `rotate(${-turn * 90}deg)` }} aria-hidden />
+        </button>
       )}
       <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick || aim.ground}>
         <Pipette className="size-4" aria-label="Take its brick" />

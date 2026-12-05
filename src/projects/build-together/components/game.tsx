@@ -205,8 +205,8 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
           )}
           {!immersive && (
             <div className="absolute inset-x-0 bottom-2 flex flex-col items-center gap-2 px-2">
-              <HandPrompts input={inputKind} mode={mode} aim={aim} />
-              <Hotbar input={inputKind} mode={mode} pictures={pictures} onPicker={() => setOverlay("picker")} onTurn={() => act("turn")} />
+              <HandPrompts input={inputKind} mode={mode} aim={aim} onTurn={() => act("turn")} />
+              <Hotbar input={inputKind} mode={mode} pictures={pictures} onPicker={() => setOverlay("picker")} />
             </div>
           )}
           {refusal !== null && (
