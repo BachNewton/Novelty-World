@@ -212,7 +212,7 @@ Removed from here once collected and read. A native-games run's report is its `r
 | Run | Reading | Prediction |
 |---|---|---|
 | 47430890017 | learned-v4's gauntlet, 5 players, train seeds | 24, 26, 27 |
-| on the laptop | alone among two at 3 players (`lk-v4-3`, 399 games), then one learned-v3.1 among two learned-v4 (`lk-v4-3o`, 201 games) | 28 |
+| 47487919584 | a ladder of `learned-v4@native` and `learned-v3.1` at 5 players in the harness, both mixtures | 31 |
 
 ## The seat: learned-v4
 
@@ -258,6 +258,7 @@ The first rounds, candidate pairings only (the seat native at 3 and 4 players):
 |---|---|---|---|---|---|---|
 | 5 players, four learned-v4 against one learned-v3.1, fresh seeds | 47469331958 | 174 of 199 | 87.4% [82.1, 91.3] | 80% | better | 1 |
 | 3 players, alone among two | the laptop, `lk-v4-3` | 145 of 399 | 36.3% [31.8, 41.2] | 33.3% | not worse (30 Elo under par is 29.6%), +23 Elo a seat, par inside its interval | 0 |
+| 3 players, two learned-v4 against one learned-v3.1 | the laptop, `lk-v4-3o` | 162 of 201 | 80.6% [74.6, 85.5] | 66.7% | better, +127 Elo a seat | 0 |
 | 4 players, alone among three | 47469339447 | 143 of 398 | 35.9% [31.4, 40.8] | 25% | better, +90 Elo a seat | 2 |
 | 6 players, alone among five | 47469346371 | 131 of 369 | 35.5% [30.8, 40.5] | 16.7% | better, +176 Elo a seat | 33 |
 | 4 players, three learned-v4 against one learned-v3.1 | 47469354912 | 170 of 200 | 85.0% [79.4, 89.3] | 75% | better, +110 Elo a seat | 0 |
