@@ -27,6 +27,9 @@ const FIRST_SLOTS: ShapeId[] = [
   "plate-2x4",
   "brick-slope-2x2",
   "brick-corner",
+  "plate-1x1",
+  "plate-4x4",
+  "brick-1x6",
 ];
 export const SLOTS = FIRST_SLOTS.length;
 
@@ -57,6 +60,11 @@ interface HandState {
   setBrush(size: BrushSize): void;
   /** Steps the brush a size larger or smaller, stopping at the ends. */
   stepBrush(by: 1 | -1): void;
+}
+
+/** A kept hotbar with every slot filled: its own shapes first, then first shapes it doesn't hold. */
+function fullHotbar(kept: readonly ShapeId[]): ShapeId[] {
+  return [...kept, ...FIRST_SLOTS.filter((shape) => !kept.includes(shape))].slice(0, SLOTS);
 }
 
 const wrap = (value: number, length: number) => ((value % length) + length) % length;
@@ -104,10 +112,13 @@ export const useHand = create<HandState>()(
       name: "build-together:hand",
       storage: createJSONStorage(() => localStorage),
       // Version 1 has no eyedropper among the tools: F takes a brick's shape and colour wherever the pointer is.
-      version: 1,
+      // Version 2 has the hotbar's twelve slots: a shorter hotbar kept is filled up with first shapes it lacks.
+      version: 2,
       migrate: (persisted, version) => {
-        const state = persisted as Partial<HandState>;
-        return version < 1 && (state.tool as string | undefined) === "eyedropper" ? { ...state, tool: "place" } : state;
+        let state = persisted as Partial<HandState>;
+        if (version < 1 && (state.tool as string | undefined) === "eyedropper") state = { ...state, tool: "place" };
+        if (version < 2 && state.slots !== undefined) state = { ...state, slots: fullHotbar(state.slots) };
+        return state;
       },
       partialize: ({ character, slots, slot, open, color, turn, tool, brush }) => ({ character, slots, slot, open, color, turn, tool, brush }),
     },

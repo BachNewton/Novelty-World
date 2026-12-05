@@ -40,7 +40,7 @@ function Stick({ feed }: { feed: TouchFeed }) {
   return (
     <div
       aria-label="Move"
-      className="pointer-events-auto absolute bottom-16 left-0 h-56 w-1/2 touch-none"
+      className="pointer-events-auto absolute bottom-28 left-0 h-56 w-1/2 touch-none sm:bottom-16"
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         const rect = e.currentTarget.getBoundingClientRect();
@@ -106,7 +106,8 @@ export function TouchControls({ feed, act, aim, building }: { feed: TouchFeed; a
         onPointerCancel={() => (last.current = null)}
       />
       <Stick feed={feed} />
-      <div className="absolute right-3 bottom-20 grid grid-cols-2 gap-3">
+      {/* Above the hotbar, which stands in two rows on a phone's width. */}
+      <div className="absolute right-3 bottom-28 grid grid-cols-2 gap-3 sm:bottom-20">
         {building && (
           <>
             <TouchButton label="Remove" onDown={() => act("remove")} className={cn("size-14", !aim.brick && "opacity-50")}>

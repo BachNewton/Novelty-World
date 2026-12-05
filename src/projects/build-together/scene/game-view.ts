@@ -95,6 +95,8 @@ export interface GameViewEvents {
   onMenu(action: "picker" | "menu"): void;
   /** What is aimed at and what the hand can do there, when any of it changes. */
   onAim(aim: Aim): void;
+  /** The colour held was stepped along the palette, by the d-pad or the arrow keys. */
+  onColorStep(): void;
 }
 
 export interface GameView {
@@ -395,6 +397,7 @@ async function build(
       case "next-color":
       case "previous-color":
         hand.stepColor(action === "next-color" ? 1 : -1);
+        events.onColorStep();
         return;
       case "mode":
         setMode(mode === "play" ? "design" : "play");

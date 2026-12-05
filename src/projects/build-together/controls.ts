@@ -9,7 +9,7 @@ import { isDrag } from "@/shared/lib/input";
  * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
  * dragged slides it, a click of either acting as Play's; its pad's triggers zoom.
  * On a pad, in both modes, the bumpers place and remove, the d-pad's left and right step the hotbar and its up and
- * down the colour.
+ * down the colour. On the keyboard the up and down arrows step the colour as the d-pad does, a press a step.
  */
 
 export type Mode = "play" | "design";
@@ -59,10 +59,8 @@ export const BINDINGS = {
   menu: { pad: "Menu", key: "Esc", fills: false },
   jump: { pad: "A", key: "Space", fills: false },
   shape: { pad: "DpadLeftRight", key: null, fills: false },
-  color: { pad: "DpadUpDown", key: null, fills: false },
+  color: { pad: "DpadUpDown", key: "↑↓", fills: false },
   run: { pad: "L3", key: "Shift", fills: false },
-  zoomIn: { pad: "RT", key: "+", fills: false },
-  zoomOut: { pad: "LT", key: "−", fills: false },
   brush: { pad: "R3", key: "B", fills: false },
   paint: { pad: "RB", key: null, fills: false },
   smallerBrush: { pad: null, key: "[", fills: false },
@@ -87,6 +85,8 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyX: "open-hand",
   BracketLeft: "smaller-brush",
   BracketRight: "larger-brush",
+  ArrowUp: "previous-color",
+  ArrowDown: "next-color",
   // By its place on the keyboard, so it is the key left of 1 with or without Shift, whatever the layout.
   Backquote: "debug",
 };
@@ -95,12 +95,16 @@ export function keyAction(code: string): Action | null {
   return KEY_ACTIONS[code] ?? null;
 }
 
-/** The hotbar slot a number key picks, 0 for 1 and so on, or null. */
+/** The keys that pick the hotbar's slots, in order along the top row of the keyboard, by their place on it whatever the layout. */
+const SLOT_KEYS = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal"];
+
+/** Each slot's key as its label reads, in the same order. */
+export const SLOT_LABELS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="] as const;
+
+/** The hotbar slot a key picks, 0 for 1 and so on, or null. */
 export function slotKey(code: string, slots: number): number | null {
-  const match = /^Digit([1-9])$/.exec(code);
-  if (match === null) return null;
-  const slot = Number(match[1]) - 1;
-  return slot < slots ? slot : null;
+  const slot = SLOT_KEYS.indexOf(code);
+  return slot !== -1 && slot < slots ? slot : null;
 }
 
 const PAD_ACTIONS: Partial<Record<string, Action>> = {

@@ -263,23 +263,14 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       };
       if (!enabled) return frame;
       const design = mode === "design";
-      // In Design mode the arrows swing the camera, as the right stick does; in Play they walk, as WASD do.
-      const arrows = { x: held("ArrowRight") - held("ArrowLeft"), y: held("ArrowUp") - held("ArrowDown") };
-      frame.move.x = held("KeyD") - held("KeyA") + (design ? 0 : arrows.x) + touch.x;
-      frame.move.y = held("KeyW") - held("KeyS") + (design ? 0 : arrows.y) + touch.y;
+      frame.move.x = held("KeyD") - held("KeyA") + touch.x;
+      frame.move.y = held("KeyW") - held("KeyS") + touch.y;
       frame.run = held("ShiftLeft", "ShiftRight") === 1 || Math.hypot(touch.x, touch.y) > RUN_PUSH;
       frame.jump = held("Space") === 1 || touch.jump;
       frame.look = look;
       look = { turn: 0, tilt: 0 };
-      if (design) {
-        frame.look.turn += arrows.x * STICK_TURN_SPEED * dt;
-        frame.look.tilt -= arrows.y * STICK_TILT_SPEED * dt;
-        frame.pan = pan;
-      }
-      if (zooming()) {
-        frame.zoom = held("Equal", "NumpadAdd") - held("Minus", "NumpadSubtract");
-        frame.wheel = wheel;
-      }
+      if (design) frame.pan = pan;
+      if (zooming()) frame.wheel = wheel;
       pan = { x: 0, y: 0 };
       wheel = 0;
       frame.stroke = design && leftHeld;
