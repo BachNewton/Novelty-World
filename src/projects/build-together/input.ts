@@ -2,7 +2,7 @@
 
 import { isPadKey, readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
 import { lockPointer, type InputKind } from "@/shared/lib/input";
-import { clickRelease, keyAction, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool, type View } from "./controls";
+import { clickRelease, keyAction, keyMove, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool, type View } from "./controls";
 import { SLOTS } from "./hand";
 
 /**
@@ -81,6 +81,10 @@ const RUN_PUSH = 0.92;
 const WHEEL_LINE = 16;
 const WHEEL_PAGE = 100;
 
+function isAlt(code: string): boolean {
+  return code === "AltLeft" || code === "AltRight";
+}
+
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 }
@@ -125,16 +129,20 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       events.onSlot(slot);
       return;
     }
-    const action = keyAction(e.code);
+    const action = keyAction(e.code, e.altKey);
     if (action !== null) {
       e.preventDefault();
       if (!e.repeat) act(action);
       return;
     }
-    if (e.code === "Space") e.preventDefault();
+    // Alt alone, let go, moves the keyboard's focus to the browser's menu on Windows, away from the game.
+    if (e.code === "Space" || isAlt(e.code)) e.preventDefault();
     keys.add(e.code);
   };
-  const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
+  const onKeyUp = (e: KeyboardEvent) => {
+    keys.delete(e.code);
+    if (enabled && isAlt(e.code) && !isTyping(e.target)) e.preventDefault();
+  };
   /** Lets go of the mouse's buttons and what they gathered: the mode changed, or with the keys, the window lost focus or an overlay opened. */
   const releaseMouse = () => {
     look = { turn: 0, tilt: 0 };
@@ -263,8 +271,9 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
       };
       if (!enabled) return frame;
       const design = mode === "design";
-      frame.move.x = held("KeyD") - held("KeyA") + touch.x;
-      frame.move.y = held("KeyW") - held("KeyS") + touch.y;
+      const keyed = keyMove(keys);
+      frame.move.x = keyed.x + touch.x;
+      frame.move.y = keyed.y + touch.y;
       frame.run = held("ShiftLeft", "ShiftRight") === 1 || Math.hypot(touch.x, touch.y) > RUN_PUSH;
       frame.jump = held("Space") === 1 || touch.jump;
       frame.look = look;
