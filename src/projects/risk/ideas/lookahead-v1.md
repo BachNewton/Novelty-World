@@ -276,9 +276,11 @@ Two settings of the search no reading has tried, each at the seat's other settin
 | # | Prediction | Confidence |
 |---|---|---|
 | 29 | Occupy and fortify searched too (`lookahead-v1~{"r":2,"turnSearches":16,"searchRows":600,"kinds":"reinforce,attack,occupy,fortify"}`): above the seat's run at the point; and by 6 points or more | 55%; 10%: both **failed**, 34.4% |
-| 30 | Rollouts to the searcher's second next turn (`"leaf":"own:2"`, a search's bound doubled to 1,200 rows): above the seat's run at the point; and by 6 points or more | 55%; 15% |
+| 30 | Rollouts to the searcher's second next turn (`"leaf":"own:2"`, a search's bound doubled to 1,200 rows): above the seat's run at the point; and by 6 points or more | 55%; 15%: both **failed**, 33.8% |
 
 **29 read**: with occupy and fortify searched too the bot won 175 of 509 decisive games, 34.4% [30.4, 38.6], where the seat's own run on those seeds read 35.9%: 1.5 points under, inside the noise, at a mean turn a fifth longer. Searching the other two kinds buys nothing.
+
+**30 read**, on four of its five shards (415 games; the fifth was stopped to give its cores to the seat's 3-player runs): two rounds deep the bot won 137 of 405 decisive games, 33.8% [29.4, 38.6], where the seat's own run read 35.3% on the same 415 deals, and of the deals the two decided differently the seat won 84 and the deeper search 78. Twice the rollout's length buys nothing.
 
 What follows: an arm 6 points up is the next version's first change, read again on fresh seeds. Both level says what the budget curve and the six candidates already say, that this search's settings are spent on this net (2 to 12 rollouts, three or six candidates, which kinds and how deep all within a few points), and the next step is the net it searches with.
 
