@@ -2,6 +2,7 @@ import { createRoom, relayUrlFromSearch, type Player, type Room, type RoomEvents
 import type { PlayerProfile } from "@/shared/lib/profile";
 import { changesSince, fetchApi, findWorld, isNoWorld, loadChunks, sendChange, type WorldApi } from "./api";
 import { CHUNK_STUDS, chunksAround, type ChunkKey } from "./chunks";
+import { DROP_MARGIN } from "./view";
 import { strokeChunks, type BrushSize, type GroundCell, type Stroke } from "./paint";
 import {
   GAME,
@@ -42,9 +43,6 @@ import {
  *
  * Event-driven throughout: presence is paced by the caller's frame loop.
  */
-
-/** A world's held chunks are let go once this far outside the load radius, so walking along a chunk's edge doesn't load and drop it over and over. */
-const DROP_MARGIN = CHUNK_STUDS;
 
 /** A presence as heard: when its player was so, on their clock, and when it arrived, on this one (ms). */
 export interface HeardPresence {

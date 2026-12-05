@@ -17,6 +17,7 @@ import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
 import { strandedWithout, type BricksIn } from "../studs";
 import type { Brick } from "../types";
+import { LOAD_RADIUS, REFOCUS } from "../view";
 import { isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
@@ -38,10 +39,6 @@ import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
  * third-person view draws it, from a camera following it, and only walks and looks: nothing is aimed at or built.
  */
 
-/** How far round the player the world is held, in studs: past where the haze has swallowed a brick. */
-const LOAD_RADIUS = 160;
-/** How far the player moves, in studs, before the world loaded round them is brought up to date. */
-const REFOCUS = 4;
 /** How fast + and − and the triggers zoom Design mode's camera: its distance changes by this power of e a second, as fast near as far. */
 const ZOOM_SPEED = 1.5;
 /** How far a pixel of the wheel zooms it, as a power of e: a notch of 100 pixels about a sixth. */
@@ -537,11 +534,10 @@ async function build(
     else if (strokeFrom !== null && useHand.getState().tool === "paint") paintTo();
     baseplate.follow(camera);
 
-    players.update(session.remotes, dt);
     flash.update(dt);
 
     const standing = mode === "play" ? { x: body.x, y: body.y, z: body.z } : { x: eye.x, y: eye.y, z: eye.z };
-    // The world is held, and the shadow sharpest, round the feet on foot and round what Design's camera orbits.
+    // The world is held, the shadow sharpest and the haze thinnest round the feet on foot, and round what Design's camera orbits.
     const focus = mode === "play" ? standing : orbit.target;
     const studs = { x: focus.x / STUD, z: focus.z / STUD };
     if (focusedAt === null || Math.hypot(studs.x - focusedAt.x, studs.z - focusedAt.z) > REFOCUS) {
@@ -549,6 +545,7 @@ async function build(
       session.setFocus(studs, LOAD_RADIUS);
     }
     stage.focus.set(focus.x, focus.y, focus.z);
+    players.update(session.remotes, dt, stage.focus);
     groundPaint.upload();
 
     session.setPresence(

@@ -28,14 +28,13 @@ import { chunkOf, chunksAround, type ChunkKey } from "../chunks";
 import { normalizeWorldName, parseBrick } from "../protocol";
 import { brickColumns, type ShapeId } from "../shapes";
 import type { Brick } from "../types";
+import { LOAD_RADIUS } from "../view";
 import { brickBox, chunksReaching, columnKey } from "../world";
 import { buildCity } from "./city";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 /** Bricks placed in one transaction. */
 const BATCH = 2000;
-/** How far round the player the game holds the world, in studs (`LOAD_RADIUS` in `scene/game-view.ts`). */
-const LOAD_RADIUS = 160;
 
 const [command = "plan", ...rest] = process.argv.slice(2);
 const flags: Partial<Record<string, string>> = Object.fromEntries(rest.flatMap((a, i) => (a.startsWith("--") ? [[a.slice(2), rest[i + 1]]] : [])));

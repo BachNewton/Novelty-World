@@ -50,7 +50,8 @@ import {
 import { PLATE, STUD } from "../grid";
 import { measureStud, shadowsKeepToTheirCells, type RingNormal, type StudProfile } from "../stud-field";
 import type { BrickKit } from "./brick-kit";
-import { PAINT_REACH, RING, type GroundPaint } from "./ground-paint";
+import { SEEN_ACROSS } from "../view";
+import { RING, type GroundPaint } from "./ground-paint";
 
 /**
  * The ground: one endless baseplate, its studs on the grid's cells, the top of the plate at y = 0, so a brick on
@@ -96,8 +97,8 @@ const SINK_TO = 20 * STUD;
 const SEAM = 1e-2;
 /** How far a stud goes down as it sinks: past its own height, so it is wholly under the ground. */
 const SINK_DEPTH = 0.2;
-/** How far the ground reaches from the camera, past where the haze has hidden everything. */
-const GROUND_REACH = 400;
+/** How far the ground reaches from the camera: as far as anything shows through the haze. */
+const GROUND_REACH = SEEN_ACROSS;
 /**
  * How far short of where the real studs begin to sink the near disc of ground ends: its middle follows the camera by
  * whole studs, so it is up to half a stud's diagonal off the camera's, and a stud a pixel draws has its middle no
@@ -274,19 +275,16 @@ function enterStud(profile: StudProfile, o: Vec3Node, d: Vec3Node, after: number
 /**
  * The paint as the ground's own space reads it: the ground and the real studs sit at a cell of the grid `ring`
  * (that cell's place in the paint's square), so a cell `cell` of their own (a whole number of studs from them) is
- * at `ring + cell` in the square. Beyond the paint's reach, bare.
+ * at `ring + cell` in the square.
  */
 function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">) {
-  const inReach = (cell: THREE.Node<"vec2">) => max(abs(cell.x), abs(cell.y)).lessThan(PAINT_REACH);
-  const bare = vec3(paint.bare.r, paint.bare.g, paint.bare.b);
   return {
     /** The colour of one cell. */
-    cell: (cell: THREE.Node<"vec2">) => select(inReach(cell), texture(paint.texture, ring.add(cell).add(0.5).div(RING)).level(float(0)).rgb, bare),
+    cell: (cell: THREE.Node<"vec2">) => texture(paint.texture, ring.add(cell).add(0.5).div(RING)).level(float(0)).rgb,
     /** The colours under a footprint: centred on `at` (in world units), reaching `along` and `across` it. */
     area: (at: THREE.Node<"vec2">, along: THREE.Node<"vec2">, across: THREE.Node<"vec2">) => {
       const scale = 1 / (STUD * RING);
-      const sampled = texture(paint.texture, ring.div(RING).add(at.mul(scale))).grad(along.mul(scale), across.mul(scale)).rgb;
-      return select(inReach(floor(at.div(STUD))), sampled, bare);
+      return texture(paint.texture, ring.div(RING).add(at.mul(scale))).grad(along.mul(scale), across.mul(scale)).rgb;
     },
   };
 }
