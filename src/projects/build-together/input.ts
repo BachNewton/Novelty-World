@@ -67,6 +67,8 @@ export interface InputEvents {
   onSlot(slot: number): void;
   onKind(kind: InputKind): void;
   onLockChange(locked: boolean): void;
+  /** Alt, which puts the colour on WASD, went down or was let go (or the keys were let go with the window's focus). */
+  onColorHold(held: boolean): void;
   /** Design mode's left-click tool, read as the click lands. */
   tool(): Tool;
 }
@@ -91,6 +93,7 @@ function isTyping(target: EventTarget | null): boolean {
 
 export function createInput(surface: HTMLElement, events: InputEvents): Input {
   const keys = new Set<string>();
+  const altHeld = () => keys.has("AltLeft") || keys.has("AltRight");
   let mode: Mode = "play";
   let view: View = "first-person";
   /** The camera zooms: Design mode's, or the third-person view's. */
@@ -137,11 +140,15 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     }
     // Alt alone, let go, moves the keyboard's focus to the browser's menu on Windows, away from the game.
     if (e.code === "Space" || isAlt(e.code)) e.preventDefault();
+    const wasHeld = altHeld();
     keys.add(e.code);
+    if (!wasHeld && altHeld()) events.onColorHold(true);
   };
   const onKeyUp = (e: KeyboardEvent) => {
+    const wasHeld = altHeld();
     keys.delete(e.code);
     if (enabled && isAlt(e.code) && !isTyping(e.target)) e.preventDefault();
+    if (wasHeld && !altHeld()) events.onColorHold(false);
   };
   /** Lets go of the mouse's buttons and what they gathered: the mode changed, or with the keys, the window lost focus or an overlay opened. */
   const releaseMouse = () => {
@@ -153,8 +160,10 @@ export function createInput(surface: HTMLElement, events: InputEvents): Input {
     leftHeld = false;
   };
   const release = () => {
+    const wasHeld = altHeld();
     keys.clear();
     releaseMouse();
+    if (wasHeld) events.onColorHold(false);
   };
 
   const ndc = (e: PointerEvent | MouseEvent) => {

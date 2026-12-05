@@ -74,6 +74,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [colorStepping, setColorStepping] = useState(false);
+  const [colorHeld, setColorHeld] = useState(false);
   const colorTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pictures = useBrickPictures(setFailure);
   useFrameStats(useDebug((s) => s.frameMeter));
@@ -91,6 +92,12 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
     if (element === null) return;
     const cleanup = new AbortController();
     let made: GameView | null = null;
+    // The grid's own lifetime: it shows while the colour steps or Alt is held, and goes a moment after the last of them.
+    const lingerColorGrid = () => {
+      setColorStepping(true);
+      clearTimeout(colorTimer.current);
+      colorTimer.current = setTimeout(() => setColorStepping(false), COLOR_GRID_MS);
+    };
     void (async () => {
       const { createGameView } = await import("../scene/game-view");
       const created = await createGameView(element, {
@@ -109,11 +116,10 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
           },
           onMenu: (which) => setOverlay((open) => (open === which ? "none" : which)),
           onAim: setAim,
-          onColorStep() {
-            setColorStepping(true);
-            clearTimeout(colorTimer.current);
-            // The grid's own lifetime: it stays while the colour steps, and goes a moment after the last step.
-            colorTimer.current = setTimeout(() => setColorStepping(false), COLOR_GRID_MS);
+          onColorStep: lingerColorGrid,
+          onColorHold(held) {
+            setColorHeld(held);
+            if (!held) lingerColorGrid();
           },
         },
       });
@@ -225,7 +231,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
               <Hotbar input={inputKind} mode={mode} pictures={pictures} onPicker={() => setOverlay("picker")} />
             </div>
           )}
-          {!immersive && <ColorGrid shown={colorStepping && overlay === "none"} />}
+          {!immersive && <ColorGrid shown={(colorStepping || colorHeld) && overlay === "none"} />}
           {refusal !== null && (
             <div role="alert" className="absolute inset-x-0 top-24 flex justify-center px-4">
               <span className="rounded-md bg-surface-elevated px-3 py-1.5 text-sm text-text-primary shadow">{refusal}</span>

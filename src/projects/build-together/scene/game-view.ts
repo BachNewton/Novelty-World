@@ -102,6 +102,8 @@ export interface GameViewEvents {
   onAim(aim: Aim): void;
   /** The colour held was stepped along the palette, by the d-pad or the arrow keys. */
   onColorStep(): void;
+  /** Alt, which puts the colour on WASD, is held or let go. */
+  onColorHold(held: boolean): void;
 }
 
 export interface GameViewOptions {
@@ -450,6 +452,7 @@ async function build(
     },
     onKind: events.onKind,
     onLockChange: (locked) => events.onLockChange(locked, mode),
+    onColorHold: events.onColorHold,
     tool: () => useHand.getState().tool,
   });
 
