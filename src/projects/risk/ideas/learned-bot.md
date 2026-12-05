@@ -61,7 +61,7 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch |
 |---|---|---|---|
-| 33: the six-rollout bot, bounded, alone among four learned-v3.1 on the two-rollout arm's deals, 515 games | GitHub Actions, run 47498471147 | whether the seat's bounded budget keeps the unbounded bot's 39.0% alone | `ideas/lookahead-v1.md`, "Runs in flight" |
+| none | | | |
 
 **Not run, and not next.** What the next session runs is on the state page below. These were once queued and are left as they are, each for its reason:
 
@@ -87,7 +87,7 @@ The state page: what is measured, what is inferred from it, what is open, and wh
 | The search's settings, each alone among four learned-v3.1, about 500 games an arm | rollouts a candidate: 1, 34.9%; 2, 37.9%; 6, 39.0%; 12, 42.1%. Six candidates, 38.7%. Attacks alone searched, 34.1%. Bounded at 16 searches a turn and 600 rows a search, 35.9% on the unbounded bot's deals and 40.9% on fresh ones; with occupy and fortify searched too, 34.4%; two rounds deep, 33.8% where the bounded bot read 35.3% on the same deals | `lookahead-v1.md`, "Milestone 3, read", "The second batch", "The search's own settings, past the seat" |
 | learned-v4 (2 rollouts, bounded) against learned-v3.1, alone | 3 players 36.3% [31.8, 41.2] (par 33.3%); 4 players 35.9% [31.4, 40.8] (par 25%); 5 players 37.2% [34.8, 39.7] on 1,521 games; 6 players 35.5% [30.8, 40.5] (par 16.7%) | `lookahead-v1.md`, "The seat: learned-v4" |
 | The same, in numbers | 3 players 80.6% [74.6, 85.5] (par 66.7%); 4 players 85.0% [79.4, 89.3] (par 75%); 5 players 86.4% [83.7, 88.6] on 762 games; 6 players 91.9% [86.5, 95.3] (par 83.3%) | the same |
-| Six rollouts in numbers at 5 players, bounded at 16 searches a turn and 1,800 rows a search | 94.5% [90.4, 96.9] on the deals where learned-v4's two rollouts read 87.4%; with the unbounded bot's harness games, 319 of 338. Its turn on a runner's core: mean 6.5 s, the longest 139 s | `lookahead-v1.md`, "32 read" |
+| Six rollouts at 5 players, bounded at 16 searches a turn and 1,800 rows a search | alone 38.7% [34.6, 43.0] (unbounded 39.0%); in numbers 94.5% [90.4, 96.9] on the deals where learned-v4's two rollouts read 87.4%, and 319 of 338 with the unbounded bot's harness games. Its turn on a runner's core: mean about 6 s, the longest 158 s | `lookahead-v1.md`, "32 read" |
 | The crate's twin of learned-v3.1 (d4-500, weighing ends, in the crate's net) against the real one in the harness | 36 games played against each: the same 36 games, move for move | `lookahead-v1.md`, "The stand-in is learned-v3.1" |
 | A searched turn's cost at learned-v4's settings | natively on a runner's core: median about 1 s, nine in ten under 5 to 6 s, the longest 50 s (476 s before the bound); about two and a half times that in WebAssembly. A harness game of four of it in WebAssembly takes a runner's core about twenty minutes | `lookahead-v1.md`, "The turn's bound", "Milestone 4" |
 | The search's budget on 8,000 fixed positions (d0-300's), in thousandths of a game's score a searched decision | three candidates by 6 rollouts 2.63; six by 6, 4.09; three by 24, 3.84. The tool's margin of 0.02 costs 0.16 at 6 rollouts. A twentieth of the decisions hold three quarters of the gain; attacks carry 71% of it | "The key read" |
@@ -117,7 +117,7 @@ The state page: what is measured, what is inferred from it, what is open, and wh
 
 **What the next session does, in order.**
 
-1. **Collect** the row of "Runs in flight" above, against its prediction in `lookahead-v1.md`.
+1. **Nothing is in flight.** Start from this page.
 2. **Bring the owner the seat's fork**, with the readings above: seat learned-v4 as it is (the branch `claude/risk-learned-v4-seat`, one merge; a step alone, half of one in numbers, and six times the server's compute a bot turn against a free plan of 4 CPU-hours a month); or hold the seat for the six-rollout bot on the player's device (step 3), which clears the bar in both mixtures. Seating is his.
 3. **Build the seat that clears the bar: six rollouts on the player's device.** The runtime first (the module in a Web Worker, a claim on each decision, the server validating every move and playing when no device answers; `lookahead-v1.md`, "What seating it would take"), then the six-rollout bot, bounded at 16 searches a turn and 1,800 rows a search, read at the other table sizes in the crate, alone and in numbers, before any gauntlet; one small gauntlet of the WebAssembly seat, where the field's games are kept, gives the Elo.
 4. **Teach the net, small, before anything is recorded at scale.** t4c-a is the data. One fit decides whether it is worth more: t4c itself trained on the recording (its policy toward the search's pick among the three candidates, its value toward the candidates' recorded means, the rest of its play held where it was), read as the raw net alone among four raw t4c beside the head's 23.4% and the control's 21.8%, on the same deals, minutes of a GPU. Its prediction is written before it runs. If it reads no better than the head, the teacher is closed on recorded searches of this kind and the search at the table is the line.
