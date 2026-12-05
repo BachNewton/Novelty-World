@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createMemoryStore } from "./memory-store";
-import { BARE, decodeCells, encodeCells, type BrushSize, type GroundCell, type Stroke } from "./paint";
-import { colorIndex } from "./palette";
-import { brickCells, brickColumns, SHAPES, type ShapeId } from "./shapes";
-import type { Brick, Turn } from "./types";
+import { createMemoryStore } from "../memory-store";
+import { BARE, decodeCells, encodeCells, type BrushSize, type GroundCell, type Stroke } from "../building/paint";
+import { colorIndex } from "../building/palette";
+import { brickCells, brickColumns, SHAPES, type ShapeId } from "../building/shapes";
+import type { Brick, Turn } from "../building/types";
 import { chunkOf, CHUNK_STUDS } from "./chunks";
 import { brickBox, bricksOverlap, BrickWorld, chunksReaching, SpatialIndex, type PaintChange, type SavedChange } from "./world";
 

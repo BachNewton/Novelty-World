@@ -3,8 +3,8 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowUp, Eraser, Hammer, RotateCw } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
-import type { Action } from "../controls";
-import type { TouchFeed } from "../input";
+import type { Action } from "../input/controls";
+import type { TouchFeed } from "../input/input";
 
 /**
  * Play mode on a phone, held upright: a thumb anywhere low on the left is a move stick from where it lands, a drag

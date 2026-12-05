@@ -1,15 +1,15 @@
-import type { Held } from "./building";
+import type { Held } from "../building/building";
 import { CHARACTERS } from "./characters";
-import type { Mode, Tool, View } from "./controls";
-import { PLATE, STUD, type Vec3 } from "./grid";
-import { PITCH_LIMIT, type Look } from "./look";
-import { settled, type Orbit } from "./orbit";
-import { isBrushSize, type BrushSize } from "./paint";
-import { isMaterial, type Material } from "./material";
-import { isPaletteIndex } from "./palette";
-import { MAX_COORD } from "./protocol";
-import { isShapeId, type ShapeId } from "./shapes";
-import { VIEW_DISTANCE } from "./view";
+import type { Mode, Tool, View } from "../input/controls";
+import { PLATE, STUD, type Vec3 } from "../building/grid";
+import { PITCH_LIMIT, type Look } from "../body/look";
+import { settled, type Orbit } from "../body/orbit";
+import { isBrushSize, type BrushSize } from "../building/paint";
+import { isMaterial, type Material } from "../building/material";
+import { isPaletteIndex } from "../building/palette";
+import { MAX_COORD } from "../protocol";
+import { isShapeId, type ShapeId } from "../building/shapes";
+import { VIEW_DISTANCE } from "../world/view";
 
 /**
  * What this browser keeps between visits, read back part by part: each part that is missing, of an older shape or

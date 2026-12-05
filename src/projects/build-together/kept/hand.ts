@@ -2,15 +2,15 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { nextTurn, type Held } from "./building";
+import { nextTurn, type Held } from "../building/building";
 import { CHARACTERS } from "./characters";
-import type { Tool } from "./controls";
+import type { Tool } from "../input/controls";
 import { keptHand, type KeptHand } from "./kept";
-import { BRUSH_SIZES, type BrushSize } from "./paint";
-import { moveColor, type ColorMove } from "./color-grid";
-import { MATERIALS, nextMaterial, type Material } from "./material";
-import { colorIndex } from "./palette";
-import { SHAPES, type ShapeId } from "./shapes";
+import { BRUSH_SIZES, type BrushSize } from "../building/paint";
+import { moveColor, type ColorMove } from "../building/color-grid";
+import { MATERIALS, nextMaterial, type Material } from "../building/material";
+import { colorIndex } from "../building/palette";
+import { SHAPES, type ShapeId } from "../building/shapes";
 
 /**
  * What this player has chosen, kept in this browser: their character, and the brick in hand: the hotbar's shapes,

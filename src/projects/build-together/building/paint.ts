@@ -1,5 +1,5 @@
 import { PALETTE, colorIndex } from "./palette";
-import { CHUNK_STUDS, chunkKey, type ChunkKey } from "./chunks";
+import { CHUNK_STUDS, chunkKey, type ChunkKey } from "../world/chunks";
 
 /**
  * The ground's paint, pure: every stud cell of the ground has a palette colour, bare ground being Light grey, kept

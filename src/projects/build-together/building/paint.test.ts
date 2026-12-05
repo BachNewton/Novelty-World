@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkKey, chunkOf, CHUNK_STUDS } from "./chunks";
+import { chunkKey, chunkOf, CHUNK_STUDS } from "../world/chunks";
 import { BRUSH_SIZES, brushSquare, cellIndex, CHUNK_CELLS, stampsBetween, strokeRuns, type BrushSize, type GroundCell } from "./paint";
 
 const key = (c: GroundCell) => `${c.x},${c.z}`;

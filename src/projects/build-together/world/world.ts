@@ -1,4 +1,4 @@
-import { brickColumns, SHAPES, turnedSize } from "./shapes";
+import { brickColumns, SHAPES, turnedSize } from "../building/shapes";
 import { chunkKey, chunkOf, CHUNK_STUDS, type ChunkKey } from "./chunks";
 import {
   BARE,
@@ -12,8 +12,8 @@ import {
   type GroundCell,
   type Run,
   type Stroke,
-} from "./paint";
-import type { Brick, Cell } from "./types";
+} from "../building/paint";
+import type { Brick, Cell } from "../building/types";
 
 /**
  * A world as one client holds it: the bricks and the ground's paint of the

@@ -1,8 +1,8 @@
 import * as THREE from "three/webgpu";
-import { brickPlacement } from "../grid";
-import { MATERIALS } from "../material";
-import { paletteColor } from "../palette";
-import type { Brick } from "../types";
+import { brickPlacement } from "../building/grid";
+import { MATERIALS } from "../building/material";
+import { paletteColor } from "../building/palette";
+import type { Brick } from "../building/types";
 import type { BrickKit } from "./brick-kit";
 
 /** How strongly a ghost is drawn, as a share of the brick it shows: a solid brick at half, a see-through one at half its own. */

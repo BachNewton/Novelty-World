@@ -1,4 +1,4 @@
-import type { Vec3 } from "./grid";
+import type { Vec3 } from "../building/grid";
 import { PITCH_LIMIT, levelMove, lookDirection, yawOf, type Look } from "./look";
 
 /**

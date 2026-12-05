@@ -1,7 +1,7 @@
 import { CHUNK_STUDS } from "./chunks";
-import type { Mode } from "./controls";
-import type { Vec3 } from "./grid";
-import { ORBIT_DISTANCE } from "./orbit";
+import type { Mode } from "../input/controls";
+import type { Vec3 } from "../building/grid";
+import { ORBIT_DISTANCE } from "../body/orbit";
 
 /**
  * How far a player sees, pure: the world is loaded and drawn round one point (`viewFocus`) out to the view

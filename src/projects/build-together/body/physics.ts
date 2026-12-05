@@ -1,7 +1,7 @@
-import { PLATE, STUD, type Vec3 } from "./grid";
-import { brickColumns, SHAPES, turnColumn, type ShapeId } from "./shapes";
+import { PLATE, STUD, type Vec3 } from "../building/grid";
+import { brickColumns, SHAPES, turnColumn, type ShapeId } from "../building/shapes";
 import { SHAPE_SURFACES, SURFACE_GRID } from "./surface-catalogue";
-import type { Brick, Cell } from "./types";
+import type { Brick, Cell } from "../building/types";
 
 /**
  * A player's body on foot, pure: a box that walks, runs, jumps and falls among the bricks. A brick is solid through

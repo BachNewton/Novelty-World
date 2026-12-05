@@ -1,6 +1,6 @@
-import { PLATE, STUD } from "./grid";
-import { angleBetween } from "./look";
-import { PRESENCE_INTERVAL_MS, type Point3, type Presence } from "./protocol";
+import { PLATE, STUD } from "../building/grid";
+import { angleBetween } from "../body/look";
+import { PRESENCE_INTERVAL_MS, type Point3, type Presence } from "../protocol";
 
 /**
  * Another player as their figure is drawn, pure: their presences placed on a timeline by when they were so (the

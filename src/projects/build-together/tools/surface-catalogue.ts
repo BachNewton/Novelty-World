@@ -17,12 +17,12 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PLATE } from "../grid";
-import { brickColumns, SHAPES, type ShapeId } from "../shapes";
-import { SHAPE_STUDS } from "../stud-catalogue";
+import { PLATE } from "../building/grid";
+import { brickColumns, SHAPES, type ShapeId } from "../building/shapes";
+import { SHAPE_STUDS } from "../building/stud-catalogue";
 import { firstHit, inModel, kitModel, LAYER } from "./kit-model";
 
-const OUT = join(dirname(fileURLToPath(import.meta.url)), "../surface-catalogue.ts");
+const OUT = join(dirname(fileURLToPath(import.meta.url)), "../body/surface-catalogue.ts");
 
 /**
  * Sub-columns a stud's side is cut into: eight makes each rise up the kit's steepest slope (45°) a tenth of a unit,
@@ -162,7 +162,7 @@ if (named.length === 0) {
   writeFileSync(
     OUT,
     `import type { ShapeSurfaces } from "./physics";
-import type { ShapeId } from "./shapes";
+import type { ShapeId } from "../building/shapes";
 
 /** Sub-columns a stud's side is cut into where a shape's model doesn't fill its cells. */
 export const SURFACE_GRID = ${GRID};

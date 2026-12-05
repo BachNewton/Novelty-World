@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/shared/lib/utils";
-import { MATERIALS, type Material } from "../material";
-import { PALETTE } from "../palette";
+import { MATERIALS, type Material } from "../building/material";
+import { PALETTE } from "../building/palette";
 import type { BrickPicture } from "../scene/brick-pictures";
-import { SHAPES, type ShapeId } from "../shapes";
+import { SHAPES, type ShapeId } from "../building/shapes";
 
 /** A shape's name for people: "Brick 2×4", "Slope corner inside 2×2". */
 export function shapeName(shape: ShapeId): string {

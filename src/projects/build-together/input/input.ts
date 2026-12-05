@@ -3,7 +3,7 @@
 import { isPadKey, readPad, subscribeGamepads, type PadSnapshot } from "@/shared/lib/gamepad";
 import { lockPointer, type InputKind } from "@/shared/lib/input";
 import { clickRelease, keyAction, keyMove, mouseButton, mouseDown, padAction, slotKey, wheelAction, type Action, type Mode, type Tool, type View } from "./controls";
-import { SLOTS } from "./hand";
+import { SLOTS } from "../kept/hand";
 
 /**
  * The game's controls from the keyboard and mouse, a controller and touch. Movement and looking are read once a

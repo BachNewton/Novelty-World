@@ -7,12 +7,12 @@ import { Prompt } from "@/shared/components/prompts";
 import { usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
 import { cn } from "@/shared/lib/utils";
-import { BINDINGS } from "../controls";
-import { SHAPE_IDS, useHand } from "../hand";
-import { MATERIAL_NAMES, MATERIAL_ORDER } from "../material";
-import { FAMILIES, PALETTE } from "../palette";
+import { BINDINGS } from "../input/controls";
+import { SHAPE_IDS, useHand } from "../kept/hand";
+import { MATERIAL_NAMES, MATERIAL_ORDER } from "../building/material";
+import { FAMILIES, PALETTE } from "../building/palette";
 import type { BrickPictures } from "../scene/brick-pictures";
-import { brickColumns, SHAPES, type ShapeId } from "../shapes";
+import { brickColumns, SHAPES, type ShapeId } from "../building/shapes";
 import { pictureBackdrop, ShapePicture, shapeName } from "./shape-picture";
 
 /** The shape each material is shown by in the picker's switch. */

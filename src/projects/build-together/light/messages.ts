@@ -1,6 +1,6 @@
-import type { ChunkKey } from "../chunks";
-import type { ShapeId } from "../shapes";
-import type { Brick, Turn } from "../types";
+import type { ChunkKey } from "../world/chunks";
+import type { ShapeId } from "../building/shapes";
+import type { Brick, Turn } from "../building/types";
 import type { Rgb } from "./levels";
 
 /** What light makes of a brick: the colour it glows, if any, and whether light passes through it. */

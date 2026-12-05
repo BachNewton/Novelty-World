@@ -1,10 +1,10 @@
 import { cellAt, cellBeside, facing, placementsAgainst, PLATE, STUD, type Vec3 } from "./grid";
-import { bodyOverlapsCells, type Body } from "./physics";
-import type { GhostBrick } from "./protocol";
+import { bodyOverlapsCells, type Body } from "../body/physics";
+import type { GhostBrick } from "../protocol";
 import { brickCells, brickColumns, SHAPES, turnedSize } from "./shapes";
 import { connected, type BricksIn, type Shown } from "./studs";
 import type { Brick, Cell, Turn } from "./types";
-import { brickBox, bricksOverlap } from "./world";
+import { brickBox, bricksOverlap } from "../world/world";
 
 /**
  * Where a held brick would go, pure: against the face a player aims at, within their reach, grabbing the stud they

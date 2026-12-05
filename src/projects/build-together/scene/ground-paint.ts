@@ -1,8 +1,8 @@
 import * as THREE from "three/webgpu";
-import { CHUNK_STUDS, type ChunkKey } from "../chunks";
-import { BARE, CHUNK_CELLS } from "../paint";
-import { PALETTE } from "../palette";
-import { DROP_MARGIN, VIEW_DISTANCE } from "../view";
+import { CHUNK_STUDS, type ChunkKey } from "../world/chunks";
+import { BARE, CHUNK_CELLS } from "../building/paint";
+import { PALETTE } from "../building/palette";
+import { DROP_MARGIN, VIEW_DISTANCE } from "../world/view";
 
 /**
  * The ground's colours, for the ground's shader and the real studs to read: one texel a stud cell, in a square

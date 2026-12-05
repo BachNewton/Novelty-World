@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Vec3 } from "./grid";
+import type { Vec3 } from "../building/grid";
 import { lookDirection } from "./look";
 import { ORBIT_DISTANCE, orbitAt, orbitEye, panned, slid, turned, zoomed, type Orbit } from "./orbit";
 

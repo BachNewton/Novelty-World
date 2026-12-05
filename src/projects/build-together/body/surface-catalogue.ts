@@ -1,5 +1,5 @@
 import type { ShapeSurfaces } from "./physics";
-import type { ShapeId } from "./shapes";
+import type { ShapeId } from "../building/shapes";
 
 /** Sub-columns a stud's side is cut into where a shape's model doesn't fill its cells. */
 export const SURFACE_GRID = 8;

@@ -1,5 +1,5 @@
 import type { ListedRoom, Listing } from "@/shared/lib/room-list";
-import { isId, parseWorldListing, type WorldListing, type WorldSummary } from "./protocol";
+import { isId, parseWorldListing, type WorldListing, type WorldSummary } from "../protocol";
 
 /**
  * The lobby's list of worlds, pure: the saved list, read once as the lobby

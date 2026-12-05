@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { keptGraphics, type KeptGraphics } from "./kept";
-import { VIEW_DISTANCE } from "./view";
+import { VIEW_DISTANCE } from "../world/view";
 
 /**
  * The graphics settings, kept on this device for every world: the same defaults on every device, changed in the

@@ -14,11 +14,11 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
-import { brickColumns, SHAPES, type ShapeId } from "../shapes";
-import type { Column, ShapeStuds } from "../studs";
+import { brickColumns, SHAPES, type ShapeId } from "../building/shapes";
+import type { Column, ShapeStuds } from "../building/studs";
 import { firstHit, inModel, kitModel as model, LAYER, PITCH } from "./kit-model";
 
-const OUT = join(dirname(fileURLToPath(import.meta.url)), "../stud-catalogue.ts");
+const OUT = join(dirname(fileURLToPath(import.meta.url)), "../building/stud-catalogue.ts");
 
 /** How far off a height still counts as at it: far under any feature of the models, far over their rounding. */
 const EPSILON = 0.001;

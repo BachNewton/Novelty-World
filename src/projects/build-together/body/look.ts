@@ -1,4 +1,4 @@
-import type { Vec3 } from "./grid";
+import type { Vec3 } from "../building/grid";
 
 /**
  * Which way a player looks, pure. `yaw` 0 looks toward −z, and a growing yaw turns the view left (anticlockwise

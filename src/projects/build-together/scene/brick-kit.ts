@@ -1,10 +1,10 @@
 import * as THREE from "three/webgpu";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { vec4 } from "three/tsl";
-import { MODEL_SCALE } from "../grid";
-import { MATERIALS, type Material } from "../material";
+import { MODEL_SCALE } from "../building/grid";
+import { MATERIALS, type Material } from "../building/material";
 import { takesNoTint } from "./cascades";
-import { SHAPES, type ShapeId } from "../shapes";
+import { SHAPES, type ShapeId } from "../building/shapes";
 
 const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];
 

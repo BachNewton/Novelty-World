@@ -1,4 +1,4 @@
-// e2e-covers: src/projects/build-together/{session,use-world-session,protocol,api,server,memory-store,world,world-list,input}.ts src/projects/build-together/scene/{game-view,players,figure}.ts src/projects/build-together/components/{build-together,lobby,game}.tsx src/app/api/build-together/route.ts
+// e2e-covers: src/projects/build-together/{protocol,server,memory-store}.ts src/projects/build-together/world/{session,use-world-session,api,world,world-list}.ts src/projects/build-together/input/input.ts src/projects/build-together/scene/{game-view,players,figure}.ts src/projects/build-together/components/{build-together,lobby,game}.tsx src/app/api/build-together/route.ts
 import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./test";
 import { localRoomList } from "./relay";

@@ -1,4 +1,4 @@
-import type { Vec3 } from "./grid";
+import type { Vec3 } from "../building/grid";
 
 /**
  * The time of day, pure: every player in every world sees the same moment, worked out from the wall clock, so nothing

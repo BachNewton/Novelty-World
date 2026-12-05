@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import { Fn, cameraProjectionMatrix, cross, dot, float, floor, fract, fwidth, length, max, mix, modelViewMatrix, normalize, positionLocal, select, smoothstep, sqrt, uniform, vec3, vec4 } from "three/tsl";
-import type { Lighting, Rgb } from "../time-of-day";
+import type { Lighting, Rgb } from "./time-of-day";
 
 /**
  * The sky, behind everything, on the far plane: its colour from the horizon up, the sun's disc by day, and by night the moon in its

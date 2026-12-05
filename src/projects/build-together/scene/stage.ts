@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { NOON_LIGHT, lightingAt, type Lighting, type Moment } from "../time-of-day";
-import { FAR } from "../view";
+import { NOON_LIGHT, lightingAt, type Lighting, type Moment } from "./time-of-day";
+import { FAR } from "../world/view";
 import { CascadedShadow, SEE_THROUGH_LAYER } from "./cascades";
 import { Sky, setSrgb } from "./sky";
 

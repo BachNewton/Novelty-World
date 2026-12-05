@@ -1,7 +1,7 @@
 import { SHAPES, turnColumn } from "./shapes";
 import { SHAPE_STUDS } from "./stud-catalogue";
 import type { Brick } from "./types";
-import { brickBox, columnKey, type Box } from "./world";
+import { brickBox, columnKey, type Box } from "../world/world";
 
 /**
  * How bricks hold together, pure: by their studs, as the toy's do. A brick holds on to another where one sits on the

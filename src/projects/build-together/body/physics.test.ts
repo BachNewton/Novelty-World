@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { PLATE, STUD } from "./grid";
+import { PLATE, STUD } from "../building/grid";
 import { BODY_WIDTH, JUMP_SPEED, WALK_SPEED, fillsOf, freeBody, stepBody, type Body, type FillOf } from "./physics";
-import type { ShapeId } from "./shapes";
-import type { Turn } from "./types";
+import type { ShapeId } from "../building/shapes";
+import type { Turn } from "../building/types";
 
 const DT = 1 / 60;
 

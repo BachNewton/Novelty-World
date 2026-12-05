@@ -1,4 +1,4 @@
-import type { Vec3 } from "./grid";
+import type { Vec3 } from "../building/grid";
 import { lookDirection, type Look } from "./look";
 import { LOWEST_EYE } from "./orbit";
 

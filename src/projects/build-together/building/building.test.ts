@@ -4,7 +4,7 @@ import { cellBeside, PLATE, STUD, type Vec3 } from "./grid";
 import { brickColumns, type ShapeId } from "./shapes";
 import type { Shown } from "./studs";
 import type { Brick, Turn } from "./types";
-import { brickInBox, type Box } from "./world";
+import { brickInBox, type Box } from "../world/world";
 
 const held = (shape: ShapeId, turn: Turn = 0): Held => ({ shape, turn, color: 0, material: 0 });
 const BRICK = held("brick-1x1");

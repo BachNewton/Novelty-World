@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ListedRoom } from "@/shared/lib/room-list";
-import type { WorldSummary, WorldTally } from "./protocol";
+import type { WorldSummary, WorldTally } from "../protocol";
 import { lobbyWorlds, readListings, remember, worldListing } from "./world-list";
 
 const CASTLE = "00000000-0000-4000-8000-000000000001";

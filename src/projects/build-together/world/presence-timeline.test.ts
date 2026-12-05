@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PRESENCE_INTERVAL_MS, type Presence } from "./protocol";
+import { PRESENCE_INTERVAL_MS, type Presence } from "../protocol";
 import { PLAYBACK_DELAY_MS, PresenceTimeline } from "./presence-timeline";
 
 const STANDING: Presence = {

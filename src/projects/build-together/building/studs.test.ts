@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ShapeId } from "./shapes";
 import { connected, cutOffWithout, holdsOn, type Shown } from "./studs";
 import type { Brick, Turn } from "./types";
-import { brickInBox, type Box } from "./world";
+import { brickInBox, type Box } from "../world/world";
 
 let ids = 0;
 function brick(shape: ShapeId, x: number, y: number, z: number, turn: Turn = 0): Brick {

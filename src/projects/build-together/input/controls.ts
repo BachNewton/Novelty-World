@@ -1,6 +1,6 @@
 import type { Binding } from "@/shared/components/prompts";
 import { isDrag } from "@/shared/lib/input";
-import type { ColorMove } from "./color-grid";
+import type { ColorMove } from "../building/color-grid";
 
 /**
  * The game's controls, pure: what each key, mouse button and pad button does in each mode, for the input to act

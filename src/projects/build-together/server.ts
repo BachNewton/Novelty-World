@@ -13,10 +13,10 @@ import {
   type WorldSummary,
   type WorldTally,
 } from "./protocol";
-import type { ChunkKey } from "./chunks";
-import type { Stroke } from "./paint";
-import type { Brick } from "./types";
-import type { PaintChange, SavedChange } from "./world";
+import type { ChunkKey } from "./world/chunks";
+import type { Stroke } from "./building/paint";
+import type { Brick } from "./building/types";
+import type { PaintChange, SavedChange } from "./world/world";
 
 /**
  * Where worlds are kept, as the route sees it: Supabase in production

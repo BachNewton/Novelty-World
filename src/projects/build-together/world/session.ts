@@ -3,7 +3,7 @@ import type { PlayerProfile } from "@/shared/lib/profile";
 import { changesSince, fetchApi, findWorld, isNoWorld, loadChunks, sendChange, type WorldApi } from "./api";
 import { CHUNK_STUDS, chunksAround, type ChunkKey } from "./chunks";
 import { DROP_MARGIN } from "./view";
-import { strokeChunks, type BrushSize, type GroundCell, type Stroke } from "./paint";
+import { strokeChunks, type BrushSize, type GroundCell, type Stroke } from "../building/paint";
 import {
   GAME,
   MAX_LOAD_CHUNKS,
@@ -19,7 +19,7 @@ import {
   type Presence,
   type Request,
   type WorldTally,
-} from "./protocol";
+} from "../protocol";
 import {
   BrickWorld,
   type BrickDiff,

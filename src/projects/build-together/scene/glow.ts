@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import { themeColor } from "@/shared/lib/three/theme-color";
-import { brickPlacement } from "../grid";
-import type { Brick } from "../types";
+import { brickPlacement } from "../building/grid";
+import type { Brick } from "../building/types";
 import type { BrickKit } from "./brick-kit";
 
 /** How much of the glow's colour is added to the brick's, as a share of its own colour under the same light. */

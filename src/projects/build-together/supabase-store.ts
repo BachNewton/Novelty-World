@@ -1,10 +1,10 @@
 import type { createAdminClient } from "@/shared/lib/supabase/server-admin";
-import { chunkOf } from "./chunks";
-import { BARE, colorCode, strokeRuns } from "./paint";
+import { chunkOf } from "./world/chunks";
+import { BARE, colorCode, strokeRuns } from "./building/paint";
 import { isRecord, parseBrick, parseChunkPaint, parseSavedChange, parseWorldTally, type WorldSummary, type WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
-import { brickColumns } from "./shapes";
-import { brickBox, chunksReaching, columnKey, isPaintChange, type SavedChange } from "./world";
+import { brickColumns } from "./building/shapes";
+import { brickBox, chunksReaching, columnKey, isPaintChange, type SavedChange } from "./world/world";
 
 /** The world store on Supabase (`supabase/build-together.sql`), with the service role: server code only. */
 

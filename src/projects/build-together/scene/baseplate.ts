@@ -47,10 +47,10 @@ import {
   vec4,
   viewZToPerspectiveDepth,
 } from "three/tsl";
-import { PLATE, STUD } from "../grid";
-import { measureStud, shadowsReachTheNextCellAtMost, type RingNormal, type StudProfile } from "../stud-field";
-import { LOWEST_LIGHT } from "../time-of-day";
-import { GROUND_REACH } from "../view";
+import { PLATE, STUD } from "../building/grid";
+import { measureStud, shadowsReachTheNextCellAtMost, type RingNormal, type StudProfile } from "./stud-field";
+import { LOWEST_LIGHT } from "./time-of-day";
+import { GROUND_REACH } from "../world/view";
 import type { BrickKit } from "./brick-kit";
 import { RING, type GroundPaint } from "./ground-paint";
 

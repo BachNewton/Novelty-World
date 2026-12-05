@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
-import { CHUNK_STUDS, type ChunkKey } from "../chunks";
-import { STUD } from "../grid";
-import { DROP_MARGIN } from "../view";
+import { CHUNK_STUDS, type ChunkKey } from "../world/chunks";
+import { STUD } from "../building/grid";
+import { DROP_MARGIN } from "../world/view";
 
 /**
  * The debug overlay of the chunks held, on the ground: each chunk the client holds outlined, in blue once loaded,

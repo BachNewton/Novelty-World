@@ -11,7 +11,7 @@ import {
   type Request,
   type SinceResponse,
   type WorldSummary,
-} from "./protocol";
+} from "../protocol";
 import type { SavedChange } from "./world";
 
 /**
