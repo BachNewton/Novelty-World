@@ -8,13 +8,16 @@
 //   npx tsx src/projects/build-together/tools/generate-world.ts write  [--bricks N] [--seed S] [--name NAME]
 //   npx tsx src/projects/build-together/tools/generate-world.ts verify [--bricks N] [--seed S] [--name NAME]
 //   npx tsx src/projects/build-together/tools/generate-world.ts delete [--bricks N] [--name NAME]
+//   npx tsx src/projects/build-together/tools/generate-world.ts floating [--bricks N] [--name NAME | --world ID]
 //
 // `plan` builds the city in memory and reports it, touching nothing. `size` reports the database's size and the
 // game's tables'. `write` makes the world (named "Stress test 50k" for 50,000 bricks by default) and places every
 // brick, in batches that each commit whole; run again after a failure, it resumes, since a brick id placed before is
 // refused as a duplicate and skipped. A placement that removed anything (an overlap) stops the batch and rolls it
 // back. `verify` loads chunks through `build_together_load` and holds them, the tally and the log to the city.
-// `delete` deletes the world through `build_together_delete`, as the lobby does.
+// `delete` deletes the world through `build_together_delete`, as the lobby does. `floating` reads any world's bricks
+// (by name, or by id with `--world`), changing nothing, and reports those not connected to the ground; `verify` ends
+// with it too.
 //
 // It reaches the database with `psql` on the aws-1-eu-north-1 pooler, keyed by `.env.local`.
 
@@ -29,7 +32,8 @@ import { normalizeWorldName, parseBrick } from "../protocol";
 import { brickColumns, type ShapeId } from "../shapes";
 import type { Brick } from "../types";
 import { LOAD_RADIUS } from "../view";
-import { brickBox, chunksReaching, columnKey } from "../world";
+import { floating } from "../studs";
+import { brickBox, chunksReaching, columnKey, SpatialIndex } from "../world";
 import { buildCity } from "./city";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -183,6 +187,20 @@ function verify(bricks: Brick[]): void {
   console.log(`Loaded chunks ${asked.join(" ")} through build_together_load: ${loaded.bricks.length} bricks, tally ${JSON.stringify(loaded.tally)}`);
   if (problems.length > 0) throw new Error(`generate-world: ${name} doesn't match:\n${problems.slice(0, 20).join("\n")}`);
   console.log(`Verified ${name} (${world.id}): ${bricks.length} bricks, changes 1 to ${bricks.length} with none removing, and the loaded chunks brick for brick.`);
+  reportFloating(world.id);
+}
+
+/** Reports the bricks of the world `id` not connected to the ground, reading it whole and changing nothing. */
+function reportFloating(id: string): void {
+  const rows = JSON.parse(
+    psql("select coalesce(json_agg(to_jsonb(b) - 'world_id' - 'columns' - 'plates' - 'chunk'), '[]') from build_together_bricks b where world_id = :'id';", { id }),
+  ) as unknown[];
+  const index = new SpatialIndex();
+  const bricks = rows.map((raw) => parseBrick(raw) ?? fail(`generate-world: the world holds a malformed brick ${JSON.stringify(raw)}`));
+  for (const b of bricks) index.add(b);
+  const found = floating(bricks, (box) => index.inBox(box));
+  console.log(`${found.length} of ${bricks.length} bricks in ${id} are not connected to the ground.`);
+  for (const b of found.slice(0, 20)) console.log(`  ${b.id} ${b.shape} at x ${b.x}, y ${b.y}, z ${b.z}`);
 }
 
 function size(): void {
@@ -219,6 +237,9 @@ switch (command) {
     console.log(`Deleted ${name} (${world.id}): ${psql("select build_together_delete(:'id');", { id: world.id })}`);
     break;
   }
+  case "floating":
+    reportFloating(flags.world ?? findWorld()?.id ?? fail(`generate-world: no world ${name}`));
+    break;
   default:
-    throw new Error(`generate-world: no command ${command}; plan, size, write, verify or delete`);
+    throw new Error(`generate-world: no command ${command}; plan, size, write, verify, delete or floating`);
 }

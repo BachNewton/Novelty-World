@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
 import { forceWebGL } from "@/shared/lib/three/backend";
-import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
+import { DESIGN_REACH, PLAY_REACH, fits, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../chase";
 import { COLOR_MOVES, actsIn, type Action, type Mode, type View } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
@@ -15,7 +15,7 @@ import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, fillsOf, fr
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
-import { strandedWithout, type BricksIn } from "../studs";
+import { cutOffWithout, type Shown } from "../studs";
 import type { Brick } from "../types";
 import { LOAD_RADIUS, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
@@ -235,7 +235,7 @@ async function build(
   let strokeFrom: GroundCell | null = null;
   let focusedAt: { x: number; z: number } | null = null;
 
-  const bricksIn: BricksIn = (box) => session.world.inBox(box);
+  const shown: Shown = { bricksIn: (box) => session.world.inBox(box), loaded: (box) => session.world.loaded(box) };
   const raycaster = new THREE.Raycaster();
   const pointerAt = new THREE.Vector2();
   const lookingAt = new THREE.Vector3();
@@ -306,7 +306,7 @@ async function build(
     aimed = loaded && view === "first-person" ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
     const held = heldBrick();
-    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, bricksIn, placing);
+    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, shown, placing);
     // Design mode's eraser and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
     // The brush paints the ground, under any brick in the way.
@@ -357,7 +357,8 @@ async function build(
     if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint")) aim(input.pointer(), session.snapshot().loaded);
     switch (action) {
       case "place":
-        if (placing === null) return;
+        // The world may have changed since the ghost was shown: a brick placed into it would remove what it overlaps.
+        if (placing === null || !fits(placing, mode === "play" ? body : null, shown)) return;
         session.place(placing);
         if (mode === "play") self.once("interact-right");
         return;
@@ -365,10 +366,10 @@ async function build(
         if (aimed === null || aimed.brick === null) return;
         const brick = session.world.brick(aimed.brick);
         if (brick === undefined) return;
-        // A brick something holds on to alone stays, and what holds on to it flashes: that has to go first.
-        const stranded = strandedWithout(brick, bricksIn);
-        if (stranded.length > 0) {
-          flash.show(stranded);
+        // A brick that would cut others off from the ground stays, and they flash: they have to go first.
+        const cut = cutOffWithout(brick, shown);
+        if (cut.length > 0) {
+          flash.show(cut);
           return;
         }
         session.remove(brick.id);
