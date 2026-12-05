@@ -16,6 +16,7 @@
 
 #[cfg(test)]
 mod tests;
+mod tree;
 
 use crate::bot::{Bot, BotInput};
 use crate::engine::{Event, EventKind, Game, Move, Options, Phase, Seat};
@@ -62,6 +63,9 @@ pub struct Knobs {
     /// A search's bound: once its rollouts have cost this many rows of the net with a copy still
     /// unscored, it is given up and the first choice played (0: none).
     pub search_rows: u64,
+    /// Choice points a candidate's line: 2 branches again at the searcher's next decision in the
+    /// turn (`tree.rs`); 1 is the flat search.
+    pub tree: u32,
 }
 
 impl Knobs {
@@ -79,6 +83,7 @@ impl Knobs {
             cap: 600,
             turn_searches: 0,
             search_rows: 0,
+            tree: 1,
         }
     }
 
@@ -116,6 +121,7 @@ impl Knobs {
                 "cap" => k.cap = int()? as u32,
                 "turnSearches" => k.turn_searches = value.as_u64().ok_or_else(bad)? as u32,
                 "searchRows" => k.search_rows = value.as_u64().ok_or_else(bad)?,
+                "tree" => k.tree = int().ok().filter(|&n| n <= 2).ok_or_else(bad)? as u32,
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -170,6 +176,11 @@ pub struct Tally {
     pub rows_decision: u64,
     pub rows_rollout: u64,
     pub rows_leaf: u64,
+    /// Under `"tree":2`, first candidates branched at the second level, rolled out flat after a
+    /// move with dice, and rolled out flat for another reason (no second decision, worlds apart).
+    pub tree_branched: u64,
+    pub tree_flat_dice: u64,
+    pub tree_flat: u64,
 }
 
 impl Tally {
@@ -184,6 +195,9 @@ impl Tally {
         self.rows_decision += o.rows_decision;
         self.rows_rollout += o.rows_rollout;
         self.rows_leaf += o.rows_leaf;
+        self.tree_branched += o.tree_branched;
+        self.tree_flat_dice += o.tree_flat_dice;
+        self.tree_flat += o.tree_flat;
     }
 }
 
@@ -431,6 +445,10 @@ impl Bot for LookaheadV1 {
                 .skip(1)
                 .map(|&(_, m, a)| decode(m, a, input.options, me, &owner, &armies)),
         );
+
+        if k.tree > 1 {
+            return tree::search(self, input, &record, log, &candidates, kind, &mut tally);
+        }
 
         // The rollouts, every copy of every candidate side by side.
         let seat = input.seat;
