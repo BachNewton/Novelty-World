@@ -80,7 +80,10 @@ export function measureStud(positions: ArrayLike<number>, normals: ArrayLike<num
   };
 }
 
-/** Whether every stud's shadow on the ground falls within its own cell, so only its own cell's stud can hide a point. */
-export function shadowsKeepToTheirCells(profile: StudProfile, pitch: number, sun: Vec3): boolean {
-  return profile.radius + (profile.top / sun.y) * Math.hypot(sun.x, sun.z) < pitch / 2;
+/**
+ * Whether a light no lower than `lowest` (radians above the horizon) reaches a point of the field past the studs of
+ * no more than the cell next to its own, each way: its ray climbs out of the studs' height within a cell's width.
+ */
+export function shadowsReachTheNextCellAtMost(profile: StudProfile, pitch: number, lowest: number): boolean {
+  return profile.top / Math.tan(lowest) < pitch;
 }

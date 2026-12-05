@@ -19,6 +19,7 @@ import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
 import { cutOffWithout, type Shown } from "../studs";
 import type { Brick } from "../types";
+import { fixedMoment, momentAt, type Moment } from "../time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
 import { MATERIALS } from "../material";
@@ -32,7 +33,7 @@ import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
 import { BrickFlash, BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
-import { SUN_FROM, Stage, type Backend, type Drawn } from "./stage";
+import { Stage, type Backend, type Drawn } from "./stage";
 import { SEE_THROUGH_LAYER } from "./cascades";
 
 /**
@@ -63,6 +64,8 @@ export interface GameProbe {
   backend(): Backend;
   /** What the last frame drew, as the renderer counts it, shadows included: draw calls and triangles, and the shadow passes' share. */
   drawn(): Drawn & { shadows: Drawn };
+  /** The moment the last frame was lit for, where its shadow-casting light shone from and how strongly, and how many times that light has turned. */
+  light(): { moment: Moment; from: "sun" | "moon"; direction: { x: number; y: number; z: number }; strength: number; turns: number };
   /** Bricks drawn. */
   bricks(): number;
   /** The world's first chunks have loaded and the player is in it. */
@@ -157,7 +160,9 @@ export async function createGameView(
   options: GameViewOptions,
 ): Promise<GameView> {
   const { events } = options;
-  const stage = new Stage(container, events.onFailure, await forceWebGL());
+  // The address can hold the time still, for looking at the light (`?time=`, `?moon=`); otherwise it is the wall clock's.
+  const held = fixedMoment(window.location.search);
+  const stage = new Stage(container, events.onFailure, await forceWebGL(), () => held ?? momentAt(Date.now()));
   const characters = new CharacterLibrary();
   let kit: BrickKit | null = null;
   try {
@@ -186,7 +191,8 @@ async function build(
   const flash = new BrickFlash(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
-  const baseplate = new Baseplate(kit, groundPaint, SUN_FROM);
+  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection);
+  stage.onLightTurn(() => baseplate.bake(stage.renderer));
   const brushOutline = new BrushOutline();
   const chunkOutlines = new ChunkOutlines();
   const players = new RemotePlayers(kit, characters);
@@ -652,6 +658,10 @@ async function build(
     frames: () => stage.frames,
     backend: () => stage.backend,
     drawn: () => stage.drawn,
+    light: () => {
+      const { moment, lighting, turns } = stage.lighting;
+      return { moment, from: lighting.key.from, direction: lighting.key.direction, strength: lighting.key.strength, turns };
+    },
     bricks: () => layer.size,
     ready: () => session.snapshot().loaded && stage.frames > 0,
     mode: () => mode,

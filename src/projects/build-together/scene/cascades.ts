@@ -175,8 +175,8 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
   private readonly tints: TintShadow[];
 
   /**
-   * `toSun`, the sun's direction; `boxes`, smallest first, each a light whose shadow camera is its box; `blend`, the
-   * part of each box's half-width, at its edge, over which it hands over to the next.
+   * `toSun`, the sun's direction, read as it changes; `boxes`, smallest first, each a light whose shadow camera is its
+   * box; `blend`, the part of each box's half-width, at its edge, over which it hands over to the next.
    */
   constructor(
     sun: THREE.DirectionalLight,
@@ -191,7 +191,7 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
     // since only faces seen are drawn, and against the sun.
     const face = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
     const seen = select(dot(face, cameraPosition.sub(positionWorld)).lessThan(0), float(-1), float(1));
-    const facing = dot(face, vec3(toSun.x, toSun.y, toSun.z)).mul(seen).toVar();
+    const facing = dot(face, uniform(toSun)).mul(seen).toVar();
     const slope = min(sqrt(max(float(1).sub(facing.mul(facing)), 0)).div(max(abs(facing), 1e-3)), STEEPEST);
     const texels = select(facing.greaterThan(SQUARELY), float(TOWARD), slope.mul(AWAY_SLOPE).add(AWAY).negate());
     this.tints = boxes.map((box) => {
