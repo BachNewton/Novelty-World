@@ -1,5 +1,6 @@
 import type { ChunkKey } from "./chunks";
 import { brushSquare, decodeCells, isBrushSize, strokeChunks, type ChunkPaint, type GroundCell, type Stroke } from "./paint";
+import { parseMaterial } from "./material";
 import { isPaletteIndex } from "./palette";
 import { isShapeId } from "./shapes";
 import type { Brick, Turn } from "./types";
@@ -84,14 +85,16 @@ export function normalizeWorldName(value: unknown): string | null {
   return name;
 }
 
-/** A brick, rebuilt from only its known fields, or null if any is wrong. */
+/** A brick, rebuilt from only its known fields, or null if any is wrong. One without a material is solid. */
 export function parseBrick(value: unknown): Brick | null {
   if (!isRecord(value)) return null;
   const { id, shape, x, y, z, turn, color } = value;
   if (!isId(id) || typeof shape !== "string" || !isShapeId(shape)) return null;
   if (!isCoord(x) || !isCoord(y) || y < 0 || !isCoord(z) || !isTurn(turn)) return null;
   if (typeof color !== "number" || !isPaletteIndex(color)) return null;
-  return { id, shape, x, y, z, turn, color };
+  const material = parseMaterial(value.material);
+  if (material === null) return null;
+  return { id, shape, x, y, z, turn, color, material };
 }
 
 function parseSeq(value: unknown): number | null {
@@ -352,8 +355,8 @@ function parseGhost(value: unknown): GhostBrick | null {
   // A ghost is a brick without its id: check it as one under a stand-in id.
   const brick = isRecord(value) ? parseBrick({ ...value, id: "00000000-0000-0000-0000-000000000000" }) : null;
   if (brick === null) return null;
-  const { shape, x, y, z, turn, color } = brick;
-  return { shape, x, y, z, turn, color };
+  const { shape, x, y, z, turn, color, material } = brick;
+  return { shape, x, y, z, turn, color, material };
 }
 
 function isGait(value: unknown): value is Gait {

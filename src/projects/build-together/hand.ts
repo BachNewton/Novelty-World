@@ -8,12 +8,13 @@ import type { Tool } from "./controls";
 import { keptHand, type KeptHand } from "./kept";
 import { BRUSH_SIZES, type BrushSize } from "./paint";
 import { moveColor, type ColorMove } from "./color-grid";
+import { MATERIALS, nextMaterial, type Material } from "./material";
 import { colorIndex } from "./palette";
 import { SHAPES, type ShapeId } from "./shapes";
 
 /**
  * What this player has chosen, kept in this browser: their character, and the brick in hand: the hotbar's shapes,
- * which slot is held (or none, Play mode's open hand), the colour and the turn, and Design mode's tool and brush size. The brush paints in the colour
+ * which slot is held (or none, Play mode's open hand), the colour, the material and the turn, and Design mode's tool and brush size. The brush paints in the colour
  * held.
  */
 
@@ -42,6 +43,7 @@ interface HandState {
   /** Play mode's open hand, left of the hotbar's first slot: no brick held, `slot` the one taken up again. */
   open: boolean;
   color: number;
+  material: Material;
   turn: Held["turn"];
   tool: Tool;
   brush: BrushSize;
@@ -56,6 +58,9 @@ interface HandState {
   setColor(color: number): void;
   /** Moves the colour held round the palette's grid. */
   moveColor(move: ColorMove): void;
+  setMaterial(material: Material): void;
+  /** Steps the material held to the next, wrapping. */
+  stepMaterial(): void;
   turnHeld(): void;
   setTool(tool: Tool): void;
   /** Takes up the brush, or puts it down for the place tool. */
@@ -80,6 +85,7 @@ export const useHand = create<HandState>()(
       slot: 0,
       open: false,
       color: colorIndex("Red"),
+      material: MATERIALS.solid,
       turn: 0,
       tool: "place",
       brush: 4,
@@ -104,6 +110,8 @@ export const useHand = create<HandState>()(
         }),
       setColor: (color) => set({ color }),
       moveColor: (move) => set((s) => ({ color: moveColor(s.color, move) })),
+      setMaterial: (material) => set({ material }),
+      stepMaterial: () => set((s) => ({ material: nextMaterial(s.material) })),
       turnHeld: () => set((s) => ({ turn: nextTurn(s.turn) })),
       setTool: (tool) => set({ tool }),
       toggleBrush: () => set((s) => ({ tool: s.tool === "paint" ? "place" : "paint" })),
@@ -125,13 +133,13 @@ export const useHand = create<HandState>()(
       },
       // Each part kept is checked as it is read back: one that isn't what it should be is the default's, and the rest is kept.
       merge: (kept, current) => ({ ...current, ...keptHand(kept, current) }),
-      partialize: ({ character, slots, slot, open, color, turn, tool, brush }): KeptHand => ({ character, slots, slot, open, color, turn, tool, brush }),
+      partialize: ({ character, slots, slot, open, color, material, turn, tool, brush }): KeptHand => ({ character, slots, slot, open, color, material, turn, tool, brush }),
     },
   ),
 );
 
 /** The brick in hand now, or null for an open hand. */
 export function heldBrick(): Held | null {
-  const { slots, slot, open, color, turn } = useHand.getState();
-  return open ? null : { shape: slots[slot], color, turn };
+  const { slots, slot, open, color, material, turn } = useHand.getState();
+  return open ? null : { shape: slots[slot], color, material, turn };
 }

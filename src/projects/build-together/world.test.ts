@@ -10,7 +10,7 @@ import { brickBox, bricksOverlap, BrickWorld, chunksReaching, SpatialIndex, type
 let next = 0;
 function brick(x: number, y: number, z: number, shape: ShapeId = "brick-2x4", turn: Turn = 0): Brick {
   next += 1;
-  return { id: `00000000-0000-0000-0000-${String(next).padStart(12, "0")}`, shape, x, y, z, turn, color: 0 };
+  return { id: `00000000-0000-0000-0000-${String(next).padStart(12, "0")}`, shape, x, y, z, turn, color: 0, material: 0 };
 }
 
 const place = (seq: number, b: Brick, removed: string[] = []): SavedChange => ({ seq, placed: b, removed });

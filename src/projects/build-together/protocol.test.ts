@@ -2,9 +2,20 @@ import { describe, expect, it } from "vitest";
 import { MAX_COORD, MAX_STAMPS, MAX_WORLD_NAME, normalizeWorldName, parsePresence, parseRequest, parseSavedChange } from "./protocol";
 
 const WORLD = "11111111-2222-4333-8444-555555555555";
-const BRICK = { id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", shape: "brick-2x4", x: 0, y: 0, z: 0, turn: 0, color: 0 };
+const BRICK = { id: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", shape: "brick-2x4", x: 0, y: 0, z: 0, turn: 0, color: 0, material: 1 };
 
 const placing = (brick: unknown) => parseRequest({ op: "place", world: WORLD, brick });
+const PRESENCE = {
+  mode: "play",
+  character: "character-a",
+  position: { x: 1, y: 2, z: 3 },
+  facing: 0,
+  gait: "walk",
+  grounded: true,
+  look: { yaw: 0, pitch: 0 },
+  aim: null,
+  ghost: { shape: "plate-1x1", x: 0, y: 0, z: 0, turn: 0, color: 0, material: 1 },
+};
 
 describe("a placed brick from a browser", () => {
   it("is rebuilt from its known fields only", () => {
@@ -25,9 +36,24 @@ describe("a placed brick from a browser", () => {
       { shape: "brick-3x3" },
       { id: "not-a-uuid" },
       { id: BRICK.id.toUpperCase() },
+      { material: 2 },
+      { material: -1 },
+      { material: "see-through" },
+      { material: null },
     ]) {
       expect(placing({ ...BRICK, ...bad })).toBeNull();
     }
+  });
+});
+
+describe("a brick without a material", () => {
+  const { material: _, ...older } = BRICK;
+
+  it("is solid, from a browser, a saved change or a ghost, as every brick from before materials is", () => {
+    expect(placing(older)).toEqual({ op: "place", world: WORLD, brick: { ...older, material: 0 } });
+    expect(parseSavedChange({ seq: 3, placed: older, removed: [] })).toEqual({ seq: 3, placed: { ...older, material: 0 }, removed: [] });
+    const { id: __, ...ghost } = older;
+    expect(parsePresence({ ...PRESENCE, ghost })?.ghost).toEqual({ ...ghost, material: 0 });
   });
 });
 
@@ -95,17 +121,7 @@ describe("a stroke of paint from a browser", () => {
 
 describe("presence", () => {
   it("is refused with a non-finite number anywhere in it, or a gait there is no clip for", () => {
-    const presence = {
-      mode: "play",
-      character: "character-a",
-      position: { x: 1, y: 2, z: 3 },
-      facing: 0,
-      gait: "walk",
-      grounded: true,
-      look: { yaw: 0, pitch: 0 },
-      aim: null,
-      ghost: { shape: "plate-1x1", x: 0, y: 0, z: 0, turn: 0, color: 0 },
-    };
+    const presence = PRESENCE;
     expect(parsePresence(presence)).toEqual(presence);
     expect(parsePresence({ ...presence, look: { yaw: Infinity, pitch: 0 } })).toBeNull();
     expect(parsePresence({ ...presence, aim: { x: 0, y: Number.NaN, z: 0 } })).toBeNull();

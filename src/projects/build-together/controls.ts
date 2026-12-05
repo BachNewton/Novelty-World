@@ -29,6 +29,8 @@ export type Action =
   | "remove"
   | "eyedropper"
   | "turn"
+  /** The material held steps to the next: solid, see-through. */
+  | "material"
   | "mode"
   | "picker"
   | "menu"
@@ -68,6 +70,7 @@ export const BINDINGS = {
   remove: { pad: "LB", key: null, fills: false },
   eyedropper: { pad: "X", key: "F", fills: false },
   turn: { pad: "B", key: "Q", fills: false },
+  material: { pad: null, key: "G", fills: false },
   mode: { pad: "View", key: "Tab", fills: false },
   picker: { pad: "Y", key: "E", fills: false },
   menu: { pad: "Menu", key: "Esc", fills: false },
@@ -90,6 +93,7 @@ export const MOUSE = { place: "left", remove: "right", paint: "left" } as const;
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyQ: "turn",
+  KeyG: "material",
   Tab: "mode",
   Escape: "menu",
   KeyF: "eyedropper",

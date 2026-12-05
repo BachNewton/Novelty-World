@@ -6,7 +6,7 @@ import { brickInBox, type Box } from "./world";
 
 let ids = 0;
 function brick(shape: ShapeId, x: number, y: number, z: number, turn: Turn = 0): Brick {
-  return { id: `b${ids++}`, shape, turn, x, y, z, color: 0 };
+  return { id: `b${ids++}`, shape, turn, x, y, z, color: 0, material: 0 };
 }
 const among = (bricks: Brick[]) => (box: Box) => bricks.filter((b) => brickInBox(b, box));
 

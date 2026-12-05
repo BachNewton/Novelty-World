@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { Fn, abs, cameraPosition, clamp, cross, dFdx, dFdy, dot, float, lightShadowMatrix, max, min, mix, normalize, positionWorld, select, shadow, shadowPositionWorld, sqrt, vec3, vec4 } from "three/tsl";
+import { Fn, abs, cameraPosition, clamp, cross, depth, dFdx, dFdy, diffuseColor, dot, float, frontFacing, lightShadowMatrix, max, min, mix, normalWorld, normalize, positionWorld, select, shadow, shadowPositionWorld, sqrt, texture, uniform, vec2, vec3, vec4 } from "three/tsl";
 
 /**
  * How far, in texels of the map looked up, a point's depth is pushed before it is compared. The map holds only the
@@ -19,6 +19,119 @@ const STEEPEST = 20;
 // Three's declarations leave the kind of a shadow's value, and of the point it is looked up at, unknown.
 const shadowValue = (node: THREE.Node) => node as unknown as THREE.Node<"float">;
 const lookedUpAt = shadowPositionWorld as unknown as THREE.Node<"vec3">;
+// Nor the kind of the light a tint map passes, which its own setup gives.
+const tintValue = (node: THREE.Node) => node as unknown as THREE.Node<"vec3">;
+
+/** The layer of what is see-through: drawn by the view's camera, and into the sun's tint maps but never its depth maps. */
+export const SEE_THROUGH_LAYER = 2;
+
+/** Materials that take no tint from the tint maps: see-through ones, which would tint themselves (below). */
+const untinted = new WeakSet<THREE.Material>();
+
+/** A see-through material takes the sun's shadows from what is solid, and no tint, not even from other see-through bricks. */
+export function takesNoTint(material: THREE.Material): void {
+  untinted.add(material);
+}
+
+/**
+ * The light that passes through see-through bricks to a point, for one box of the sun's shadow: a map of its own,
+ * drawn from the box's own camera so its texels lie on the depth map's, of only what is on the see-through layer.
+ * Each texel holds the product of the colours of every see-through brick its ray passes through (each brick once,
+ * on the face where the ray leaves it), so light through red glass and then blue is red times blue, and the depth
+ * where the ray first enters one, nearest the sun. Both are order-independent, multiplying and taking the least, so
+ * no brick is ever sorted. A point deeper than that, behind see-through bricks from the sun, takes their colour; a
+ * point in front of them takes full light. The map holds no solid brick: a point behind both is in the depth map's
+ * shadow, which the tint multiplies, so nothing solid lets tinted light through.
+ *
+ * The depth is the entry's, not the exit's, so what stands inside a see-through brick's box (the studs of the brick
+ * under it) is behind it. A see-through brick's own faces meet their own entry, so its material takes no tint.
+ */
+class TintShadow extends THREE.ShadowNode {
+  declare shadow: THREE.DirectionalLightShadow;
+  declare shadowMap: THREE.RenderTarget | null;
+  private readonly pass = new THREE.NodeMaterial();
+  private tint: THREE.Node<"vec3"> | null = null;
+
+  constructor(
+    box: THREE.DirectionalLight,
+    /** The push of a point's depth, as the box's depth map takes it. */
+    private readonly bias: THREE.Node<"float">,
+    /** Off, the map isn't drawn, and every point takes full light from it. */
+    private readonly on: THREE.UniformNode<"bool", boolean>,
+  ) {
+    const tints = box.shadow.clone();
+    tints.camera.layers.set(SEE_THROUGH_LAYER);
+    super(box, tints);
+    // Three reads these to give the pass the caster's own colour node (`castShadowNode`) and its shadow side.
+    Object.assign(this.pass, { isShadowPassMaterial: true, name: "Tint", fog: false });
+    // Colours multiply and depths take the least, whatever order the bricks come in, so none is depth-tested.
+    Object.assign(this.pass, {
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.ZeroFactor,
+      blendDst: THREE.SrcColorFactor,
+      blendEquationAlpha: THREE.MinEquation,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneFactor,
+      depthTest: false,
+      depthWrite: false,
+      // Both sides in one draw: the entry is a face turned to the sun, the colour is the face turned away's.
+      forceSinglePass: true,
+    });
+    this.pass.outputNode = vec4(select(frontFacing, vec3(1), diffuseColor.rgb), depth);
+  }
+
+  getShadowMaterial(): THREE.NodeMaterial {
+    return this.pass;
+  }
+
+  setup(builder: THREE.NodeBuilder): THREE.Node<"vec3"> {
+    this.tint ??= this.setupTint(builder);
+    return this.tint;
+  }
+
+  private setupTint(builder: THREE.NodeBuilder): THREE.Node<"vec3"> {
+    const { mapSize, camera } = this.shadow;
+    // Half floats: a depth needs more than a byte, and a product of colours blends in them on every GPU this reaches.
+    const map = new THREE.RenderTarget(mapSize.x, mapSize.y, { type: THREE.HalfFloatType, depthBuffer: false });
+    map.texture.name = "TintMap";
+    map.texture.minFilter = THREE.NearestFilter;
+    map.texture.magFilter = THREE.NearestFilter;
+    map.texture.generateMipmaps = false;
+    this.shadowMap = map;
+    this.shadow.map = map;
+    if (builder.camera === null) throw new Error("build together: a tint map built with no camera");
+    camera.coordinateSystem = builder.camera.coordinateSystem;
+    camera.updateProjectionMatrix();
+    // Looked up where the depth map is, by the box's own matrix, its camera and this one's being one.
+    const at = lightShadowMatrix(this.light).mul(vec4(lookedUpAt.add(normalWorld.mul(float(this.shadow.normalBias))), 1)).xyz;
+    const passed = texture(map.texture, vec2(at.x, at.y.oneMinus())).level(float(0));
+    return select(this.on.and(at.z.add(this.bias).greaterThan(passed.a)), passed.rgb, vec3(1));
+  }
+
+  updateBefore(frame: THREE.NodeFrame): boolean | undefined {
+    return this.on.value ? super.updateBefore(frame) : undefined;
+  }
+
+  /** The map starts each frame as full light, at the far end of the box: white, and the greatest depth. */
+  renderShadow(frame: THREE.NodeFrame): void {
+    const { renderer } = frame;
+    if (renderer === null) throw new Error("build together: a tint map drawn with no renderer");
+    renderer.setClearColor(0xffffff, 1);
+    // This pass is the one light passes through (three's "transmitted" shadow, which it asks for wherever a caster
+    // gives its colour); the depth maps, built with it off, never sample a colour.
+    const transmitted = renderer.shadowMap.transmitted;
+    renderer.shadowMap.transmitted = true;
+    // Three's declarations leave out the shadow node's own pass, which this one only starts white.
+    (THREE.ShadowNode.prototype as unknown as { renderShadow(this: THREE.ShadowNode, frame: THREE.NodeFrame): void }).renderShadow.call(this, frame);
+    renderer.shadowMap.transmitted = transmitted;
+  }
+
+  dispose(): void {
+    this.pass.dispose();
+    super.dispose();
+  }
+}
 
 /**
  * The sun's shadow in levels of detail: boxes nested round one point, each with a shadow map of its own, so its
@@ -32,6 +145,9 @@ const lookedUpAt = shadowPositionWorld as unknown as THREE.Node<"vec3">;
  */
 export class CascadedShadow extends THREE.ShadowBaseNode {
   private readonly maps: THREE.ShadowNode[];
+  private readonly tints: TintShadow[];
+  /** Whether the tint maps are drawn and looked up: off, see-through bricks are in no map at all and light passes them. */
+  private readonly tinting = uniform(false);
 
   /**
    * `toSun`, the sun's direction; `boxes`, smallest first, each a light whose shadow camera is its box; `blend`, the
@@ -53,13 +169,20 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
     const facing = dot(face, vec3(toSun.x, toSun.y, toSun.z)).mul(seen).toVar();
     const slope = min(sqrt(max(float(1).sub(facing.mul(facing)), 0)).div(max(abs(facing), 1e-3)), STEEPEST);
     const texels = select(facing.greaterThan(SQUARELY), float(TOWARD), slope.mul(AWAY_SLOPE).add(AWAY).negate());
-    for (const box of boxes) {
+    this.tints = boxes.map((box) => {
       const camera = box.shadow.camera;
       const texel = (camera.right - camera.left) / box.shadow.mapSize.x;
       // In the map's depth, which runs from its near plane to its far one. Three's declarations don't name it.
-      Object.assign(box.shadow, { biasNode: texels.mul(texel / (camera.far - camera.near)) });
-    }
+      const bias = texels.mul(texel / (camera.far - camera.near));
+      Object.assign(box.shadow, { biasNode: bias });
+      return new TintShadow(box, bias, this.tinting);
+    });
     this.maps = boxes.map((box) => shadow(box, box.shadow));
+  }
+
+  /** Whether light through see-through bricks takes their colour; off, it passes them as if they weren't there. */
+  set coloured(on: boolean) {
+    this.tinting.value = on;
   }
 
   setup(builder: THREE.NodeBuilder): THREE.Node {
@@ -68,22 +191,25 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
     // three calls the hook with the shadow, though its type declarations give it no parameter.
     const received: ((shadow: THREE.Node<"float">) => THREE.Node) | null = (builder.material as Partial<THREE.NodeMaterial>).receivedShadowNode ?? null;
     const beyond = received === null ? float(1) : shadowValue(received(float(1)));
+    // The light a point takes in each box: the depth map's, coloured by what see-through bricks it passed.
+    const tinted = !untinted.has(builder.material);
+    const light = (i: number): THREE.Node<"vec3"> => vec3(shadowValue(this.maps[i])).mul(tinted ? tintValue(this.tints[i]) : vec3(1));
     return Fn(() => {
       this.setupShadowPosition(builder);
-      let shadowed: THREE.Node<"float"> = beyond;
+      let shadowed: THREE.Node<"vec3"> = vec3(beyond);
       for (let i = this.boxes.length - 1; i >= 0; i--) {
         // Where the point lies across the box: 0 at its middle, 1 at its edge, the larger of its two directions.
         const across = lightShadowMatrix(this.boxes[i]).mul(vec4(lookedUpAt, 1)).xy;
         const out = max(abs(across.x.sub(0.5)), abs(across.y.sub(0.5))).mul(2);
         const handOver = clamp(out.sub(1 - this.blend).div(this.blend), 0, 1);
-        shadowed = mix(shadowValue(this.maps[i]), shadowed, handOver);
+        shadowed = mix(light(i), shadowed, handOver);
       }
       return shadowed;
     })();
   }
 
   dispose(): void {
-    for (const map of this.maps) map.dispose();
+    for (const map of [...this.maps, ...this.tints]) map.dispose();
     super.dispose();
   }
 }

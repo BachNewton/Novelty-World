@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef } from "react";
-import { ArrowLeft, Eye, Gauge } from "lucide-react";
+import { ArrowLeft, Eye, Gauge, SunDim } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
+import { cn } from "@/shared/lib/utils";
 import type { InputKind } from "@/shared/lib/input";
 import { useGraphics } from "../graphics";
 import { VIEW_DISTANCE } from "../view";
@@ -18,6 +19,7 @@ export function GraphicsMenu({ input, onBack }: { input: InputKind; onBack: () =
       <div role="dialog" aria-label="Graphics" className="flex w-80 max-w-full flex-col gap-4 rounded-lg border border-border-default bg-surface-secondary p-4">
         <h2 className="text-lg font-bold text-text-primary">Graphics</h2>
         <ViewDistance />
+        <ColouredShadows />
         <Button variant="secondary" data-pad-back="" onClick={onBack}>
           <ArrowLeft aria-hidden className="size-4" />
           Back
@@ -63,5 +65,29 @@ function ViewDistance() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Whether sunlight through see-through bricks takes their colour; off, it passes them and they cast no shadow. */
+function ColouredShadows() {
+  const on = useGraphics((s) => s.colouredShadows);
+  const setColouredShadows = useGraphics((s) => s.setColouredShadows);
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      title="Sunlight through see-through bricks takes their colour, red glass casting red light. Off, it passes them, and they cast no shadow."
+      onClick={() => setColouredShadows(!on)}
+      className="flex items-center justify-between gap-2 rounded-md text-sm"
+    >
+      <span className="flex items-center gap-1.5 font-semibold text-text-primary">
+        <SunDim aria-hidden className="size-4" />
+        Coloured glass shadows
+      </span>
+      <span className={cn("flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors", on ? "bg-brand-orange" : "bg-surface-tertiary")}>
+        <span className={cn("size-5 rounded-full bg-text-primary transition-transform", on && "translate-x-5")} />
+      </span>
+    </button>
   );
 }

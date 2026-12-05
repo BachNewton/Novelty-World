@@ -5,13 +5,13 @@ import { brickColumns, type ShapeId } from "./shapes";
 import type { Brick, Turn } from "./types";
 import { brickInBox, type Box } from "./world";
 
-const held = (shape: ShapeId, turn: Turn = 0): Held => ({ shape, turn, color: 0 });
+const held = (shape: ShapeId, turn: Turn = 0): Held => ({ shape, turn, color: 0, material: 0 });
 const BRICK = held("brick-1x1");
 const UP = { x: 0, y: 1, z: 0 };
 
 const EMPTY = () => [];
 const among = (bricks: Brick[]) => (box: Box) => bricks.filter((brick) => brickInBox(brick, box));
-const standing = (id: string, shape: ShapeId, x: number, z: number, y = 0): Brick => ({ id, shape, turn: 0, color: 0, x, y, z });
+const standing = (id: string, shape: ShapeId, x: number, z: number, y = 0): Brick => ({ id, shape, turn: 0, color: 0, material: 0, x, y, z });
 
 /** A ray meeting a face at a point given in studs across and plates up. */
 const aim = (brick: string | null, x: number, y: number, z: number, normal: Vec3 = UP): Aimed => ({
