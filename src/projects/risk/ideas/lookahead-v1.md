@@ -212,11 +212,6 @@ Removed from here once collected and read. A native-games run's report is its `r
 | Run | Reading | Prediction |
 |---|---|---|
 | 47430890017 | learned-v4's gauntlet, 5 players, train seeds | 24, 26, 27 |
-| 47469331958 | one learned-v3.1 (the crate's stand-in) among four learned-v4, 5 players, fresh seeds (`lk-v4o`), 200 games | 24, 26 |
-| 47469339447 | learned-v4 alone among three learned-v3.1, 4 players (`lk-v4-4`), 400 games | 28 |
-| 47469346371 | alone among five, 6 players (`lk-v4-6`), 402 games | 28 |
-| 47469354912 | one learned-v3.1 among three learned-v4, 4 players (`lk-v4-4o`), 200 games | 28 |
-| 47469363476 | one learned-v3.1 among five learned-v4, 6 players (`lk-v4-6o`), 150 games | 28 |
 | on the laptop | alone among two at 3 players (`lk-v4-3`, 399 games), then one learned-v3.1 among two learned-v4 (`lk-v4-3o`, 201 games) | 28 |
 
 ## The seat: learned-v4
@@ -264,6 +259,8 @@ The first rounds, candidate pairings only (the seat native at 3 and 4 players):
 | 5 players, four learned-v4 against one learned-v3.1, fresh seeds | 47469331958 | 174 of 199 | 87.4% [82.1, 91.3] | 80% | better | 1 |
 | 4 players, alone among three | 47469339447 | 143 of 398 | 35.9% [31.4, 40.8] | 25% | better, +90 Elo a seat | 2 |
 | 6 players, alone among five | 47469346371 | 131 of 369 | 35.5% [30.8, 40.5] | 16.7% | better, +176 Elo a seat | 33 |
+| 4 players, three learned-v4 against one learned-v3.1 | 47469354912 | 170 of 200 | 85.0% [79.4, 89.3] | 75% | better, +110 Elo a seat | 0 |
+| 6 players, five against one | 47469363476 | 137 of 149 | 91.9% [86.5, 95.3] | 83.3% | better, +143 Elo a seat | 1 |
 
 **26 read: failed on its point.** Four against one learned-v3.1 at 5 players, the fresh-seed run and the two gauntlets' first rounds together: 218 of 249, **87.6% [82.9, 91.1]**, where 90% was asked: +98 Elo a seat in numbers, where alone among four the same bot reads +159. The plain bot's gauntlet read 94.2% [89.1, 97.1] at this table with three times the rollouts, so in numbers the rollouts may buy more than they do alone; that is one pair of readings on different seeds.
 
