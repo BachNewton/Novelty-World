@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readSpec, select } from "./affected-e2e-rules.mjs";
+import { basesOf, lastPasses, narrowing, ranWhole, readSpec, select, selectSince } from "./affected-e2e-rules.mjs";
 
 const projects = new Set(["aland-drive", "frogmino"]);
 const SPEC = `import { test } from "./test";
@@ -59,5 +59,79 @@ describe("select", () => {
     });
     expect(select(["e2e/relay.ts"], withHelpers, projects, helpers).runs.map((run) => run.spec)).toEqual(["e2e/aland-drive.spec.ts", "e2e/frogmino-local.spec.ts"]);
     expect(select(["e2e/next-server.ts"], withHelpers, projects, helpers)).toEqual({ all: "e2e/next-server.ts changed" });
+  });
+});
+
+describe("measuring each spec from its last pass", () => {
+  // HEAD's history, newest first: c3 is HEAD, c1 is where the work began (origin/main on main).
+  const ancestors = ["c3", "c2", "c1", "c0"];
+  const fallback = { ref: "origin/main", commit: "c1" };
+  const specs = { "e2e/aland-drive.spec.ts": 'test("drives", async () => {});\n', "e2e/frogmino-local.spec.ts": 'test("plays", async () => {});\n' };
+  const names = Object.keys(specs);
+  const pass = (commit, overrides = {}) => ({
+    kind: "playwright",
+    commit,
+    clean: true,
+    server: "own",
+    interrupted: false,
+    passedSpecs: names,
+    ...overrides,
+  });
+  const basesFrom = (runs) => basesOf(names, lastPasses(runs, ancestors), fallback, ancestors);
+  const commits = (runs) => Object.fromEntries(Object.entries(basesFrom(runs)).map(([spec, base]) => [spec, base.commit]));
+
+  it("counts a clean pass of its own build at a commit in HEAD's history, the nearest one", () => {
+    expect(commits([pass("c3"), pass("c2")])).toEqual({ "e2e/aland-drive.spec.ts": "c3", "e2e/frogmino-local.spec.ts": "c3" });
+    expect(basesFrom([pass("c2")])["e2e/aland-drive.spec.ts"]).toEqual({ commit: "c2", from: "last passed at c2" });
+  });
+
+  it("counts no pass on a dirty tree, against a given server, at a commit outside HEAD's history, or of an interrupted run", () => {
+    const fellBack = { "e2e/aland-drive.spec.ts": "c1", "e2e/frogmino-local.spec.ts": "c1" };
+    expect(commits([pass("c3", { clean: false })])).toEqual(fellBack);
+    expect(commits([pass("c3", { server: "given" })])).toEqual(fellBack);
+    expect(commits([pass("other-branch")])).toEqual(fellBack);
+    expect(commits([pass("c3", { interrupted: true })])).toEqual(fellBack);
+    expect(commits([{ kind: "vitest", commit: "c3", files: {} }])).toEqual(fellBack);
+  });
+
+  it("counts a spec only where it passed: a failed spec in a run proves nothing for it", () => {
+    expect(commits([pass("c3", { passedSpecs: ["e2e/frogmino-local.spec.ts"] })])).toEqual({ "e2e/aland-drive.spec.ts": "c1", "e2e/frogmino-local.spec.ts": "c3" });
+  });
+
+  it("never measures from a pass older than where the work began", () => {
+    expect(commits([pass("c0")])).toEqual({ "e2e/aland-drive.spec.ts": "c1", "e2e/frogmino-local.spec.ts": "c1" });
+  });
+
+  it("runs a spec only for what changed since it passed, and falls back for a spec with no pass", () => {
+    const bases = basesFrom([pass("c2", { passedSpecs: ["e2e/aland-drive.spec.ts"] })]);
+    // Since c1 Frogmino and shared code changed; since c2, only Åland Drive's code.
+    const changes = new Map([
+      ["c2", ["src/projects/aland-drive/car.ts"]],
+      ["c1", ["src/shared/lib/gamepad/pad-focus.ts", "src/projects/aland-drive/car.ts"]],
+    ]);
+    expect(selectSince(bases, changes, specs, projects).groups).toEqual([
+      { from: "last passed at c2", specs: 1, all: null, runs: [{ spec: "e2e/aland-drive.spec.ts", lines: null, why: "src/projects/aland-drive/car.ts changed" }] },
+      {
+        from: "origin/main",
+        specs: 1,
+        all: "src/shared/lib/gamepad/pad-focus.ts changed",
+        runs: [{ spec: "e2e/frogmino-local.spec.ts", lines: null, why: "src/shared/lib/gamepad/pad-focus.ts changed" }],
+      },
+    ]);
+  });
+
+  it("selects nothing for shared code a spec already passed with", () => {
+    const bases = basesFrom([pass("c3")]);
+    expect(selectSince(bases, new Map([["c3", []]]), specs, projects).groups).toEqual([{ from: "last passed at c3", specs: 2, all: null, runs: [] }]);
+  });
+});
+
+describe("narrowing", () => {
+  it("tells a whole spec from one run by lines or by a grep", () => {
+    const byLines = narrowing(["e2e/aland-drive.spec.ts:5", "e2e/frogmino-local.spec.ts", "--workers", "2"]);
+    expect(ranWhole("C:/repo/e2e/aland-drive.spec.ts", byLines)).toBe(false);
+    expect(ranWhole("C:/repo/e2e/frogmino-local.spec.ts", byLines)).toBe(true);
+    expect(ranWhole("C:/repo/e2e/frogmino-local.spec.ts", narrowing(["-g", "plays"]))).toBe(false);
+    expect(ranWhole("C:/repo/e2e/frogmino-local.spec.ts", narrowing(["--grep=plays"]))).toBe(false);
   });
 });

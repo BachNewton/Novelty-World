@@ -24,6 +24,14 @@
  *   failures    [{ id, file, timeout, ms, cpu, verdict }]: each failed test, its
  *               own CPU share, and "saturated", "contended" (other browsers
  *               shared the GPU in a browser run) or "capacity"
+ *
+ * A Playwright record also says what it proves, for the e2e selector
+ * (scripts/affected-e2e.mjs), which measures each spec's change from its last pass:
+ *   commit       HEAD when the run began, or null where git couldn't say
+ *   clean        whether the tree was clean, at that same commit, both when the run
+ *                began and when its tests began: its build and its specs were that commit
+ *   server       "own" (it built the app) or "given" (E2E_BASE_URL)
+ *   passedSpecs  the specs that ran whole and whose every test passed or was skipped
  */
 import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -42,6 +50,22 @@ export async function placeOf(cwd) {
   });
   const [top, branch, common] = stdout.trim().split(/\r?\n/);
   return { checkout: path.resolve(top), branch, log: path.join(path.resolve(cwd, common), LOG_NAME) };
+}
+
+/**
+ * The checkout's HEAD and whether its tree holds anything uncommitted (untracked
+ * files included, ignored ones not), or null where git couldn't say.
+ */
+export async function treeOf(cwd) {
+  try {
+    const [{ stdout: head }, { stdout: status }] = await Promise.all([
+      run("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }),
+      run("git", ["status", "--porcelain"], { cwd, encoding: "utf8" }),
+    ]);
+    return { commit: head.trim(), dirty: status.trim() !== "" };
+  } catch {
+    return null;
+  }
 }
 
 /** A file's path relative to its checkout, written the same on every platform. */

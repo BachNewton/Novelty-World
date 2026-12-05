@@ -4,6 +4,9 @@
 // guards: a `// e2e-covers:` line of repo-relative globs, just above the test (that test only) or before the first
 // test (the whole spec). A test with no covers of its own or its spec's guards its whole project. A change runs the
 // tests whose covers it touches, a spec it edits whole, and everything when it reaches what every page stands on.
+//
+// Each spec's change is measured from the last commit it passed at, as the test run log records it (any checkout's,
+// as long as the commit is in HEAD's history), or from where this checkout's work began, whichever is nearer HEAD.
 
 /** Playwright's flags that take the next argument as their value, so it is no file filter. */
 export const TAKES_VALUE = new Set(["-g", "--grep", "--grep-invert", "-j", "--workers", "--project", "--reporter", "-c", "--config", "--timeout", "--retries", "--repeat-each", "--shard", "--max-failures", "-x"]);
@@ -132,4 +135,80 @@ export function select(changedPaths, specs, projects, helpers = {}) {
     runs.push({ spec, lines: whole ? null : hit.map(({ test }) => test.line), why: `${hit[0].file} changed` });
   }
   return { runs };
+}
+
+const NARROWS_ALL = ["-g", "--grep", "--grep-invert", "--shard", "--last-failed", "--only-changed"];
+const LINE_FILTER = /^(.+?):\d+(?::\d+)?$/;
+
+/**
+ * How a Playwright command line narrows its run below whole specs: `{ all }` when a flag picks tests across every
+ * spec, and `files`, the file parts of filters that pick lines. `args` are the ones after `playwright test`.
+ */
+export function narrowing(args) {
+  const all = args.some((arg) => NARROWS_ALL.some((flag) => arg === flag || arg.startsWith(`${flag}=`)));
+  const files = args
+    .filter((arg, i) => !arg.startsWith("-") && !TAKES_VALUE.has(args[i - 1]))
+    .flatMap((arg) => LINE_FILTER.exec(arg)?.[1].replaceAll("\\", "/") ?? []);
+  return { all, files };
+}
+
+/** Whether a run narrowed as `narrowed` says ran every test of a spec (its repo path). */
+export function ranWhole(spec, narrowed) {
+  return !narrowed.all && !narrowed.files.some((file) => spec.includes(file));
+}
+
+/**
+ * The commit each spec last passed at, of those `ancestors` lists: HEAD's ancestors and HEAD itself, newest first in
+ * topological order. A record proves its `passedSpecs` (each run whole, every test passed or skipped) at its
+ * `commit` only when it built that commit exactly: its own server, a clean tree from the start until its tests began,
+ * and not interrupted. Where several passes apply, the nearest to HEAD wins.
+ */
+export function lastPasses(runs, ancestors) {
+  const order = new Map(ancestors.map((commit, i) => [commit, i]));
+  const passes = new Map();
+  for (const run of runs) {
+    if (run.kind !== "playwright" || run.interrupted || run.clean !== true || run.server !== "own" || !order.has(run.commit)) continue;
+    for (const spec of run.passedSpecs) {
+      const known = passes.get(spec);
+      if (known === undefined || order.get(run.commit) < order.get(known)) passes.set(spec, run.commit);
+    }
+  }
+  return passes;
+}
+
+/**
+ * Where each spec's change is measured from: its last pass, or `fallback` (`{ ref, commit }`, where this checkout's
+ * work began), whichever is nearer HEAD, so a pass only ever narrows the change. `{ spec: { commit, from } }`.
+ */
+export function basesOf(specNames, passes, fallback, ancestors) {
+  const order = new Map(ancestors.map((commit, i) => [commit, i]));
+  return Object.fromEntries(
+    specNames.map((spec) => {
+      const pass = passes.get(spec);
+      const nearer = pass !== undefined && order.get(pass) < (order.get(fallback.commit) ?? Infinity);
+      return [spec, nearer ? { commit: pass, from: `last passed at ${pass.slice(0, 8)}` } : { commit: fallback.commit, from: fallback.ref }];
+    }),
+  );
+}
+
+/**
+ * `select` for specs measured from different commits: `changes` maps each base commit to the paths changed since it.
+ * Returns `{ groups: [{ from, specs, all, runs }] }`, one per base, `all` the reason when that change reaches every
+ * page (every spec of the group runs whole), else null.
+ */
+export function selectSince(bases, changes, specs, projects, helpers = {}) {
+  const groups = new Map();
+  for (const [spec, { commit, from }] of Object.entries(bases)) {
+    const group = groups.get(commit) ?? { from, specs: {} };
+    group.specs[spec] = specs[spec];
+    groups.set(commit, group);
+  }
+  return {
+    groups: [...groups].map(([commit, { from, specs: groupSpecs }]) => {
+      const choice = select(changes.get(commit), groupSpecs, projects, helpers);
+      const all = "all" in choice ? choice.all : null;
+      const runs = all === null ? choice.runs : Object.keys(groupSpecs).map((spec) => ({ spec, lines: null, why: all }));
+      return { from, specs: Object.keys(groupSpecs).length, all, runs };
+    }),
+  };
 }
