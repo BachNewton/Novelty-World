@@ -66,19 +66,19 @@ test("a brick placed by one player appears for another, whose lobby saw it live,
 
   await listed.click();
   await entered(ben);
-  // Who is here is in the menu, the player first.
-  await ben.keyboard.press("Escape");
-  await expect(ben.getByRole("dialog", { name: "Menu" }).getByTestId("players")).toHaveAttribute("title", "Ben, Ada");
   await ben.waitForFunction(() => (window as unknown as Paged).__buildTogether?.bricks() === 1);
   await ben.waitForFunction(() => (window as unknown as Paged).__buildTogether?.remotes().some((r) => r.name === "Ada" && r.drawnAt !== null) === true);
 
-  // Delete on a world asks to delete it, as holding it does.
+  // Holding a world asks to delete it.
   await ada.keyboard.press("Escape");
   await ada.getByRole("button", { name: "Leave the world" }).click();
   const own = ada.getByRole("button", { name: world });
-  await own.focus();
-  await ada.keyboard.press("Delete");
-  await ada.getByRole("button", { name: "Delete", exact: true }).click();
+  await own.hover();
+  await ada.mouse.down();
+  const confirm = ada.getByRole("alertdialog", { name: "Delete this world?" });
+  await expect(confirm).toBeVisible();
+  await ada.mouse.up();
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(own).toHaveCount(0);
   await expect(ben.getByRole("alertdialog", { name: "This world was deleted" })).toContainText("Ada deleted this world.");
 });

@@ -46,6 +46,12 @@ export function diffBase(root, override) {
   });
 }
 
+/**
+ * Whether a path is a check (`*.check.ts`): Claude's own verification of its work, run by name with
+ * `npm run check`. No suite runs one, and a change to one reaches no test.
+ */
+export const isCheck = (file) => /\.check\.tsx?$/.test(file);
+
 /** The project a repo path belongs to: its code under src/projects/<slug>/, its
  *  assets under public/<slug>/. */
 export function projectOf(repoPath, projects) {

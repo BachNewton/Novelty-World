@@ -10,6 +10,10 @@ requireSlot("A vitest run", { interactiveOk: true });
 // exist: a worktree's tests run only from inside that worktree.
 export const NESTED_CHECKOUTS = [".claude/**", ".opencode/worktrees/**"];
 
+// Checks (`*.check.ts`) are Claude's verification of its own work, run by name with `npm run check`
+// (vitest.checks.config.ts), never by a suite.
+export const CHECKS = ["**/*.check.ts", "**/*.check.tsx"];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -21,7 +25,7 @@ export default defineConfig({
     reporters: ["default", new VitestLoadReporter()],
     // *.slow.test.ts files are excluded from the default suite — they take
     // tens of seconds and are run explicitly via `npm run test:slow`.
-    exclude: ["e2e/**", "node_modules/**", "**/*.slow.test.ts", ...NESTED_CHECKOUTS],
+    exclude: ["e2e/**", "node_modules/**", "**/*.slow.test.ts", ...CHECKS, ...NESTED_CHECKOUTS],
     // `vitest bench` discovers files independently of `test.exclude`.
     benchmark: {
       exclude: ["node_modules/**", ...NESTED_CHECKOUTS],

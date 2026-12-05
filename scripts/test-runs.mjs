@@ -1,6 +1,6 @@
 /**
- * The machine's record of test runs: every vitest, slow vitest and Playwright
- * run appends one line to `test-runs.jsonl` in the git common directory, so
+ * The machine's record of test runs: every vitest, slow vitest, check and
+ * Playwright run appends one line to `test-runs.jsonl` in the git common directory, so
  * every checkout and worktree of the repository shares one log and none of it
  * is committed. The load reporters (scripts/load-reporters.mjs) write it at the
  * end of each run; `npm run test-history` (scripts/test-history.mjs) reads it.
@@ -11,7 +11,8 @@
  * at each number of runs going at once.
  *
  * A record (one JSON object per line):
- *   kind        "vitest", "vitest-slow" or "playwright"
+ *   kind        "vitest", "vitest-slow", "check" (`npm run check`: checks run by
+ *               name, no suite) or "playwright"
  *   checkout    the checkout's top directory; branch: its branch, or "HEAD" when detached
  *   start, end  ms since the epoch
  *   cores, workers

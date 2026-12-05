@@ -7,14 +7,14 @@ import { builtinModules } from "node:module";
 
 /** The rules that keep Risk's bot code (`files`, whose path `up` leads to Risk's own folder) from
  *  reaching any real game's hidden information. A bot's tests build positions with the engine's
- *  test kit; the bot code they test can't. */
+ *  test kit, and so do its checks; the bot code they test can't. */
 function riskBotRules(files, up) {
   const allowed = "contract|map|blitz|cards|sim";
   const builtins = builtinModules.filter((m) => !m.startsWith("_")).join("|");
   const secrets = "a bot sees its seat's view, never a game's state or its seed";
   return {
     files: [files],
-    ignores: ["**/*.test.ts"],
+    ignores: ["**/*.test.ts", "**/*.check.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -90,7 +90,7 @@ const eslintConfig = defineConfig([
   // of its seed and its actions, replayed identically on client and server.
   {
     files: ["src/projects/betrayal/{engine,kit,data}/**/*.ts"],
-    ignores: ["**/*.test.ts"],
+    ignores: ["**/*.test.ts", "**/*.check.ts"],
     rules: {
       "no-restricted-properties": [
         "error",
@@ -126,7 +126,7 @@ const eslintConfig = defineConfig([
   // Risk's engine is deterministic too (`INV-10`): its randomness is the seeded source in its state.
   {
     files: ["src/projects/risk/engine/**/*.ts"],
-    ignores: ["**/*.test.ts"],
+    ignores: ["**/*.test.ts", "**/*.check.ts"],
     rules: {
       "no-restricted-properties": [
         "error",

@@ -14,7 +14,7 @@
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { diffBase, git } from "./affected-tests-rules.mjs";
+import { diffBase, git, isCheck } from "./affected-tests-rules.mjs";
 import { TAKES_VALUE, basesOf, lastPasses, selectSince } from "./affected-e2e-rules.mjs";
 import { placeOf, readRuns } from "./test-runs.mjs";
 
@@ -51,7 +51,7 @@ const uncommitted = [...list(["diff", "--name-only", "--no-renames", "--cached"]
 const changes = new Map(
   [...new Set(Object.values(bases).map(({ commit }) => commit))].map((commit) => [
     commit,
-    [...new Set([...list(["diff", "--name-only", "--no-renames", commit, "HEAD"]), ...uncommitted])],
+    [...new Set([...list(["diff", "--name-only", "--no-renames", commit, "HEAD"]), ...uncommitted])].filter((p) => !isCheck(p)),
   ]),
 );
 const { groups } = selectSince(bases, changes, specs, projects, helpers);
