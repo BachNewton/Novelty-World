@@ -112,14 +112,14 @@ The state page: what is measured, what is inferred from it, what is open, and wh
 
 - Whether more rollouts buy in numbers what they don't alone (32, in flight).
 - Whether a net trained toward the search's results gains more than a head does: the net's own policy pulled toward the search's pick and its value toward the search's score, on the positions it will play. Untried here; it is what the head was a cheap stand-in for.
-- Where a searching bot runs. On the server learned-v4's turn costs about six times learned-v3.1's, and the host's free allowance of compute has not been checked against it; on the player's device it costs the server nothing and is not built (`lookahead-v1.md`, "What seating it would take").
+- Where a searching bot runs. On the server learned-v4's turn costs about six times learned-v3.1's, and the host's free plan gives 4 hours of function CPU a month, which about sixteen four-seat games of it would use; on the player's device it costs the server nothing and is not built (`lookahead-v1.md`, "What seating it would take").
 - What the search is worth against people, and learned-v4 against rule-v7.1 at 6 players.
 - A league of strong nets on the repaired trainer. k3's reading, that the weak opponents hold the policy up, predates the repair.
 
 **What the next session does, in order.**
 
 1. **Collect** the rows of "Runs in flight" above, each against its prediction in `lookahead-v1.md`.
-2. **Bring the owner the seat's fork**, with the readings above: seat learned-v4 as it is (the branch `claude/risk-learned-v4-seat`, one merge; a step alone, half of one in numbers, six times the server's compute a bot turn); or hold it for the budget 32 points at, played on the player's device; or hold the seat for the next net. Seating is his.
+2. **Bring the owner the seat's fork**, with the readings above: seat learned-v4 as it is (the branch `claude/risk-learned-v4-seat`, one merge; a step alone, half of one in numbers, and six times the server's compute a bot turn against a free plan of 4 CPU-hours a month); or hold it for the budget 32 points at, played on the player's device; or hold the seat for the next net. Seating is his.
 3. **If 32 holds, the seat's next version is six rollouts on the player's device.** Build that runtime (the module in a Web Worker, a claim on each decision, the server's own play as the fallback), bound a search at about three times learned-v4's rows, and read it at every table in the crate before any gauntlet; one small gauntlet of the WebAssembly seat, where the field's games are kept, gives the Elo.
 4. **Teach the net, small, before anything is recorded at scale.** t4c-a is the data. One fit decides whether it is worth more: t4c itself trained on the recording (its policy toward the search's pick among the three candidates, its value toward the candidates' recorded means, the rest of its play held where it was), read as the raw net alone among four raw t4c beside the head's 23.4% and the control's 21.8%, on the same deals, minutes of a GPU. Its prediction is written before it runs. If it reads no better than the head, the teacher is closed on recorded searches of this kind and the search at the table is the line.
 
