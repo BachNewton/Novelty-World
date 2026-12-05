@@ -222,6 +222,15 @@ Tailwind CSS v4. Novelty World's own visual identity, the home page, shared UI a
 
 **Rule: docs state what is decided, not when.** No decision dates, "as of" stamps or change logs in CLAUDE.md, skills, commands or design docs: what's decided is decided, and git history holds the when. Dates stay only where the date is the data: a measurement's context, a record's `asOf`, or a log whose whole point is the timeline.
 
+**Rule: a line goes in the CLAUDE.md that loads when it is needed.** A project's own `CLAUDE.md` loads whole into every session that touches the project, before the task is known, and every line of it dilutes the rest; a folder's `CLAUDE.md` loads only when files in that folder are read. So before a line is added, ask who would go wrong without it:
+
+- **A session working anywhere in the project:** the project's `CLAUDE.md`. It holds the goals, the rules that cut across its systems and are easy to break, the decisions that look wrong without their reason, and a short map of where each system's detail lives, and stays short enough to read in a minute.
+- **Only a session working in one system:** that system's folder's `CLAUDE.md`, beside its code: its invariants, its traps and its non-obvious whys. A project whose files sit loose groups them into folders by system so each folder's file loads with its code.
+- **No session, since the code already says it:** nowhere. A step-by-step account of how a system works, a list of every file, and anything a session learns by reading the code it is working in are cut.
+- **Long reasoning, measurements and history** a session needs only sometimes: a doc the right `CLAUDE.md` points to, read when it bears on the task.
+
+When a project's `CLAUDE.md` has grown past this, it is re-sorted by the same question as one change, losing nothing true: each why moves beside its code, and narration the code already gives is cut.
+
 ### Speed is measured by counting work, not by a clock
 
 **Rule: never decide whether something is faster from timings on a shared machine.** The laptop is shared, and it throttles as it heats. A GitHub Actions runner shares hardware with strangers and is a different CPU from job to job. A timing measures the machine as much as the code, and checking the load or the temperature first can't make it proof. So:
