@@ -8,7 +8,6 @@ import { PresenceTimeline } from "../presence-timeline";
 import type { Point3, Presence } from "../protocol";
 import type { RemotePlayer } from "../session";
 import { settled } from "../step-settle";
-import { hazeAt } from "../view";
 import type { BrickKit } from "./brick-kit";
 import { Figure, FloatingHead, type CharacterLibrary } from "./figure";
 import { GhostBrick } from "./ghost";
@@ -63,8 +62,8 @@ class Remote {
     return this.figure === null ? null : this.at;
   }
 
-  /** Brings the figure or the head to its player as of `now` (ms, this page's clock), its name hazed as far from `focus` as it is. */
-  update(remote: RemotePlayer, characters: CharacterLibrary, dt: number, now: number, focus: THREE.Vector3): void {
+  /** Brings the figure or the head to its player as of `now` (ms, this page's clock). */
+  update(remote: RemotePlayer, characters: CharacterLibrary, dt: number, now: number): void {
     for (const heard of remote.heard) this.timeline.hear(heard.presence, heard.sentAt, heard.heardAt);
     const presence = this.timeline.sample(now);
     if (presence === null) return;
@@ -106,9 +105,6 @@ class Remote {
       figure.object.rotation.y = presence.facing + Math.PI;
       figure.update(dt, headTurn(presence.facing, presence.look));
     }
-    // A name is drawn over the page rather than in the scene, so the haze that hides its player hides it here.
-    const seen = String(1 - hazeAt(Math.hypot(this.at.x - focus.x, this.at.z - focus.z)));
-    (designing ? head : figure).label.element.style.opacity = seen;
 
     if (presence.ghost === null) this.ghost.hide();
     else this.ghost.show(presence.ghost);
@@ -143,8 +139,8 @@ export class RemotePlayers {
     private readonly characters: CharacterLibrary,
   ) {}
 
-  /** Every frame: brings the figures and heads in line with who is here and what they last said, seen from round `focus`. */
-  update(players: ReadonlyMap<string, RemotePlayer>, dt: number, focus: THREE.Vector3): void {
+  /** Every frame: brings the figures and heads in line with who is here and what they last said. */
+  update(players: ReadonlyMap<string, RemotePlayer>, dt: number): void {
     const now = performance.now();
     for (const [peerId, remote] of this.remotes) {
       if (players.has(peerId)) continue;
@@ -157,7 +153,7 @@ export class RemotePlayers {
         remote = new Remote(this.object, this.kit, this.lineMaterial);
         this.remotes.set(peerId, remote);
       }
-      remote.update(player, this.characters, dt, now, focus);
+      remote.update(player, this.characters, dt, now);
     }
   }
 

@@ -49,8 +49,8 @@ import {
 } from "three/tsl";
 import { PLATE, STUD } from "../grid";
 import { measureStud, shadowsKeepToTheirCells, type RingNormal, type StudProfile } from "../stud-field";
+import { GROUND_REACH } from "../view";
 import type { BrickKit } from "./brick-kit";
-import { SEEN_ACROSS } from "../view";
 import { RING, type GroundPaint } from "./ground-paint";
 
 /**
@@ -72,7 +72,8 @@ import { RING, type GroundPaint } from "./ground-paint";
  *   (worked out at load from the same studs), before they are small enough to shimmer: the field from a low, grazing
  *   view is mostly the studs' sides, from above mostly their tops, and the fade changes nothing but the detail.
  *
- * Both follow the camera by whole studs, so the studs stay on the grid and nothing moves under the player.
+ * Both follow the camera by whole studs, so the studs stay on the grid and nothing moves under the player, and the
+ * ground reaches so far that it meets the sky at the horizon.
  *
  * Where the real studs have sunk, the ground gives each pixel the depth of the stud it draws (and in the average, of
  * where its view meets the field on the whole), so a brick, a figure or a ghost standing among them meets them as it
@@ -97,8 +98,6 @@ const SINK_TO = 20 * STUD;
 const SEAM = 1e-2;
 /** How far a stud goes down as it sinks: past its own height, so it is wholly under the ground. */
 const SINK_DEPTH = 0.2;
-/** How far the ground reaches from the camera: as far as anything shows through the haze. */
-const GROUND_REACH = SEEN_ACROSS;
 /**
  * How far short of where the real studs begin to sink the near disc of ground ends: its middle follows the camera by
  * whole studs, so it is up to half a stud's diagonal off the camera's, and a stud a pixel draws has its middle no
@@ -275,16 +274,20 @@ function enterStud(profile: StudProfile, o: Vec3Node, d: Vec3Node, after: number
 /**
  * The paint as the ground's own space reads it: the ground and the real studs sit at a cell of the grid `ring`
  * (that cell's place in the paint's square), so a cell `cell` of their own (a whole number of studs from them) is
- * at `ring + cell` in the square.
+ * at `ring + cell` in the square. Only the cells within half the square of `held`, the cell the world is held round
+ * (in their own cells), have places of their own; every cell further out is bare.
  */
-function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">) {
+function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">, held: THREE.Node<"vec2">) {
+  const inSquare = (cell: THREE.Node<"vec2">) => max(abs(cell.x.sub(held.x)), abs(cell.y.sub(held.y))).lessThan(RING / 2);
+  const bare = vec3(paint.bare.r, paint.bare.g, paint.bare.b);
   return {
     /** The colour of one cell. */
-    cell: (cell: THREE.Node<"vec2">) => texture(paint.texture, ring.add(cell).add(0.5).div(RING)).level(float(0)).rgb,
+    cell: (cell: THREE.Node<"vec2">) => select(inSquare(cell), texture(paint.texture, ring.add(cell).add(0.5).div(RING)).level(float(0)).rgb, bare),
     /** The colours under a footprint: centred on `at` (in world units), reaching `along` and `across` it. */
     area: (at: THREE.Node<"vec2">, along: THREE.Node<"vec2">, across: THREE.Node<"vec2">) => {
       const scale = 1 / (STUD * RING);
-      return texture(paint.texture, ring.div(RING).add(at.mul(scale))).grad(along.mul(scale), across.mul(scale)).rgb;
+      const sampled = texture(paint.texture, ring.div(RING).add(at.mul(scale))).grad(along.mul(scale), across.mul(scale)).rgb;
+      return select(inSquare(floor(at.div(STUD))), sampled, bare);
     },
   };
 }
@@ -375,9 +378,17 @@ function traceNode(
 
 /**
  * The ground's flat pieces, round the camera: a disc out to `radius`, and the ring from there to `GROUND_REACH`, each
- * a polygon of `RIM` sides, facing up. `setRadius` moves the edge they meet at.
+ * a polygon of `RIM` sides, facing up. `setRadius` moves the edge they meet at. The ring is cut into bands, each
+ * `BAND` times as wide as the one inside it, so a pixel's place on the ground is worked out from corners about as
+ * far off as it is: across one triangle reaching the horizon, the pixels near the camera would take their places
+ * from corners tens of thousands of units away, rounded to about a hundredth of a unit, and the studs drawn there
+ * would wobble.
  */
 const RIM = 64;
+const BAND = 8;
+/** The ring's fixed rims, outermost last: from the ground's reach in, each a band narrower, while it lies outside the near disc. */
+const RIMS: number[] = [];
+for (let radius = GROUND_REACH; radius > SINK_FROM; radius /= BAND) RIMS.unshift(radius);
 function rimPoint(k: number, radius: number): [number, number] {
   const angle = (k / RIM) * 2 * Math.PI;
   return [Math.cos(angle) * radius, Math.sin(angle) * radius];
@@ -396,21 +407,32 @@ function discGeometry(): THREE.BufferGeometry {
     Array.from({ length: RIM }, (_, k) => [0, 1 + ((k + 1) % RIM), 1 + k]).flat(),
   );
 }
-/** The ring: its inner rim, then its outer, reaching the ground's whole reach on every side. */
+/**
+ * The ring: its inner rim, at the middle until `setRadius` moves it, then each fixed rim outward, the last reaching
+ * the ground's whole reach on every side.
+ */
 function ringGeometry(): THREE.BufferGeometry {
   const geometry = flatPiece(
-    RIM * 2,
-    Array.from({ length: RIM }, (_, k) => {
-      const next = (k + 1) % RIM;
-      return [k, next, RIM + k, next, RIM + next, RIM + k];
-    }).flat(),
+    RIM * (RIMS.length + 1),
+    RIMS.flatMap((_, band) =>
+      Array.from({ length: RIM }, (_, k) => {
+        const inner = band * RIM;
+        const outer = inner + RIM;
+        const next = (k + 1) % RIM;
+        return [inner + k, inner + next, outer + k, inner + next, outer + next, outer + k];
+      }).flat(),
+    ),
   );
   const position = geometry.getAttribute("position");
-  for (let k = 0; k < RIM; k++) {
-    const [x, z] = rimPoint(k, GROUND_REACH / Math.cos(Math.PI / RIM));
-    position.setXYZ(RIM + k, x, 0, z);
-  }
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), GROUND_REACH / Math.cos(Math.PI / RIM));
+  // The polygon's sides, not only its corners, reach each rim's radius.
+  const corner = 1 / Math.cos(Math.PI / RIM);
+  RIMS.forEach((radius, band) => {
+    for (let k = 0; k < RIM; k++) {
+      const [x, z] = rimPoint(k, radius * corner);
+      position.setXYZ((band + 1) * RIM + k, x, 0, z);
+    }
+  });
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), GROUND_REACH * corner);
   return geometry;
 }
 /** Puts the rim of the disc, or the ring's inner rim, at `radius`. */
@@ -456,6 +478,9 @@ export class Baseplate {
 
   /** The paint's square's cell where the ground and its real studs are. */
   private readonly ring = uniform(new THREE.Vector2());
+  /** The cell the world is held round, in the world's cells, as `hold` last put it; and in the ground's own, as `follow` works it out. */
+  private readonly heldCell = new THREE.Vector2();
+  private readonly held = uniform(new THREE.Vector2());
 
   constructor(kit: BrickKit, paint: GroundPaint, sunFrom: THREE.Vector3) {
     const sun = sunFrom.clone().normalize();
@@ -475,7 +500,7 @@ export class Baseplate {
     const cell = floor(positionLocal.xz.div(STUD)).add(0.5).mul(STUD);
     const middle = modelWorldMatrix.mul(vec4(cell.x, 0, cell.y, 1)).xyz;
     const sunk = smoothstep(SINK_FROM, SINK_TO, middle.sub(cameraPosition).length()).mul(SINK_DEPTH);
-    const painted = paintReader(paint, this.ring);
+    const painted = paintReader(paint, this.ring, this.held);
     this.studMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.FrontSide });
     this.studMaterial.positionNode = positionLocal.sub(vec3(0, sunk, 0));
     this.studMaterial.colorNode = Fn(() => {
@@ -684,7 +709,7 @@ export class Baseplate {
       return;
     }
     if (this.handOvers !== null) return;
-    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false });
+    const material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false });
     const sinking = new THREE.Color(SINKING_COLOR);
     const fading = new THREE.Color(FADING_COLOR);
     // A line two pixels wide where `value` crosses `at`, by how fast it changes across the screen.
@@ -697,17 +722,25 @@ export class Baseplate {
     const faded = band(log2(footprint().perPixel), Math.log2(1 / DRAWN_PIXELS), Math.log2(1 / AVERAGE_PIXELS)).toVar();
     material.colorNode = mix(vec3(sinking.r, sinking.g, sinking.b), vec3(fading.r, fading.g, fading.b), faded.div(max(sunk.add(faded), 1e-4)));
     material.opacityNode = max(sunk, faded);
-    // The ground's own plane, so a pixel's footprint is the ground's.
-    this.handOvers = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_REACH * 2, GROUND_REACH * 2).rotateX(-Math.PI / 2), material);
+    // The ground's own plane, cut as its ring is, so a pixel's footprint is the ground's.
+    this.handOvers = new THREE.Mesh(ringGeometry(), material);
     this.handOvers.renderOrder = Number.MAX_SAFE_INTEGER;
     this.ground.add(this.handOvers);
+  }
+
+  /** Where the world is held round, in studs (`viewFocus`): the paint is read only as far from it as its square reaches. */
+  hold(focus: { x: number; z: number }): void {
+    this.heldCell.set(Math.floor(focus.x), Math.floor(focus.z));
   }
 
   /** Follows the camera by whole studs, drawing only the studs near enough to stand. */
   follow(camera: THREE.Camera): void {
     const at = camera.position;
-    const x = Math.round(at.x / STUD) * STUD;
-    const z = Math.round(at.z / STUD) * STUD;
+    const cellX = Math.round(at.x / STUD);
+    const cellZ = Math.round(at.z / STUD);
+    const x = cellX * STUD;
+    const z = cellZ * STUD;
+    this.held.value.set(this.heldCell.x - cellX, this.heldCell.y - cellZ);
     this.near.position.set(x, 0, z);
     this.ground.position.set(x, 0, z);
     this.studs.position.set(x, 0, z);
@@ -722,7 +755,7 @@ export class Baseplate {
       setRadius(this.ground.geometry, Math.max(0, radius - OVERLAP), 0);
     }
     const wrap = (cell: number) => ((cell % RING) + RING) % RING;
-    this.ring.value.set(wrap(Math.round(at.x / STUD)), wrap(Math.round(at.z / STUD)));
+    this.ring.value.set(wrap(cellX), wrap(cellZ));
     // Only studs the camera is near enough to see standing are drawn: none from high above.
     const across = at.y < SINK_TO ? Math.sqrt(SINK_TO * SINK_TO - at.y * at.y) + STUD : 0;
     let count = 0;

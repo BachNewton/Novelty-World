@@ -7,7 +7,7 @@ import { BRUSH_SIZES, type BrushSize, type Square } from "../paint";
  * The brush's square on the ground: the outline of exactly the cells a stroke would paint, along the lanes between
  * their studs. Each side alternates dark and light a stud at a time, as a paint program's selection does, so it reads
  * on any colour of ground and counts its size in studs. It is a pointer, not part of the world: drawn over everything,
- * unlit, untouched by the haze, casting nothing.
+ * unlit, casting nothing.
  */
 export class BrushOutline {
   readonly object: THREE.LineSegments;
@@ -18,7 +18,7 @@ export class BrushOutline {
     const dark = themeColor("--color-surface-primary");
     const light = themeColor("--color-text-primary");
     for (const size of BRUSH_SIZES) this.shapes.set(size, outline(size, dark, light));
-    this.material = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false });
+    this.material = new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, toneMapped: false });
     this.object = new THREE.LineSegments(this.shape(1), this.material);
     this.object.renderOrder = 1;
     this.object.frustumCulled = false;

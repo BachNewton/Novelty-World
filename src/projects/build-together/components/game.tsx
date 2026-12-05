@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Menu as MenuIcon, PersonStanding, Trash2 } from "lucide-react";
+import { Menu as MenuIcon, MonitorCog, PersonStanding, Trash2 } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
@@ -18,6 +18,7 @@ import type { BrickPictures } from "../scene/brick-pictures";
 import type { Aim, GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
+import { GraphicsMenu } from "./graphics-menu";
 import { ColorGrid, ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
 import { Picker } from "./picker";
 import { TouchControls } from "./touch-controls";
@@ -28,7 +29,7 @@ declare global {
   }
 }
 
-type Overlay = "none" | "picker" | "menu" | "gone";
+type Overlay = "none" | "picker" | "menu" | "graphics" | "gone";
 
 /** How long a refused change is shown. */
 const REFUSAL_MS = 3500;
@@ -147,7 +148,8 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
     const onKey = (e: KeyboardEvent) => {
       if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE")) {
         e.preventDefault();
-        setOverlay("none");
+        // The Graphics menu is the menu's own: it goes back there.
+        setOverlay(overlay === "graphics" ? "menu" : "none");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -252,7 +254,19 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
       )}
 
       {overlay === "picker" && <Picker input={inputKind} pictures={pictures} onClose={() => setOverlay("none")} />}
-      {overlay === "menu" && <Menu name={world.name} players={snapshot.room.players} selfId={snapshot.room.selfId} selfName={profile.name} input={inputKind} onResume={() => setOverlay("none")} onLeave={onLeave} />}
+      {overlay === "menu" && (
+        <Menu
+          name={world.name}
+          players={snapshot.room.players}
+          selfId={snapshot.room.selfId}
+          selfName={profile.name}
+          input={inputKind}
+          onResume={() => setOverlay("none")}
+          onGraphics={() => setOverlay("graphics")}
+          onLeave={onLeave}
+        />
+      )}
+      {overlay === "graphics" && <GraphicsMenu input={inputKind} onBack={() => setOverlay("menu")} />}
       {snapshot.gone !== null && <Gone name={world.name} by={snapshot.gone.by} input={inputKind} onLeave={onLeave} />}
     </div>
   );
@@ -313,8 +327,26 @@ function Gone({ name, by, input, onLeave }: { name: string; by: string | null; i
   );
 }
 
-/** The world's name and who is in it, and the ways back to building and out to the lobby. */
-function Menu({ name, players, selfId, selfName, input, onResume, onLeave }: { name: string; players: readonly Player[]; selfId: string | null; selfName: string; input: InputKind; onResume: () => void; onLeave: () => void }) {
+/** The world's name and who is in it, the ways back to building and out to the lobby, and the settings. */
+function Menu({
+  name,
+  players,
+  selfId,
+  selfName,
+  input,
+  onResume,
+  onGraphics,
+  onLeave,
+}: {
+  name: string;
+  players: readonly Player[];
+  selfId: string | null;
+  selfName: string;
+  input: InputKind;
+  onResume: () => void;
+  onGraphics: () => void;
+  onLeave: () => void;
+}) {
   const root = useRef<HTMLDivElement>(null);
   usePadNavigation(root, { reveal: input === "pad" });
   return (
@@ -324,6 +356,10 @@ function Menu({ name, players, selfId, selfName, input, onResume, onLeave }: { n
         <PlayersHere players={players} selfId={selfId} selfName={selfName} />
         <Button data-pad-start="" data-pad-back="" onClick={onResume}>
           Back to building
+        </Button>
+        <Button variant="secondary" onClick={onGraphics}>
+          <MonitorCog aria-hidden className="size-4" />
+          Graphics
         </Button>
         <Button variant="secondary" onClick={onLeave}>
           Leave the world

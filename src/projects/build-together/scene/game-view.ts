@@ -6,6 +6,7 @@ import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoome
 import { COLOR_MOVES, actsIn, type Action, type Mode, type View } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
 import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
+import { useGraphics } from "../graphics";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
 import { forgetPlace, keepPlace, readPlace } from "../kept";
@@ -17,7 +18,7 @@ import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
 import { strandedWithout, type BricksIn } from "../studs";
 import type { Brick } from "../types";
-import { LOAD_RADIUS, REFOCUS, viewFocus } from "../view";
+import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
@@ -82,6 +83,8 @@ export interface GameProbe {
   groundColor(cell: GroundCell): number;
   /** The ids of the bricks flashing red because a removal would have left them holding on to nothing. */
   flashing(): string[];
+  /** Where the world was last held round, in studs, how far out, and the chunks held. */
+  loading(): { focus: { x: number; z: number } | null; viewDistance: number; chunks: string[] };
 }
 
 export interface GameViewEvents {
@@ -185,7 +188,7 @@ async function build(
   self.seen(false);
   stage.scene.add(self.object);
   // First person wants a wider view than the orbiting views' 45°.
-  stage.camera.fov = 70;
+  stage.camera.fov = FIELD_OF_VIEW;
   stage.camera.updateProjectionMatrix();
   stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, players.object);
 
@@ -233,7 +236,9 @@ async function build(
   let brushAt: { square: Square; point: Vec3 } | null = null;
   /** The middle of the stroke's last square, while its button is held. */
   let strokeFrom: GroundCell | null = null;
+  /** Where the world was last held round, in studs, and how far out. */
   let focusedAt: { x: number; z: number } | null = null;
+  let heldOut = 0;
 
   const bricksIn: BricksIn = (box) => session.world.inBox(box);
   const raycaster = new THREE.Raycaster();
@@ -532,22 +537,23 @@ async function build(
     aim(frame.pointer, loaded);
     if (!frame.stroke) strokeFrom = null;
     else if (strokeFrom !== null && useHand.getState().tool === "paint") paintTo();
-    baseplate.follow(camera);
 
     flash.update(dt);
 
     const standing = mode === "play" ? { x: body.x, y: body.y, z: body.z } : { x: eye.x, y: eye.y, z: eye.z };
-    // The shadow is sharpest round the feet on foot, and round what Design's camera orbits.
-    stage.focus.copy(mode === "play" ? standing : orbit.target);
-    // The world is held, and the haze measured, from one point, so the haze always hides the edge of what is held.
-    const seen = viewFocus(mode, standing, eye, orbit.target);
-    const studs = { x: seen.x / STUD, z: seen.z / STUD };
-    if (focusedAt === null || Math.hypot(studs.x - focusedAt.x, studs.z - focusedAt.z) > REFOCUS) {
+    // The world is held, and the shadow sharpest, round one point; a new view distance holds it afresh at once.
+    const focus = viewFocus(mode, standing, orbit.target);
+    stage.focus.set(focus.x, focus.y, focus.z);
+    const studs = { x: focus.x / STUD, z: focus.z / STUD };
+    const { viewDistance } = useGraphics.getState();
+    if (focusedAt === null || viewDistance !== heldOut || Math.hypot(studs.x - focusedAt.x, studs.z - focusedAt.z) > REFOCUS) {
       focusedAt = studs;
-      session.setFocus(studs, LOAD_RADIUS);
+      heldOut = viewDistance;
+      session.setFocus(studs, viewDistance);
+      baseplate.hold(studs);
     }
-    stage.hazeFocus.set(seen.x, 0, seen.z);
-    players.update(session.remotes, dt, stage.hazeFocus);
+    baseplate.follow(camera);
+    players.update(session.remotes, dt);
     groundPaint.upload();
 
     session.setPresence(
@@ -635,6 +641,7 @@ async function build(
     brush: () => brushAt?.square ?? null,
     groundColor: (cell) => session.world.groundColor(cell),
     flashing: () => flash.flashing(),
+    loading: () => ({ focus: focusedAt, viewDistance: heldOut, chunks: session.world.heldChunks() }),
   };
 
   return {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forgetPlace, keepPlace, keptHand, placeKey, readPlace, type KeptHand, type Place } from "./kept";
+import { forgetPlace, keepPlace, keptGraphics, keptHand, placeKey, readPlace, type KeptHand, type Place } from "./kept";
 
 const DEFAULT_HAND: KeptHand = {
   character: "character-a",
@@ -95,5 +95,26 @@ describe("where the player was", () => {
     expect(place.orbit?.target.y).toBe(0);
     expect(place.orbit?.look.pitch).toBeLessThan(0);
     expect(place.orbit?.distance).toBe(100);
+  });
+});
+
+describe("the graphics settings kept", () => {
+  const DEFAULTS = { viewDistance: 140 };
+
+  it("keeps a view distance the slider stops at", () => {
+    expect(keptGraphics({ viewDistance: 320 }, DEFAULTS)).toEqual({ viewDistance: 320 });
+  });
+
+  it("falls back for a malformed view distance", () => {
+    for (const viewDistance of ["200", null, Number.NaN, 200.5]) expect(keptGraphics({ viewDistance }, DEFAULTS)).toEqual(DEFAULTS);
+    expect(keptGraphics("not settings", DEFAULTS)).toEqual(DEFAULTS);
+  });
+
+  it("falls back for one out of range or between the slider's stops", () => {
+    for (const viewDistance of [20, 340, 10_000, 150]) expect(keptGraphics({ viewDistance }, DEFAULTS)).toEqual(DEFAULTS);
+  });
+
+  it("falls back for settings of an older shape", () => {
+    expect(keptGraphics({ view: { distance: 200 } }, DEFAULTS)).toEqual(DEFAULTS);
   });
 });

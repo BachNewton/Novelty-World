@@ -28,7 +28,7 @@ import { chunkOf, chunksAround, type ChunkKey } from "../chunks";
 import { normalizeWorldName, parseBrick } from "../protocol";
 import { brickColumns, type ShapeId } from "../shapes";
 import type { Brick } from "../types";
-import { LOAD_RADIUS } from "../view";
+import { VIEW_DISTANCE } from "../view";
 import { brickBox, chunksReaching, columnKey } from "../world";
 import { buildCity } from "./city";
 
@@ -97,7 +97,7 @@ function report(bricks: Brick[]): void {
   console.log(`\n${chunks.size} chunks hold bricks; the densest: ${sorted.slice(0, 5).map(([k, n]) => `${k} (${n})`).join(", ")}`);
   console.log(`Reaches ${reach} studs from the middle along an axis, and ${top} plates up.`);
   const around = (x: number, z: number) => {
-    const keys = chunksAround({ x, z }, LOAD_RADIUS);
+    const keys = chunksAround({ x, z }, VIEW_DISTANCE.start);
     return { chunks: keys.length, bricks: keys.reduce((sum, k) => sum + (chunks.get(k) ?? 0), 0) };
   };
   const [densest] = sorted[0][0].split(",").map(Number);

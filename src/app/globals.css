@@ -762,12 +762,12 @@ body {
 :root {
   --color-pad-focus: var(--color-text-primary);
 }
-[data-pad-nav] :is(button, a[href]):focus {
+[data-pad-nav] :is(button, a[href], input[type="range"]):focus {
   outline: 3px solid var(--color-pad-focus);
   outline-offset: 3px;
   box-shadow: 0 0 0 7px color-mix(in srgb, var(--color-pad-focus) 35%, transparent);
 }
-[data-pad-nav] :is(button, a[href]) {
+[data-pad-nav] :is(button, a[href], input[type="range"]) {
   scroll-margin-top: 1.5rem;
   scroll-margin-bottom: 10rem;
 }
