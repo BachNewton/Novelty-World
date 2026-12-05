@@ -13,7 +13,7 @@ import { TAKES_VALUE, helpersReached } from "./affected-e2e-rules.mjs";
 import { PAGE_MIB, RADEON_PAGES, demand, fitting } from "./machine-budget.mjs";
 
 /** The GPU a spec draws on and the pages one of its tests holds (`test.use({ openPages: N })`, e2e/test.ts), from its text and its helpers'. */
-function specUse(text, helpers) {
+export function specUse(text, helpers) {
   const source = [text, ...[...helpersReached(text, helpers)].map((file) => helpers[file])].join("\n");
   const pages = Number(/\bopenPages:\s*(\d+)/.exec(text)?.[1] ?? 1);
   if (source.includes("--force-high-performance-gpu")) return { gpu: "egpu", pages };

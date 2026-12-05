@@ -3,7 +3,8 @@
  * Playwright run appends one line to `test-runs.jsonl` in the git common directory, so
  * every checkout and worktree of the repository shares one log and none of it
  * is committed. The load reporters (scripts/load-reporters.mjs) write it at the
- * end of each run; `npm run test-history` (scripts/test-history.mjs) reads it.
+ * end of each run; `npm run test-history` (scripts/test-history.mjs) and
+ * `npm run test-value` (scripts/test-value.mjs) read it.
  *
  * The log is the evidence for sizing a machine-wide run scheduler: how often
  * tests time out because the machine is saturated, how often those failures
