@@ -2,7 +2,7 @@ import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { NOON_LIGHT, lightingAt, type Lighting, type Moment } from "../time-of-day";
 import { FAR } from "../view";
-import { CascadedShadow } from "./cascades";
+import { CascadedShadow, SEE_THROUGH_LAYER } from "./cascades";
 import { Sky, setSrgb } from "./sky";
 
 /**
@@ -21,7 +21,7 @@ const SHADOW_REACHES = [4, 12.5, 40];
 const SHADOW_MAP = 2048;
 /** The outer part of each box across which its shadow hands over to the next box's (the last's, to none). */
 const SHADOW_BLEND = 0.25;
-/** Each box's colour in the debug view, nearest first. */
+/** Each box's colour in the debug overlay of the shadow boxes, nearest first. */
 const SHADOW_BOX_COLORS = ["#ff4d6d", "#ffd23f", "#3ec1ff"];
 /** How far the light stands back from the player along its own direction, within the shadow cameras' depth. */
 const SUN_DISTANCE = 80;
@@ -92,6 +92,15 @@ class LightFrame {
   }
 }
 
+/** A debug overlay's lines drawn over everything, never hidden. */
+function overEverything(helper: THREE.Object3D): void {
+  helper.traverse((part) => {
+    if (!(part instanceof THREE.Line) || !(part.material instanceof THREE.LineBasicMaterial)) return;
+    part.renderOrder = Number.MAX_SAFE_INTEGER;
+    Object.assign(part.material, { depthTest: false, depthWrite: false, transparent: true });
+  });
+}
+
 /** Lays a box's outline where the box meets the ground: its square across the light, slid along its rays. */
 function outlineOnGround(box: THREE.DirectionalLight, outline: Outline, { fromLight, toLight, toward }: LightFrame): void {
   const reach = box.shadow.camera.right;
@@ -137,8 +146,9 @@ export class Stage {
   private shadowDrawnLast: Drawn = { calls: 0, triangles: 0 };
   private shadowPassFrom: Drawn = { calls: 0, triangles: 0 };
   private disposed = false;
-  /** The debug view's lines while it is on; out of the scene entirely while it is off. */
-  private debug: { boxes: Outline[]; sun: THREE.DirectionalLightHelper } | null = null;
+  /** The debug overlays' lines while each is on; out of the scene entirely while it is off. */
+  private boxOutlines: Outline[] | null = null;
+  private sunDirection: THREE.DirectionalLightHelper | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -186,6 +196,8 @@ export class Stage {
       this.shadowDrawing.triangles += counts.triangles - this.shadowPassFrom.triangles;
     };
 
+    this.camera.layers.enable(SEE_THROUGH_LAYER);
+
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(container);
     this.fit();
@@ -203,6 +215,11 @@ export class Stage {
   get backend(): Backend {
     return "isWebGPUBackend" in this.renderer.backend ? "WebGPU" : "WebGL 2";
   }
+
+  /** Whether sunlight through see-through bricks takes their colour, or passes them as if they weren't there. */
+  colouredShadows = true;
+  /** Where the see-through bricks are, by their bounds, for the boxes that need a tint map. */
+  seeThrough: readonly THREE.Sphere[] = [];
 
   get frames(): number {
     return this.frameCount;
@@ -229,43 +246,45 @@ export class Stage {
     this.everyFrame.push(update);
   }
 
-  get debugging(): boolean {
-    return this.debug !== null;
-  }
-
   /**
-   * The debug view: each of the sun's shadow boxes in its own colour, outlined where it meets the ground (where the
-   * shadows it draws fall on it), and the sun, drawn over everything, never hidden and casting nothing. Its lines
-   * are made when it opens and freed when it closes, so it costs nothing while off.
+   * The debug overlay of the sun's shadow boxes: each in its own colour, outlined where it meets the ground (where
+   * the shadows it draws fall on it), drawn over everything and casting nothing. Its lines are made when shown and
+   * freed when hidden, so it costs nothing while off.
    */
-  toggleDebug(): void {
-    if (this.debug !== null) {
-      for (const outline of this.debug.boxes) {
+  showShadowBoxes(show: boolean): void {
+    if (!show) {
+      for (const outline of this.boxOutlines ?? []) {
         outline.removeFromParent();
         outline.geometry.dispose();
         outline.material.dispose();
       }
-      this.debug.sun.removeFromParent();
-      this.debug.sun.dispose();
-      this.debug = null;
+      this.boxOutlines = null;
       return;
     }
-    const boxes = SHADOW_BOX_COLORS.map((color) => {
+    if (this.boxOutlines !== null) return;
+    this.boxOutlines = SHADOW_BOX_COLORS.map((color) => {
       const corners = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(5 * 3), 3));
       const outline = new THREE.Line(corners, new THREE.LineBasicMaterial({ color }));
       // Its corners move every frame: its bounds would be stale.
       outline.frustumCulled = false;
+      overEverything(outline);
+      this.scene.add(outline);
       return outline;
     });
-    this.debug = { boxes, sun: new THREE.DirectionalLightHelper(this.sun, 2) };
-    for (const helper of [...this.debug.boxes, this.debug.sun]) {
-      helper.traverse((part) => {
-        if (!(part instanceof THREE.Line) || !(part.material instanceof THREE.LineBasicMaterial)) return;
-        part.renderOrder = Number.MAX_SAFE_INTEGER;
-        Object.assign(part.material, { depthTest: false, depthWrite: false, transparent: true });
-      });
-      this.scene.add(helper);
+  }
+
+  /** The debug overlay of the sun's direction, drawn over everything; made when shown and freed when hidden. */
+  showSunDirection(show: boolean): void {
+    if (!show) {
+      this.sunDirection?.removeFromParent();
+      this.sunDirection?.dispose();
+      this.sunDirection = null;
+      return;
     }
+    if (this.sunDirection !== null) return;
+    this.sunDirection = new THREE.DirectionalLightHelper(this.sun, 2);
+    overEverything(this.sunDirection);
+    this.scene.add(this.sunDirection);
   }
 
   private fit(): void {
@@ -318,12 +337,13 @@ export class Stage {
       box.updateMatrixWorld();
       box.target.updateMatrixWorld();
     }
-    if (this.debug !== null) {
-      const { boxes } = this.debug;
-      this.shadowBoxes.forEach((box, i) => outlineOnGround(box, boxes[i], this.lightFrame));
+    this.shadows.keepTints(this.colouredShadows ? this.seeThrough : [], performance.now());
+    const outlines = this.boxOutlines;
+    if (outlines !== null) this.shadowBoxes.forEach((box, i) => outlineOnGround(box, outlines[i], this.lightFrame));
+    if (this.sunDirection !== null) {
       this.sun.updateMatrixWorld();
       this.sun.target.updateMatrixWorld();
-      this.debug.sun.update();
+      this.sunDirection.update();
     }
     this.shadowDrawing = { calls: 0, triangles: 0 };
     this.renderer.render(this.scene, this.camera);
@@ -334,7 +354,8 @@ export class Stage {
 
   dispose(): void {
     this.disposed = true;
-    if (this.debug !== null) this.toggleDebug();
+    this.showShadowBoxes(false);
+    this.showSunDirection(false);
     this.renderer.setAnimationLoop(null);
     this.resize.disconnect();
     this.shadows.dispose();

@@ -2,14 +2,14 @@ import { cellAt, cellBeside, facing, placementsAgainst, PLATE, STUD, type Vec3 }
 import { bodyOverlapsCells, type Body } from "./physics";
 import type { GhostBrick } from "./protocol";
 import { brickCells, brickColumns, SHAPES, turnedSize } from "./shapes";
-import { holdsOn, type BricksIn } from "./studs";
+import { connected, type BricksIn, type Shown } from "./studs";
 import type { Brick, Cell, Turn } from "./types";
 import { brickBox, bricksOverlap } from "./world";
 
 /**
  * Where a held brick would go, pure: against the face a player aims at, within their reach, grabbing the stud they
- * aim at, never below the ground, never into a brick already there, never floating, holding on to nothing by its
- * studs, and, on foot, never where it would trap them.
+ * aim at, never below the ground, never into a brick already there, never cut off from the ground by its studs, and,
+ * on foot, never where it would trap them.
  */
 
 /**
@@ -33,7 +33,7 @@ export const PLAY_REACH = 5;
 export const DESIGN_REACH = 160;
 
 /** The brick in hand: its shape, its quarter turns and its colour. */
-export type Held = Pick<Brick, "shape" | "turn" | "color">;
+export type Held = Pick<Brick, "shape" | "turn" | "color" | "material">;
 
 /** What a ray from the eye met: a brick (by id) or the ground, the point, the face's outward normal, and how far. */
 export interface Aimed {
@@ -77,20 +77,18 @@ function wantedMiddle(at: number, length: number, face: readonly [number, number
 /**
  * The brick the held one would be, laid against the aimed face, or null where none can go. Every placement that
  * grabs the stud cell just outside the face, under the aim point, is a candidate; they are ranked by how near their
- * middle is to where the aim wants it (`wantedMiddle`), and the best that is valid is the ghost: not below the
- * ground, not into a brick shown (`bricksIn`), holding on to something by a stud, and, for a player on foot
- * (`body`), not into a cell their body is in. The ghost last shown (`last`) stays while it is valid and nearly as
- * good as the best.
+ * middle is to where the aim wants it (`wantedMiddle`), and the best that `fits` is the ghost. The ghost last
+ * shown (`last`) stays while it fits and is nearly as good as the best.
  */
 export function ghostAt(
   aimed: Aimed,
   held: Held,
   body: Pick<Body, "x" | "y" | "z"> | null,
-  bricksIn: BricksIn,
+  shown: Shown,
   last: GhostBrick | null = null,
 ): GhostBrick | null {
   const { point } = aimed;
-  const target = aimedBrick(aimed, bricksIn);
+  const target = aimedBrick(aimed, shown.bricksIn);
   // Any face of a stud, its side as much as its top, is the brick's top at that stud.
   const onStud = target !== null && point.y > (target.y + SHAPES[target.shape].plates) * PLATE;
   const normal = onStud ? UP : aimed.normal;
@@ -107,15 +105,23 @@ export function ghostAt(
     .filter((ghost) => brickColumns(ghost).some((column) => column.x === grabbed.x && column.z === grabbed.z))
     .map((ghost) => ({ ghost, distance: distance(ghost) }))
     .sort((a, b) => a.distance - b.distance);
-  const valid = (ghost: GhostBrick) =>
-    ghost.y >= 0 &&
-    !(body !== null && bodyOverlapsCells(body, brickCells({ ...ghost, id: "" }))) &&
-    !bricksIn(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost)) &&
-    holdsOn(ghost, bricksIn);
-  const best = candidates.find(({ ghost }) => valid(ghost));
+  const best = candidates.find(({ ghost }) => fits(ghost, body, shown));
   if (best === undefined) return null;
   const kept = last === null ? undefined : candidates.find(({ ghost }) => sameGhost(ghost, last));
-  return kept !== undefined && kept.distance <= best.distance + STICKINESS && valid(kept.ghost) ? kept.ghost : best.ghost;
+  return kept !== undefined && kept.distance <= best.distance + STICKINESS && fits(kept.ghost, body, shown) ? kept.ghost : best.ghost;
+}
+
+/**
+ * Whether a brick may go where `ghost` is: not below the ground, not into a brick shown, connected to the ground by
+ * its studs, and, for a player on foot (`body`), not into a cell their body is in.
+ */
+export function fits(ghost: GhostBrick, body: Pick<Body, "x" | "y" | "z"> | null, shown: Shown): boolean {
+  return (
+    ghost.y >= 0 &&
+    !(body !== null && bodyOverlapsCells(body, brickCells({ ...ghost, id: "" }))) &&
+    !shown.bricksIn(brickBox(ghost)).some((brick) => bricksOverlap(brick, ghost)) &&
+    connected(ghost, shown)
+  );
 }
 
 /** The brick whose face was aimed at, found round the point (which may be on a stud, above the brick's top plate); null on the ground. */

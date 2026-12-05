@@ -16,7 +16,7 @@ The bricks are visually simple, so the game's beauty comes from light and shadin
 ## Planned, in order
 
 1. **Sky light in a grid**, worked out in a worker: how much of the sky each cell round the player sees, so interiors, overhangs and the spaces between tall builds darken. It scales the sky's fill, which is one light today (`scene/stage.ts`), so it slots in as a per-pixel factor on that light alone, leaving the sun's or moon's shadows as they are.
-2. **Glowing bricks feeding lamp light into the grid**: a glowing brick (`special-bricks.md`) is a light source in the same grid, spread through the cells as the sky light is, so a lamp lights the room it is in and night is where it shows. It adds to the light beside the sky's fill, coloured by the brick.
+2. **Glowing bricks feeding lamp light into the grid**: a glowing brick (`glowing-bricks.md`) is a light source in the same grid, spread through the cells as the sky light is, so a lamp lights the room it is in and night is where it shows. It adds to the light beside the sky's fill, coloured by the brick.
 3. **More effects, each behind its own switch**, chosen one at a time by what the world most needs once the grid is in: the owner picks each from stills.
 
 ## Not yet decided

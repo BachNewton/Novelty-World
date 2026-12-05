@@ -10,6 +10,7 @@
  */
 
 import { CHUNK_STUDS } from "../chunks";
+import { MATERIALS } from "../material";
 import { colorIndex } from "../palette";
 import { brickColumns, SHAPES, turnColumn, turnedSize, type ShapeId } from "../shapes";
 import { SHAPE_STUDS } from "../stud-catalogue";
@@ -128,7 +129,7 @@ export function buildCity(count: number, seed: number): City {
       refused.floating++;
       return false;
     }
-    const brick = { id: uuid(ids), ...placed, color };
+    const brick = { id: uuid(ids), ...placed, color, material: MATERIALS.solid };
     index.add(brick);
     bricks.push(brick);
     return true;

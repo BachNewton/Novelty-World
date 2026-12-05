@@ -124,7 +124,7 @@ To add a new project: create the folder, add an entry to `PROJECTS` in `src/shar
 
 ### Ideas before a project
 
-`ideas/` at the repo root holds investigations, research and plans for something not yet committed to: no project folder, no direction chosen. Each doc opens by saying what it is and how settled it is. When an idea becomes a project, its doc moves into that project's own `ideas/` folder (or its decided parts into the project's `CLAUDE.md`); an idea that is dropped is deleted, since git keeps it.
+`ideas/` at the repo root holds investigations, research and plans for something not yet committed to: no project folder, no direction chosen. Each doc opens by saying what it is and how settled it is. When an idea becomes a project, its doc moves into that project's own `ideas/` folder (or its decided parts into the project's `CLAUDE.md`); an idea that is dropped is deleted, since git keeps it. An idea is often picked up later, in part or whole: once work built from an idea doc lands, Claude goes through the doc with the owner, asking whether everything in it has been covered. If it has, the doc is deleted, its decided parts living in the project's `CLAUDE.md`; if not, it keeps only what is still open.
 
 ### Share images (Open Graph)
 
@@ -221,6 +221,15 @@ Tailwind CSS v4. Novelty World's own visual identity, the home page, shared UI a
 **Rule: docs and CLAUDE.md explain concepts and invariants; they never duplicate code.** Never cite line numbers, and never paste real code into prose — a copied snippet forks the truth and rots silently, and so does prose that narrates today's implementation detail. When an example helps, make it generic and inline (shaped like code, referencing nothing real). Naming real things follows stability: file/module names are the routing map and are encouraged; exported symbol names are fine where routing matters, because a rename makes the reference fail a grep — staleness that announces itself. When renaming or moving anything, grep the docs for the old name in the same change.
 
 **Rule: docs state what is decided, not when.** No decision dates, "as of" stamps or change logs in CLAUDE.md, skills, commands or design docs: what's decided is decided, and git history holds the when. Dates stay only where the date is the data: a measurement's context, a record's `asOf`, or a log whose whole point is the timeline.
+
+**Rule: a line goes in the CLAUDE.md that loads when it is needed.** A project's own `CLAUDE.md` loads whole into every session that touches the project, before the task is known, and every line of it dilutes the rest; a folder's `CLAUDE.md` loads only when files in that folder are read. So before a line is added, ask who would go wrong without it:
+
+- **A session working anywhere in the project:** the project's `CLAUDE.md`. It holds the goals, the rules that cut across its systems and are easy to break, the decisions that look wrong without their reason, and a short map of where each system's detail lives, and stays short enough to read in a minute.
+- **Only a session working in one system:** that system's folder's `CLAUDE.md`, beside its code: its invariants, its traps and its non-obvious whys. A project whose files sit loose groups them into folders by system so each folder's file loads with its code.
+- **No session, since the code already says it:** nowhere. A step-by-step account of how a system works, a list of every file, and anything a session learns by reading the code it is working in are cut.
+- **Long reasoning, measurements and history** a session needs only sometimes: a doc the right `CLAUDE.md` points to, read when it bears on the task.
+
+When a project's `CLAUDE.md` has grown past this, it is re-sorted by the same question as one change, losing nothing true: each why moves beside its code, and narration the code already gives is cut.
 
 ### Speed is measured by counting work, not by a clock
 

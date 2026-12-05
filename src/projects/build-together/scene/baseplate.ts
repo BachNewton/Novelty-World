@@ -130,7 +130,7 @@ const SPREAD = new THREE.Vector2(0.7548776662466927, 0.5698402909980532);
 const NONE = 1e9;
 /** How far above the studs' tops a ray's walk through them starts. */
 const ABOVE_TOPS = 1e-3;
-/** The debug view's colours for the hand-overs, apart from the shadow boxes': the real studs' sinking, and the drawn studs' fade into their average. */
+/** The debug overlay's colours for the hand-overs, apart from the shadow boxes': the real studs' sinking, and the drawn studs' fade into their average. */
 const SINKING_COLOR = "#3ddc84";
 const FADING_COLOR = "#c084fc";
 
@@ -479,7 +479,7 @@ export class Baseplate {
   /** The distance of each instance from the studs' corner, nearest first, to draw only those the camera can still see up. */
   private readonly distances: number[];
 
-  /** The debug view's hand-overs drawn over the ground, while it is on. */
+  /** The debug overlay of the hand-overs drawn over the ground, while it is on. */
   private handOvers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicNodeMaterial> | null = null;
 
   /** The paint's square's cell where the ground and its real studs are. */
@@ -704,7 +704,7 @@ export class Baseplate {
   }
 
   /**
-   * The debug view of where the ground changes how it is drawn: the band where the real studs sink (green), and the
+   * The debug overlay of where the ground changes how it is drawn: the band where the real studs sink (green), and the
    * band where the drawn studs fade into their average (violet), each a faint fill between lines at its beginning
    * and end, worked out by the ground's own rules, pixel by pixel, so they lie exactly where the ground hands over.
    * Drawn over everything, as the shadow boxes' outlines are; made when shown and freed when hidden.

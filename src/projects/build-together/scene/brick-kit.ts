@@ -1,9 +1,16 @@
 import * as THREE from "three/webgpu";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { vec4 } from "three/tsl";
 import { MODEL_SCALE } from "../grid";
+import { MATERIALS, type Material } from "../material";
+import { takesNoTint } from "./cascades";
 import { SHAPES, type ShapeId } from "../shapes";
 
 const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];
+
+/** How much of a see-through brick's own colour covers what lies behind it, and how glossy its plastic is. */
+const SEE_THROUGH_OPACITY = 0.45;
+const SEE_THROUGH_ROUGHNESS = 0.35;
 
 /** The kit's files as Kenney ships them, in its round edge style, sharing one colour map beside them. */
 function modelUrl(shape: ShapeId): string {
@@ -15,10 +22,18 @@ function modelUrl(shape: ShapeId): string {
  *
  * Every model's faces sample one column of the kit's colour map, a white that greys a little towards the bottom of
  * each side, so the kit's own shading stays and a brick takes its colour from what multiplies it: the colour of its
- * instance. One material therefore draws every shape in every colour.
+ * instance. One material therefore draws every shape in every colour, and a second every shape see-through.
  */
 export interface BrickKit {
   material: THREE.MeshStandardMaterial;
+  /**
+   * The see-through bricks' material: the same plastic tinted by the instance's colour, the scene behind showing
+   * through, a little glossier. It hides nothing (it writes no depth), so whatever lies behind is drawn first
+   * and shows; and in the sun's tint maps it casts its colour (`cascades.ts`).
+   */
+  seeThrough: THREE.MeshStandardNodeMaterial;
+  /** The material of a brick of `material`. */
+  of(material: Material): THREE.Material;
   geometry(shape: ShapeId): THREE.BufferGeometry;
   dispose(): void;
 }
@@ -56,6 +71,20 @@ export async function loadBrickKit(): Promise<BrickKit> {
   map.generateMipmaps = false;
   // The models are closed, so only their outsides are drawn; the files mark them double-sided.
   const material = new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0, side: THREE.FrontSide });
+  const seeThrough = new THREE.MeshStandardNodeMaterial({
+    map,
+    roughness: SEE_THROUGH_ROUGHNESS,
+    metalness: 0,
+    side: THREE.FrontSide,
+    transparent: true,
+    opacity: SEE_THROUGH_OPACITY,
+    depthWrite: false,
+  });
+  // In the tint maps every face counts, the side toward the sun and the side away (`cascades.ts`), each casting
+  // the instance's colour, which multiplies this.
+  seeThrough.shadowSide = THREE.DoubleSide;
+  seeThrough.castShadowNode = vec4(1);
+  takesNoTint(seeThrough);
 
   const geometries = new Map<ShapeId, THREE.BufferGeometry>();
   for (const { shape, mesh } of loaded) {
@@ -70,6 +99,8 @@ export async function loadBrickKit(): Promise<BrickKit> {
 
   return {
     material,
+    seeThrough,
+    of: (kind) => (kind === MATERIALS.seeThrough ? seeThrough : material),
     geometry(shape) {
       const geometry = geometries.get(shape);
       if (geometry === undefined) throw new Error(`build together: no ${shape} in the brick kit`);
@@ -78,6 +109,7 @@ export async function loadBrickKit(): Promise<BrickKit> {
     dispose() {
       for (const geometry of geometries.values()) geometry.dispose();
       material.dispose();
+      seeThrough.dispose();
       map.dispose();
     },
   };

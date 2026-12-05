@@ -1,9 +1,11 @@
 import * as THREE from "three/webgpu";
 import { STUD, brickPlacement, type Vec3 } from "../grid";
 import { PALETTE, isPaletteIndex } from "../palette";
+import { MATERIALS, type Material } from "../material";
 import type { ShapeId } from "../shapes";
 import type { Brick } from "../types";
 import type { BrickKit } from "./brick-kit";
+import { SEE_THROUGH_LAYER } from "./cascades";
 
 /**
  * How many studs a side a region of the world is. Bricks are drawn as instances of their shape a region at a time,
@@ -29,7 +31,7 @@ export interface BrickHit {
   distance: number;
 }
 
-/** The bricks of one shape in one region, drawn as one instanced mesh. */
+/** The bricks of one shape and one material in one region, drawn as one instanced mesh. */
 class Bucket {
   mesh: THREE.InstancedMesh;
   readonly ids: string[] = [];
@@ -38,6 +40,7 @@ class Bucket {
     readonly key: string,
     private readonly kit: BrickKit,
     private readonly shape: ShapeId,
+    readonly material: Material,
     private readonly origin: THREE.Vector3,
     private readonly parent: THREE.Object3D,
   ) {
@@ -46,15 +49,45 @@ class Bucket {
 
   /** A mesh holding `capacity` instances, its colours there before it is first drawn, so its pipeline has them. */
   private makeMesh(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.kit.geometry(this.shape), this.kit.material, capacity);
+    const mesh = new THREE.InstancedMesh(this.kit.geometry(this.shape), this.kit.of(this.material), capacity);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     mesh.count = 0;
     mesh.position.copy(this.origin);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    // See-through bricks are kept out of the sun's depth maps, so light passes them, and in its tint maps.
+    if (this.material === MATERIALS.seeThrough) mesh.layers.set(SEE_THROUGH_LAYER);
     mesh.userData = { bucket: this };
     this.parent.add(mesh);
     return mesh;
+  }
+
+  /**
+   * Puts the instances in order from the farthest from `eye` to the nearest, by their middles, so the see-through
+   * ones blend over what lies behind them. Returns whether the order changed.
+   */
+  sortFrom(eye: THREE.Vector3): boolean {
+    const n = this.ids.length;
+    const middle = this.mesh.geometry.boundingBox?.getCenter(new THREE.Vector3()) ?? new THREE.Vector3();
+    const matrix = new THREE.Matrix4();
+    const at = new THREE.Vector3();
+    const far = this.ids.map((_, i) => {
+      this.mesh.getMatrixAt(i, matrix);
+      return at.copy(middle).applyMatrix4(matrix).add(this.mesh.position).distanceToSquared(eye);
+    });
+    const order = [...far.keys()].sort((a, b) => far[b] - far[a]);
+    if (order.every((from, i) => from === i)) return false;
+    const matrices = this.mesh.instanceMatrix.array.slice(0, n * 16);
+    const colors = this.mesh.instanceColor?.array.slice(0, n * 3) ?? new Float32Array();
+    const ids = [...this.ids];
+    order.forEach((from, to) => {
+      this.mesh.instanceMatrix.array.set(matrices.subarray(from * 16, from * 16 + 16), to * 16);
+      this.mesh.instanceColor?.array.set(colors.subarray(from * 3, from * 3 + 3), to * 3);
+      this.ids[to] = ids[from];
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor !== null) this.mesh.instanceColor.needsUpdate = true;
+    return true;
   }
 
   private grow(): void {
@@ -112,7 +145,8 @@ class Bucket {
 
 /**
  * Every brick of a world in one edge style, added and removed one at a time by id. A brick is an instance of its
- * shape's model, coloured from the palette; all of them share the kit's one material.
+ * shape's model, coloured from the palette; every solid brick shares the kit's one material, and every see-through
+ * brick its see-through one.
  */
 export class BrickLayer {
   readonly object = new THREE.Group();
@@ -123,6 +157,8 @@ export class BrickLayer {
   private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly unit = new THREE.Vector3(1, 1, 1);
   private readonly raycastHits: THREE.Intersection[] = [];
+  /** Where the camera was when the see-through bricks were last put in order; null once they change. */
+  private sortedFrom: THREE.Vector3 | null = null;
 
   constructor(private readonly kit: BrickKit) {}
 
@@ -139,13 +175,14 @@ export class BrickLayer {
     if (this.placed.has(brick.id)) this.remove(brick.id);
     const regionX = Math.floor(brick.x / REGION);
     const regionZ = Math.floor(brick.z / REGION);
-    const key = `${regionX},${regionZ},${brick.shape}`;
+    const key = `${regionX},${regionZ},${brick.shape},${brick.material}`;
     let bucket = this.buckets.get(key);
     if (bucket === undefined) {
       const origin = new THREE.Vector3(regionX * REGION * STUD, 0, regionZ * REGION * STUD);
-      bucket = new Bucket(key, this.kit, brick.shape, origin, this.object);
+      bucket = new Bucket(key, this.kit, brick.shape, brick.material, origin, this.object);
       this.buckets.set(key, bucket);
     }
+    if (bucket.material === MATERIALS.seeThrough) this.sortedFrom = null;
     const { position, rotationY } = brickPlacement(brick);
     this.turn.setFromAxisAngle(this.up, rotationY);
     const local = new THREE.Vector3(position.x, position.y, position.z).sub(bucket.mesh.position);
@@ -157,12 +194,38 @@ export class BrickLayer {
   remove(id: string): void {
     const at = this.placed.get(id);
     if (at === undefined) return;
+    if (at.bucket.material === MATERIALS.seeThrough) this.sortedFrom = null;
     this.placed.delete(id);
     const moved = at.bucket.remove(at.index);
     if (moved !== null) this.placed.set(moved, { bucket: at.bucket, index: at.index });
     if (at.bucket.ids.length === 0) {
       at.bucket.dispose();
       this.buckets.delete(at.bucket.key);
+    }
+  }
+
+  /** Where the see-through bricks are: the bounds of each region's of each shape, in the world. */
+  seeThroughBounds(): THREE.Sphere[] {
+    const bounds: THREE.Sphere[] = [];
+    for (const bucket of this.buckets.values()) {
+      if (bucket.material !== MATERIALS.seeThrough) continue;
+      if (bucket.mesh.boundingSphere === null) bucket.mesh.computeBoundingSphere();
+      const local = bucket.mesh.boundingSphere;
+      if (local !== null) bounds.push(local.clone().translate(bucket.mesh.position));
+    }
+    return bounds;
+  }
+
+  /**
+   * Orders each region's see-through bricks of each shape from the farthest from the camera to the nearest, when
+   * the camera has moved or they have changed. Three orders the meshes themselves by their middles.
+   */
+  sortSeeThrough(eye: THREE.Vector3): void {
+    if (this.sortedFrom?.equals(eye) === true) return;
+    this.sortedFrom = (this.sortedFrom ?? new THREE.Vector3()).copy(eye);
+    for (const bucket of this.buckets.values()) {
+      if (bucket.material !== MATERIALS.seeThrough || !bucket.sortFrom(eye)) continue;
+      bucket.ids.forEach((id, index) => this.placed.set(id, { bucket, index }));
     }
   }
 

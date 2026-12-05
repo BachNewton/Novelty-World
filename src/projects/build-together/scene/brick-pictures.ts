@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { forceWebGL } from "@/shared/lib/three/backend";
 import { STUD } from "../grid";
+import { MATERIALS, type Material } from "../material";
 import { paletteColor } from "../palette";
 import type { ShapeId } from "../shapes";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
@@ -31,7 +32,7 @@ const MARGIN = 2 / PIXELS_PER_UNIT;
 
 /**
  * Pictures of the kit's shapes, drawn from the kit's own models, lit as the world lights them, each in a palette
- * colour on a transparent background, all at one scale so a 1×1 is small and a 2×8 long. A colour's pictures are
+ * colour and a material on a transparent background, all at one scale so a 1×1 is small and a 2×8 long. A colour's pictures are
  * drawn the first time they are asked for and kept: drawing each in its colour, rather than tinting a white one,
  * keeps the shading the game's tone mapping gives that colour, which compresses a white's lit faces far more than
  * a dark colour's. Each is copied off the canvas in the same task it was drawn in, while the canvas still holds it.
@@ -39,7 +40,8 @@ const MARGIN = 2 / PIXELS_PER_UNIT;
 export class BrickPictures {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 50);
-  private readonly material: THREE.MeshStandardMaterial;
+  private readonly solid: THREE.MeshStandardMaterial;
+  private readonly seeThrough: THREE.MeshStandardNodeMaterial;
   private readonly mesh: THREE.Mesh;
   private readonly copy = document.createElement("canvas");
   private readonly context: CanvasRenderingContext2D;
@@ -52,8 +54,9 @@ export class BrickPictures {
     const context = this.copy.getContext("2d");
     if (context === null) throw new Error("build together: no 2D canvas for the brick pictures");
     this.context = context;
-    this.material = kit.material.clone();
-    this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.material);
+    this.solid = kit.material.clone();
+    this.seeThrough = kit.seeThrough.clone();
+    this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.solid);
     this.scene.add(skyFill(), sunlight(), this.mesh);
     this.camera.position.copy(FROM).multiplyScalar(20);
     this.camera.lookAt(0, 0, 0);
@@ -71,6 +74,8 @@ export class BrickPictures {
       kit = await loadBrickKit();
       const pictures = new BrickPictures(renderer, kit);
       await renderer.compileAsync(pictures.scene, pictures.camera);
+      pictures.mesh.material = pictures.seeThrough;
+      await renderer.compileAsync(pictures.scene, pictures.camera);
       return pictures;
     } catch (error) {
       kit?.dispose();
@@ -79,20 +84,22 @@ export class BrickPictures {
     }
   }
 
-  /** The shape's picture in the palette colour `color`. */
-  picture(shape: ShapeId, color: number): BrickPicture {
-    const key = `${color}:${shape}`;
+  /** The shape's picture in the palette colour `color` and in `material`, a see-through brick showing what it is drawn on through it. */
+  picture(shape: ShapeId, color: number, material: Material): BrickPicture {
+    const key = `${color}:${material}:${shape}`;
     const kept = this.drawn.get(key);
     if (kept !== undefined) return kept;
-    const picture = this.draw(shape, color);
+    const picture = this.draw(shape, color, material);
     this.drawn.set(key, picture);
     return picture;
   }
 
-  private draw(shape: ShapeId, color: number): BrickPicture {
+  private draw(shape: ShapeId, color: number, material: Material): BrickPicture {
     const geometry = this.kit.geometry(shape);
     this.mesh.geometry = geometry;
-    this.material.color.set(paletteColor(color).hex);
+    const drawnIn = material === MATERIALS.seeThrough ? this.seeThrough : this.solid;
+    drawnIn.color.set(paletteColor(color).hex);
+    this.mesh.material = drawnIn;
 
     // The shape's box as the camera sees it, framed in the canvas's top-left corner at the fixed scale.
     const box = geometry.boundingBox;
@@ -124,7 +131,8 @@ export class BrickPictures {
   }
 
   dispose(): void {
-    this.material.dispose();
+    this.solid.dispose();
+    this.seeThrough.dispose();
     this.kit.dispose();
     this.renderer.dispose();
   }

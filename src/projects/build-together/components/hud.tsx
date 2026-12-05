@@ -118,15 +118,15 @@ function useSlotRoom(total: number): { space: RefObject<HTMLDivElement | null>; 
 }
 
 /**
- * The hotbar: in Play mode the open hand, holding nothing, then the shapes at hand in the colour held, the held one
+ * The hotbar: in Play mode the open hand, holding nothing, then the shapes at hand in the colour and material held, the held one
  * lit, then the button that opens the picker. A slot is picked by its key along the keyboard's top row, 1 to 9, 0, -
  * and = (the open hand by X), the wheel in Play mode, the d-pad, or a click or tap. Every slot is a full touch target,
  * and as many show as fit the width there is, the first in order; the picker reaches every shape.
  */
 export function Hotbar({ input, mode, pictures, onPicker }: { input: InputKind; mode: Mode; pictures: BrickPictures | null; onPicker: () => void }) {
-  const { slots, slot, open, color, selectSlot, openHand } = useHand();
-  const drawn = useMemo(() => slots.map((shape) => pictures?.picture(shape, color) ?? null), [pictures, slots, color]);
-  const backdrop = pictureBackdrop(color);
+  const { slots, slot, open, color, material, selectSlot, openHand } = useHand();
+  const drawn = useMemo(() => slots.map((shape) => pictures?.picture(shape, color, material) ?? null), [pictures, slots, color, material]);
+  const backdrop = pictureBackdrop(color, material);
   const { space, panel, row, room } = useSlotRoom(slots.length);
   return (
     <div ref={space} className="flex w-full justify-center">

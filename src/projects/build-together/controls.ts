@@ -12,7 +12,8 @@ import type { ColorMove } from "./color-grid";
  * On a pad, in both modes, the bumpers place and remove, the d-pad's left and right step the hotbar and its up and
  * down the colour, a step at a time along the palette's grid in reading order. On the keyboard the arrows move round
  * that grid, a press a step: left and right along it in reading order, as the d-pad's up and down do, and up and down
- * a row.
+ * a row. WASD with Alt held do the same as the arrows, so the left hand picks a colour without leaving them; while Alt
+ * is held WASD don't move.
  */
 
 export type Mode = "play" | "design";
@@ -29,6 +30,8 @@ export type Action =
   | "remove"
   | "eyedropper"
   | "turn"
+  /** The material held steps to the next: solid, see-through. */
+  | "material"
   | "mode"
   | "picker"
   | "menu"
@@ -68,6 +71,7 @@ export const BINDINGS = {
   remove: { pad: "LB", key: null, fills: false },
   eyedropper: { pad: "X", key: "F", fills: false },
   turn: { pad: "B", key: "Q", fills: false },
+  material: { pad: null, key: "G", fills: false },
   mode: { pad: "View", key: "Tab", fills: false },
   picker: { pad: "Y", key: "E", fills: false },
   menu: { pad: "Menu", key: "Esc", fills: false },
@@ -90,6 +94,7 @@ export const MOUSE = { place: "left", remove: "right", paint: "left" } as const;
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyQ: "turn",
+  KeyG: "material",
   Tab: "mode",
   Escape: "menu",
   KeyF: "eyedropper",
@@ -107,8 +112,27 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   Backquote: "debug",
 };
 
-export function keyAction(code: string): Action | null {
-  return KEY_ACTIONS[code] ?? null;
+/** WASD with Alt held: the arrows' colour moves. */
+const ALT_KEY_ACTIONS: Partial<Record<string, Action>> = {
+  KeyA: "previous-color",
+  KeyD: "next-color",
+  KeyW: "previous-color-row",
+  KeyS: "next-color-row",
+};
+
+/** What a key does as it goes down, by its place on the keyboard, with Alt held or not. */
+export function keyAction(code: string, alt: boolean): Action | null {
+  return (alt ? ALT_KEY_ACTIONS[code] : undefined) ?? KEY_ACTIONS[code] ?? null;
+}
+
+/**
+ * Where the held keys push, −1 to 1: x to the right, y ahead. While Alt is held WASD pick the colour and push
+ * nowhere; a key still held when Alt is let go pushes again.
+ */
+export function keyMove(keys: ReadonlySet<string>): { x: number; y: number } {
+  if (keys.has("AltLeft") || keys.has("AltRight")) return { x: 0, y: 0 };
+  const held = (code: string) => (keys.has(code) ? 1 : 0);
+  return { x: held("KeyD") - held("KeyA"), y: held("KeyW") - held("KeyS") };
 }
 
 /** The keys that pick the hotbar's slots, in order along the top row of the keyboard, by their place on it whatever the layout. */
@@ -161,7 +185,7 @@ export function wheelAction(deltaY: number, mode: Mode, view: View): Action | nu
   return deltaY > 0 ? "next-shape" : "previous-shape";
 }
 
-/** What still acts in the third-person view, which only walks and looks: switching the view or the mode, the menu, and the debug view. Nothing builds or changes the hand. */
+/** What still acts in the third-person view, which only walks and looks: switching the view or the mode, the menu, and the debug menu. Nothing builds or changes the hand. */
 const THIRD_PERSON_ACTIONS: ReadonlySet<Action> = new Set<Action>(["view", "mode", "menu", "debug"]);
 
 /** Whether a press acts in the view the player is in (a hotbar slot counts as changing the hand). */

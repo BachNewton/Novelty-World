@@ -48,6 +48,10 @@ create table if not exists public.build_together_bricks (
 
 create index if not exists build_together_bricks_chunk on public.build_together_bricks (world_id, chunk);
 
+-- What a brick is made of beside its colour, by its number (src/projects/build-together/material.ts): 0 solid,
+-- 1 see-through. A brick placed without one is solid.
+alter table public.build_together_bricks add column if not exists material smallint not null default 0;
+
 -- The ground's paint: for each chunk with any, its 32×32 stud cells' colours,
 -- one character a cell (a palette colour's code, src/projects/build-together/paint.ts),
 -- row by row along x. A chunk never painted, or painted back to bare, has no row.
@@ -58,7 +62,7 @@ create table if not exists public.build_together_paint (
   primary key (world_id, chunk)
 );
 
--- Every change ever saved, in order: the brick placed (null for a removal) and
+-- Every change ever saved, in order: the brick placed (null for a removal; one logged without a material is solid) and
 -- the ids it removed, or the stroke of paint. A client that missed changes reads them from here.
 create table if not exists public.build_together_changes (
   world_id text not null references public.build_together_worlds (id) on delete cascade,
@@ -137,11 +141,12 @@ begin
     returning b.id
   )
   select coalesce(array_agg(gone.id order by gone.id), '{}') into v_removed from gone;
-  insert into build_together_bricks (world_id, id, shape, x, y, z, turn, color, columns, plates, chunk)
+  insert into build_together_bricks (world_id, id, shape, x, y, z, turn, color, material, columns, plates, chunk)
     values (
       p_world, p_brick ->> 'id', p_brick ->> 'shape',
       (p_brick ->> 'x')::integer, v_y, (p_brick ->> 'z')::integer,
       (p_brick ->> 'turn')::smallint, (p_brick ->> 'color')::smallint,
+      coalesce((p_brick ->> 'material')::smallint, 0),
       p_columns, p_plates, p_chunk
     );
   insert into build_together_changes (world_id, seq, placed, removed) values (p_world, v_seq, p_brick, v_removed);
@@ -252,7 +257,7 @@ as $$
     'tally', jsonb_build_object('seq', w.seq, 'bricks', w.bricks, 'updatedAt', w.updated_at),
     'bricks', coalesce((
       select jsonb_agg(jsonb_build_object(
-        'id', b.id, 'shape', b.shape, 'x', b.x, 'y', b.y, 'z', b.z, 'turn', b.turn, 'color', b.color
+        'id', b.id, 'shape', b.shape, 'x', b.x, 'y', b.y, 'z', b.z, 'turn', b.turn, 'color', b.color, 'material', b.material
       ))
       from build_together_bricks b
       where b.world_id = w.id and b.chunk = any (p_chunks)

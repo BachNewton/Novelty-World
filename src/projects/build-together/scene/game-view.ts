@@ -1,11 +1,12 @@
 import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
 import { forceWebGL } from "@/shared/lib/three/backend";
-import { DESIGN_REACH, PLAY_REACH, ghostAt, groundHit, nearer, type Aimed } from "../building";
+import { DESIGN_REACH, PLAY_REACH, fits, ghostAt, groundHit, nearer, type Aimed } from "../building";
 import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../chase";
 import { COLOR_MOVES, actsIn, type Action, type Mode, type View } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
 import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
+import { useDebug } from "../debug";
 import { useGraphics } from "../graphics";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
@@ -16,13 +17,15 @@ import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, fillsOf, fr
 import type { GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
-import { strandedWithout, type BricksIn } from "../studs";
+import { cutOffWithout, type Shown } from "../studs";
 import type { Brick } from "../types";
 import { fixedMoment, momentAt, type Moment } from "../time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
+import { MATERIALS } from "../material";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
+import { ChunkOutlines } from "./chunk-outlines";
 import { GroundPaint } from "./ground-paint";
 import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
@@ -31,6 +34,7 @@ import { GhostBrick } from "./ghost";
 import { BrickFlash, BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
 import { Stage, type Backend, type Drawn } from "./stage";
+import { SEE_THROUGH_LAYER } from "./cascades";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
@@ -97,12 +101,14 @@ export interface GameViewEvents {
   onKind(kind: InputKind): void;
   /** The pointer lock was taken or let go, in the mode the player is in as it happened. */
   onLockChange(locked: boolean, mode: Mode): void;
-  /** A press for the overlay: the picker or the menu. */
-  onMenu(action: "picker" | "menu"): void;
+  /** A press for the overlay: the picker, the menu or the debug menu. */
+  onMenu(action: "picker" | "menu" | "debug"): void;
   /** What is aimed at and what the hand can do there, when any of it changes. */
   onAim(aim: Aim): void;
   /** The colour held was stepped along the palette, by the d-pad or the arrow keys. */
   onColorStep(): void;
+  /** Alt, which puts the colour on WASD, is held or let go. */
+  onColorHold(held: boolean): void;
 }
 
 export interface GameViewOptions {
@@ -188,6 +194,7 @@ async function build(
   const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection);
   stage.onLightTurn(() => baseplate.bake(stage.renderer));
   const brushOutline = new BrushOutline();
+  const chunkOutlines = new ChunkOutlines();
   const players = new RemotePlayers(kit, characters);
   const self = new Figure(ownCharacter, "");
   self.unnamed();
@@ -196,7 +203,7 @@ async function build(
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = FIELD_OF_VIEW;
   stage.camera.updateProjectionMatrix();
-  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, players.object);
+  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, chunkOutlines.object, players.object);
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
@@ -246,8 +253,10 @@ async function build(
   let focusedAt: { x: number; z: number } | null = null;
   let heldOut = 0;
 
-  const bricksIn: BricksIn = (box) => session.world.inBox(box);
+  const shown: Shown = { bricksIn: (box) => session.world.inBox(box), loaded: (box) => session.world.loaded(box) };
   const raycaster = new THREE.Raycaster();
+  // See-through bricks are built on and taken as any brick is.
+  raycaster.layers.enable(SEE_THROUGH_LAYER);
   const pointerAt = new THREE.Vector2();
   const lookingAt = new THREE.Vector3();
   const chaseFrom = new THREE.Vector3();
@@ -317,7 +326,7 @@ async function build(
     aimed = loaded && view === "first-person" ? pointedAt(pointer, reach) : null;
     const ray = raycaster.ray;
     const held = heldBrick();
-    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, bricksIn, placing);
+    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, shown, placing);
     // Design mode's eraser and brush show what they would act on, and no ghost.
     const tool = mode === "design" ? useHand.getState().tool : "place";
     // The brush paints the ground, under any brick in the way.
@@ -368,7 +377,8 @@ async function build(
     if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint")) aim(input.pointer(), session.snapshot().loaded);
     switch (action) {
       case "place":
-        if (placing === null) return;
+        // The world may have changed since the ghost was shown: a brick placed into it would remove what it overlaps.
+        if (placing === null || !fits(placing, mode === "play" ? body : null, shown)) return;
         session.place(placing);
         if (mode === "play") self.once("interact-right");
         return;
@@ -376,10 +386,10 @@ async function build(
         if (aimed === null || aimed.brick === null) return;
         const brick = session.world.brick(aimed.brick);
         if (brick === undefined) return;
-        // A brick something holds on to alone stays, and what holds on to it flashes: that has to go first.
-        const stranded = strandedWithout(brick, bricksIn);
-        if (stranded.length > 0) {
-          flash.show(stranded);
+        // A brick that would cut others off from the ground stays, and they flash: they have to go first.
+        const cut = cutOffWithout(brick, shown);
+        if (cut.length > 0) {
+          flash.show(cut);
           return;
         }
         session.remove(brick.id);
@@ -397,6 +407,7 @@ async function build(
         if (brick === undefined) return;
         hand.holdShape(brick.shape);
         hand.setColor(brick.color);
+        hand.setMaterial(brick.material);
         return;
       }
       case "paint":
@@ -413,6 +424,9 @@ async function build(
         return;
       case "turn":
         hand.turnHeld();
+        return;
+      case "material":
+        hand.stepMaterial();
         return;
       case "next-shape":
       case "previous-shape":
@@ -439,11 +453,8 @@ async function build(
         return;
       case "picker":
       case "menu":
-        events.onMenu(action);
-        return;
       case "debug":
-        stage.toggleDebug();
-        baseplate.showHandOvers(stage.debugging);
+        events.onMenu(action);
         return;
     }
   }
@@ -455,6 +466,7 @@ async function build(
     },
     onKind: events.onKind,
     onLockChange: (locked) => events.onLockChange(locked, mode),
+    onColorHold: events.onColorHold,
     tool: () => useHand.getState().tool,
   });
 
@@ -559,6 +571,12 @@ async function build(
       baseplate.hold(studs);
     }
     baseplate.follow(camera);
+    if (chunkOutlines.shown) {
+      chunkOutlines.update({ held: session.world.heldChunks(), loading: new Set(session.world.loadingChunks()), focus: focusedAt, viewDistance: heldOut });
+    }
+    layer.sortSeeThrough(camera.position);
+    stage.colouredShadows = useGraphics.getState().colouredShadows;
+    stage.seeThrough = layer.seeThroughBounds();
     players.update(session.remotes, dt);
     groundPaint.upload();
 
@@ -580,10 +598,12 @@ async function build(
 
   // ---- Before the first frame ---------------------------------------------------------
 
-  // Every kind of thing a frame can hold is in the scene while the pipelines are built: a brick, a figure, another
-  // player's ghost and their aim line. The stand-ins go once they are built.
-  const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0 };
+  // Every kind of thing a frame can hold is in the scene while the pipelines are built: a brick of each material, a
+  // figure, another player's ghost and their aim line. The stand-ins go once they are built.
+  const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0, material: MATERIALS.solid };
+  const seeThroughStandIn: Brick = { ...standIn, id: "see-through-stand-in", x: -2, material: MATERIALS.seeThrough };
   layer.set(standIn);
+  layer.set(seeThroughStandIn);
   ghost.show(standIn);
   glow.show(standIn);
   flash.show([standIn]);
@@ -592,7 +612,7 @@ async function build(
   figure.object.position.set(0, 0, -6);
   stage.scene.add(figure.object);
   const otherGhost = new GhostBrick(kit);
-  otherGhost.show({ ...standIn, x: 2 });
+  otherGhost.show({ ...seeThroughStandIn, x: 2 });
   stage.scene.add(otherGhost.mesh);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1, -6), new THREE.Vector3(0, 0, -4)]), new THREE.LineBasicMaterial());
   stage.scene.add(line);
@@ -605,6 +625,7 @@ async function build(
   baseplate.bake(stage.renderer);
   await stage.start();
   layer.remove(standIn.id);
+  layer.remove(seeThroughStandIn.id);
   ghost.hide();
   glow.hide();
   flash.hide();
@@ -614,6 +635,16 @@ async function build(
   line.removeFromParent();
   line.geometry.dispose();
   line.material.dispose();
+
+  // The debug menu's overlays, drawn as they are switched; each is made when shown and freed when hidden.
+  const showDebug = ({ shadowBoxes, sunDirection, groundBands, chunks }: ReturnType<typeof useDebug.getState>) => {
+    stage.showShadowBoxes(shadowBoxes);
+    stage.showSunDirection(sunDirection);
+    baseplate.showHandOvers(groundBands);
+    chunkOutlines.show(chunks);
+  };
+  showDebug(useDebug.getState());
+  const unsubscribeDebug = useDebug.subscribe(showDebug);
 
   // Where the player is changes every frame, so it is kept as the visit ends or the page goes, and on a modest beat against a crash.
   const keepEvery = setInterval(keep, KEEP_EVERY_MS);
@@ -665,6 +696,7 @@ async function build(
       window.removeEventListener("pagehide", keep);
       unsubscribeBricks();
       unsubscribeActions();
+      unsubscribeDebug();
       input.dispose();
       players.dispose();
       self.dispose();
@@ -672,6 +704,7 @@ async function build(
       glow.dispose();
       flash.dispose();
       brushOutline.dispose();
+      chunkOutlines.dispose();
       baseplate.dispose();
       groundPaint.dispose();
       stage.dispose();

@@ -12,12 +12,14 @@ import { useRoomList } from "@/shared/lib/room-list";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
 import { cn } from "@/shared/lib/utils";
 import type { Action, Mode, View } from "../controls";
+import { useDebug } from "../debug";
 import { useHand } from "../hand";
 import { GAME, type WorldSummary } from "../protocol";
 import type { BrickPictures } from "../scene/brick-pictures";
 import type { Aim, GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
+import { DebugMenu } from "./debug-menu";
 import { GraphicsMenu } from "./graphics-menu";
 import { ColorGrid, ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
 import { Picker } from "./picker";
@@ -29,7 +31,7 @@ declare global {
   }
 }
 
-type Overlay = "none" | "picker" | "menu" | "graphics" | "gone";
+type Overlay = "none" | "picker" | "menu" | "graphics" | "debug" | "gone";
 
 /** How long a refused change is shown. */
 const REFUSAL_MS = 3500;
@@ -72,9 +74,10 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [colorStepping, setColorStepping] = useState(false);
+  const [colorHeld, setColorHeld] = useState(false);
   const colorTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pictures = useBrickPictures(setFailure);
-  useFrameStats();
+  useFrameStats(useDebug((s) => s.frameMeter));
 
   // The scene reads whether the world has the controls through refs: it is built once.
   const overlayRef = useRef(overlay);
@@ -89,6 +92,12 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
     if (element === null) return;
     const cleanup = new AbortController();
     let made: GameView | null = null;
+    // The grid's own lifetime: it shows while the colour steps or Alt is held, and goes a moment after the last of them.
+    const lingerColorGrid = () => {
+      setColorStepping(true);
+      clearTimeout(colorTimer.current);
+      colorTimer.current = setTimeout(() => setColorStepping(false), COLOR_GRID_MS);
+    };
     void (async () => {
       const { createGameView } = await import("../scene/game-view");
       const created = await createGameView(element, {
@@ -107,11 +116,10 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
           },
           onMenu: (which) => setOverlay((open) => (open === which ? "none" : which)),
           onAim: setAim,
-          onColorStep() {
-            setColorStepping(true);
-            clearTimeout(colorTimer.current);
-            // The grid's own lifetime: it stays while the colour steps, and goes a moment after the last step.
-            colorTimer.current = setTimeout(() => setColorStepping(false), COLOR_GRID_MS);
+          onColorStep: lingerColorGrid,
+          onColorHold(held) {
+            setColorHeld(held);
+            if (!held) lingerColorGrid();
           },
         },
       });
@@ -146,7 +154,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   useEffect(() => {
     if (overlay === "none") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE")) {
+      if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE") || (overlay === "debug" && e.code === "Backquote")) {
         e.preventDefault();
         // The Graphics menu is the menu's own: it goes back there.
         setOverlay(overlay === "graphics" ? "menu" : "none");
@@ -223,7 +231,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
               <Hotbar input={inputKind} mode={mode} pictures={pictures} onPicker={() => setOverlay("picker")} />
             </div>
           )}
-          {!immersive && <ColorGrid shown={colorStepping && overlay === "none"} />}
+          {!immersive && <ColorGrid shown={(colorStepping || colorHeld) && overlay === "none"} />}
           {refusal !== null && (
             <div role="alert" className="absolute inset-x-0 top-24 flex justify-center px-4">
               <span className="rounded-md bg-surface-elevated px-3 py-1.5 text-sm text-text-primary shadow">{refusal}</span>
@@ -267,6 +275,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
         />
       )}
       {overlay === "graphics" && <GraphicsMenu input={inputKind} onBack={() => setOverlay("menu")} />}
+      {overlay === "debug" && <DebugMenu input={inputKind} onClose={() => setOverlay("none")} />}
       {snapshot.gone !== null && <Gone name={world.name} by={snapshot.gone.by} input={inputKind} onLeave={onLeave} />}
     </div>
   );
@@ -358,7 +367,7 @@ function Menu({
           Back to building
         </Button>
         <Button variant="secondary" onClick={onGraphics}>
-          <MonitorCog aria-hidden className="size-4" />
+          <MonitorCog aria-hidden className="mr-2 size-4" />
           Graphics
         </Button>
         <Button variant="secondary" onClick={onLeave}>
