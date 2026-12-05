@@ -278,6 +278,8 @@ The first rounds, candidate pairings only (the seat native at 3 and 4 players):
 
 What follows: 31 holding says the stand-in is learned-v3.1 and the gauntlet's lower reading is its sample. 31 failing low, near the gauntlet's 30%, says the crate's readings against the stand-in overstate, here and in "Milestone 3, read", and the seat is judged on the harness's numbers alone.
 
+**The stand-in is learned-v3.1.** Before 31's ladder ended, a check with no sampling in it: 36 games in the harness (the native seat rotated through five seats on seven deals and one more), each played twice, once among four of the real learned-v3.1 and once among four of the crate's stand-in through the native seam. All 36 pairs are the same game, move for move (the seat won 14 of each 36). So the crate's readings against the stand-in are readings against learned-v3.1, the harness and the crate measure one thing on different deals, and their readings pool: at 5 players, alone 447 of 1,207 (37.0% [34.3, 39.8], +149 Elo a seat), in numbers 381 of 443 (86.0% [82.5, 88.9], +82).
+
 **25 read.** On fresh seeds (`lk-v4`, run 47430903971, its report made from its shards' files) learned-v4 won 207 of 506 decisive games, 40.9% [36.7, 45.2]; with 22's run the two read 387 of 1,008, **38.4% [35.4, 41.4], +159 Elo a seat** over learned-v3.1 alone among four. Its turns on a runner's core: median 1.0 s, nine in ten under 5.9 s, the longest 49 s.
 
 ### The search's own settings, past the seat
