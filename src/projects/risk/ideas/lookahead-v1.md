@@ -265,6 +265,14 @@ The first rounds, candidate pairings only (the seat native at 3 and 4 players):
 
 **26 read: failed on its point.** Four against one learned-v3.1 at 5 players, the fresh-seed run and the two gauntlets' first rounds together: 218 of 249, **87.6% [82.9, 91.1]**, where 90% was asked: +98 Elo a seat in numbers, where alone among four the same bot reads +159. The plain bot's gauntlet read 94.2% [89.1, 97.1] at this table with three times the rollouts, so in numbers the rollouts may buy more than they do alone; that is one pair of readings on different seeds.
 
+**The harness reads lower than the crate, and a check of which to believe.** Part way through its fourth round the train-seed gauntlet, with the holdout run's first round, has learned-v4 at 55 of 181 alone among four learned-v3.1 (30.4% [24.1, 37.4]) and 183 of 218 four against one (83.9% [78.5, 88.2]), where the crate's fixed-size runs read 38.4% [35.4, 41.4] and 87.6%. Alone the two are 8 points apart, 2.2 standard errors. The harness seats the real learned-v3.1 (TypeScript, float64) and the seat in WebAssembly; the crate seats a stand-in (the same weights and pick in the crate's float32 net) and the native build. The seat check holds the two builds of the seat to the same moves, and the plain bot's gauntlet read as the crate did (38.5% against 39.0%), so either this is the gauntlet's sample or the stand-in is weaker at a table than learned-v3.1 is. A ladder of `learned-v4@native` and `learned-v3.1` at 5 players in the harness (the native seat against the real learned-v3.1, both mixtures, up to 1,000 games) tells them apart:
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 31 | The native seat alone among four of the real learned-v3.1 reads inside the crate's interval, 35.4% to 41.4% | 55% |
+
+What follows: 31 holding says the stand-in is learned-v3.1 and the gauntlet's lower reading is its sample. 31 failing low, near the gauntlet's 30%, says the crate's readings against the stand-in overstate, here and in "Milestone 3, read", and the seat is judged on the harness's numbers alone.
+
 **25 read.** On fresh seeds (`lk-v4`, run 47430903971, its report made from its shards' files) learned-v4 won 207 of 506 decisive games, 40.9% [36.7, 45.2]; with 22's run the two read 387 of 1,008, **38.4% [35.4, 41.4], +159 Elo a seat** over learned-v3.1 alone among four. Its turns on a runner's core: median 1.0 s, nine in ten under 5.9 s, the longest 49 s.
 
 ### The search's own settings, past the seat
