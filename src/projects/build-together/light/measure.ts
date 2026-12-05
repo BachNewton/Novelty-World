@@ -7,13 +7,13 @@
  *   npm run slot -- cores:1 -- npx tsx src/projects/build-together/light/measure.ts [--bricks 50000] [--lamps 300]
  */
 
-import { chunkOf, chunksAround, type ChunkKey } from "../chunks";
-import { colorIndex } from "../palette";
-import { brickColumns, SHAPES } from "../shapes";
+import { chunkOf, chunksAround, type ChunkKey } from "../world/chunks";
+import { colorIndex } from "../building/palette";
+import { brickColumns, SHAPES } from "../building/shapes";
 import { buildCity } from "../tools/city";
-import { SpatialIndex } from "../world";
+import { SpatialIndex } from "../world/world";
 import { MAX_LEVEL, type Rgb } from "./levels";
-import { VIEW_DISTANCE } from "../view";
+import { VIEW_DISTANCE } from "../world/view";
 import { LightWorld } from "./light-world";
 import { lightBrick, type LightBrick, type LightReply } from "./messages";
 

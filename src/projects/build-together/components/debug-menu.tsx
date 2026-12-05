@@ -6,7 +6,7 @@ import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
-import { useDebug, type DebugOverlay } from "../debug";
+import { useDebug, type DebugOverlay } from "../kept/debug";
 import { ToggleRow } from "./toggle-row";
 
 const ROWS: readonly { overlay: DebugOverlay; icon: LucideIcon; label: string }[] = [

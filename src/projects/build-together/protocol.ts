@@ -1,10 +1,10 @@
-import type { ChunkKey } from "./chunks";
-import { brushSquare, decodeCells, isBrushSize, strokeChunks, type ChunkPaint, type GroundCell, type Stroke } from "./paint";
-import { parseMaterial } from "./material";
-import { isPaletteIndex } from "./palette";
-import { isShapeId } from "./shapes";
-import type { Brick, Turn } from "./types";
-import type { SavedChange } from "./world";
+import type { ChunkKey } from "./world/chunks";
+import { brushSquare, decodeCells, isBrushSize, strokeChunks, type ChunkPaint, type GroundCell, type Stroke } from "./building/paint";
+import { parseMaterial } from "./building/material";
+import { isPaletteIndex } from "./building/palette";
+import { isShapeId } from "./building/shapes";
+import type { Brick, Turn } from "./building/types";
+import type { SavedChange } from "./world/world";
 
 /**
  * What travels between a client and the game's route (`/api/build-together`),

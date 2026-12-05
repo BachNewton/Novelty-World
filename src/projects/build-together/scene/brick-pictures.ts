@@ -1,9 +1,9 @@
 import * as THREE from "three/webgpu";
 import { forceWebGL } from "@/shared/lib/three/backend";
-import { STUD } from "../grid";
-import { MATERIALS, type Material } from "../material";
-import { paletteColor } from "../palette";
-import type { ShapeId } from "../shapes";
+import { STUD } from "../building/grid";
+import { MATERIALS, type Material } from "../building/material";
+import { paletteColor } from "../building/palette";
+import type { ShapeId } from "../building/shapes";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { skyFill, sunlight } from "./stage";
 

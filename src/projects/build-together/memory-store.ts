@@ -1,9 +1,9 @@
 import type { WorldSummary, WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
-import { chunkOf, type ChunkKey } from "./chunks";
-import { bareChunk, encodeCells, isBare, paintRuns, strokeRuns } from "./paint";
-import type { Brick } from "./types";
-import { SpatialIndex, type PaintChange, type SavedChange } from "./world";
+import { chunkOf, type ChunkKey } from "./world/chunks";
+import { bareChunk, encodeCells, isBare, paintRuns, strokeRuns } from "./building/paint";
+import type { Brick } from "./building/types";
+import { SpatialIndex, type PaintChange, type SavedChange } from "./world/world";
 
 /**
  * The world store's local stand-in: worlds kept in the route's own memory, so

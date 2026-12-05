@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/shared/components/ui/button";
 import { useHydrated } from "@/shared/lib/use-hydrated";
-import { findWorld } from "../api";
+import { findWorld } from "../world/api";
 import type { WorldSummary } from "../protocol";
 import { Game } from "./game";
 import { Lobby } from "./lobby";

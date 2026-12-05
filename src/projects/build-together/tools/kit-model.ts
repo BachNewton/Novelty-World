@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
-import { MODEL_SCALE, PLATE, STUD } from "../grid";
-import { SHAPES, type ShapeId } from "../shapes";
+import { MODEL_SCALE, PLATE, STUD } from "../building/grid";
+import { SHAPES, type ShapeId } from "../building/shapes";
 
 const BRICKS = join(dirname(fileURLToPath(import.meta.url)), "../../../../public/build-together/bricks");
 

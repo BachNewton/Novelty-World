@@ -26,7 +26,7 @@ create unique index if not exists build_together_worlds_name on public.build_tog
 create index if not exists build_together_worlds_updated on public.build_together_worlds (updated_at desc);
 
 -- The bricks in the world now. `chunk` is "cx,cz", the 32-stud column holding
--- the brick's corner stud (src/projects/build-together/world.ts). For the
+-- the brick's corner stud (src/projects/build-together/world/chunks.ts). For the
 -- overlap test, `columns` are the stud columns it stands on, each as one
 -- number (`columnKey`), and `plates` its height: a brick fills every plate of
 -- its height in each of its columns. An L-shaped corner stands on three of
@@ -48,12 +48,12 @@ create table if not exists public.build_together_bricks (
 
 create index if not exists build_together_bricks_chunk on public.build_together_bricks (world_id, chunk);
 
--- What a brick is made of beside its colour, by its number (src/projects/build-together/material.ts): 0 solid,
+-- What a brick is made of beside its colour, by its number (src/projects/build-together/building/material.ts): 0 solid,
 -- 1 see-through. A brick placed without one is solid.
 alter table public.build_together_bricks add column if not exists material smallint not null default 0;
 
 -- The ground's paint: for each chunk with any, its 32×32 stud cells' colours,
--- one character a cell (a palette colour's code, src/projects/build-together/paint.ts),
+-- one character a cell (a palette colour's code, src/projects/build-together/building/paint.ts),
 -- row by row along x. A chunk never painted, or painted back to bare, has no row.
 create table if not exists public.build_together_paint (
   world_id text not null references public.build_together_worlds (id) on delete cascade,

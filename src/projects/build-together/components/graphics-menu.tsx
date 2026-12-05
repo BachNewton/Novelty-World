@@ -6,9 +6,9 @@ import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
 import type { InputKind } from "@/shared/lib/input";
-import { useGraphics } from "../graphics";
+import { useGraphics } from "../kept/graphics";
 import { ToggleRow } from "./toggle-row";
-import { VIEW_DISTANCE } from "../view";
+import { VIEW_DISTANCE } from "../world/view";
 
 /** The graphics settings, a row each, kept on this device and applied as they change; back leads to the menu. */
 export function GraphicsMenu({ input, onBack }: { input: InputKind; onBack: () => void }) {

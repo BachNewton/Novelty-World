@@ -1,9 +1,9 @@
 import * as THREE from "three/webgpu";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { characterUrl } from "../characters";
-import type { Look } from "../look";
-import { BODY_HEIGHT } from "../physics";
+import { characterUrl } from "../kept/characters";
+import type { Look } from "../body/look";
+import { BODY_HEIGHT } from "../body/physics";
 import type { Gait } from "../protocol";
 import { SHADOW_ONLY_LAYER } from "./stage";
 

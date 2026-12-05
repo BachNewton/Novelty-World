@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import { themeColor } from "@/shared/lib/three/theme-color";
-import { STUD } from "../grid";
-import { BRUSH_SIZES, type BrushSize, type Square } from "../paint";
+import { STUD } from "../building/grid";
+import { BRUSH_SIZES, type BrushSize, type Square } from "../building/paint";
 
 /**
  * The brush's square on the ground: the outline of exactly the cells a stroke would paint, along the lanes between

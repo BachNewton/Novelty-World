@@ -1,9 +1,9 @@
 import * as THREE from "three/webgpu";
-import { STUD, brickPlacement, type Vec3 } from "../grid";
-import { PALETTE, isPaletteIndex } from "../palette";
-import { MATERIALS, type Material } from "../material";
-import type { ShapeId } from "../shapes";
-import type { Brick } from "../types";
+import { STUD, brickPlacement, type Vec3 } from "../building/grid";
+import { PALETTE, isPaletteIndex } from "../building/palette";
+import { MATERIALS, type Material } from "../building/material";
+import type { ShapeId } from "../building/shapes";
+import type { Brick } from "../building/types";
 import type { BrickKit } from "./brick-kit";
 import { SEE_THROUGH_LAYER } from "./cascades";
 

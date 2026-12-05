@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import { forceWebGL } from "@/shared/lib/three/backend";
-import { CHARACTERS } from "../characters";
+import { CHARACTERS } from "../kept/characters";
 import { CharacterLibrary, Figure, FIGURE_HEIGHT } from "./figure";
 import { skyFill, sunlight } from "./stage";
 

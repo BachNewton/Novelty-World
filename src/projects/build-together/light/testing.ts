@@ -1,6 +1,6 @@
-import { chunkKey, chunkOf, CHUNK_STUDS, type ChunkKey } from "../chunks";
-import { brickColumns, SHAPES, type ShapeId } from "../shapes";
-import type { Turn } from "../types";
+import { chunkKey, chunkOf, CHUNK_STUDS, type ChunkKey } from "../world/chunks";
+import { brickColumns, SHAPES, type ShapeId } from "../building/shapes";
+import type { Turn } from "../building/types";
 import { glowLevels, MAX_LEVEL, STEP_ACROSS, STEP_UP, type Rgb } from "./levels";
 import { LightWorld } from "./light-world";
 import type { LightBrick, LightRequest } from "./messages";

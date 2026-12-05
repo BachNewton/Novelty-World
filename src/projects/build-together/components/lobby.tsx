@@ -10,12 +10,12 @@ import { useProfile } from "@/shared/lib/profile";
 import { useRoomList, type ListedRoom, type Listing } from "@/shared/lib/room-list";
 import { useHoldToActivate } from "@/shared/lib/use-hold-to-activate";
 import { cn } from "@/shared/lib/utils";
-import { createWorld, deleteWorld, listWorlds } from "../api";
-import { CHARACTERS } from "../characters";
-import { useHand } from "../hand";
-import { forgetPlace } from "../kept";
+import { createWorld, deleteWorld, listWorlds } from "../world/api";
+import { CHARACTERS } from "../kept/characters";
+import { useHand } from "../kept/hand";
+import { forgetPlace } from "../kept/kept";
 import { GAME, MAX_WORLD_NAME, normalizeWorldName, type WorldSummary } from "../protocol";
-import { lobbyWorlds, readListings, remember, worldListing, type Builder, type LobbyWorld } from "../world-list";
+import { lobbyWorlds, readListings, remember, worldListing, type Builder, type LobbyWorld } from "../world/world-list";
 
 /**
  * Where a visit starts: who you are (the site's name and one of the 18 characters, kept in this browser), the

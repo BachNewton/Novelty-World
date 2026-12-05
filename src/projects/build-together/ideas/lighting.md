@@ -1,6 +1,6 @@
 # Lighting
 
-The direction the game's light is going, and the order it is built in. The day and night cycle is built and decided (the project's `CLAUDE.md`, under Light); everything after it here is planned, not built, and each step is settled when it is picked up.
+The direction the game's light is going, and the order it is built in. The day and night cycle is built and decided (`scene/CLAUDE.md`, under Light); everything after it here is planned, not built, and each step is settled when it is picked up.
 
 ## The direction
 

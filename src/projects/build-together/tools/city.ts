@@ -9,14 +9,14 @@
  * out and counted, so the builders below only propose.
  */
 
-import { CHUNK_STUDS } from "../chunks";
-import { MATERIALS } from "../material";
-import { colorIndex } from "../palette";
-import { brickColumns, SHAPES, turnColumn, turnedSize, type ShapeId } from "../shapes";
-import { SHAPE_STUDS } from "../stud-catalogue";
-import { holdsOn, type ShapeStuds } from "../studs";
-import type { Brick, Turn } from "../types";
-import { SpatialIndex } from "../world";
+import { CHUNK_STUDS } from "../world/chunks";
+import { MATERIALS } from "../building/material";
+import { colorIndex } from "../building/palette";
+import { brickColumns, SHAPES, turnColumn, turnedSize, type ShapeId } from "../building/shapes";
+import { SHAPE_STUDS } from "../building/stud-catalogue";
+import { holdsOn, type ShapeStuds } from "../building/studs";
+import type { Brick, Turn } from "../building/types";
+import { SpatialIndex } from "../world/world";
 
 const TURNS: readonly Turn[] = [0, 1, 2, 3];
 
