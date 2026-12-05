@@ -5,7 +5,7 @@
 
 /** A bot a table can seat, by the id its row keeps: the label the measuring harness seats it
  *  by. The bots themselves live in `bots/`, the one home of every Risk bot, measured or played. */
-export type BotId = "greedy" | "rule-v1" | "rule-v2" | "rule-v3" | "rule-v4.1" | "rule-v5.1" | "rule-v6.1" | "rule-v7.1" | "learned-v1" | "learned-v2" | "learned-v3.1" | "gd-defensive" | "gd-continental" | "gd-aggressive" | "gd-stacker";
+export type BotId = "greedy" | "rule-v1" | "rule-v2" | "rule-v3" | "rule-v4.1" | "rule-v5.1" | "rule-v6.1" | "rule-v7.1" | "learned-v1" | "learned-v2" | "learned-v3.1" | "learned-v4" | "gd-defensive" | "gd-continental" | "gd-aggressive" | "gd-stacker";
 
 export interface SeatBot {
   /** What players call it, with its version beside it. */
@@ -32,6 +32,7 @@ export const SEAT_BOTS: Record<BotId, SeatBot> = {
   "learned-v1": { name: "Learned", version: "v1" },
   "learned-v2": { name: "Learned", version: "v2" },
   "learned-v3.1": { name: "Learned", version: "v3.1", fixes: "learned-v3" },
+  "learned-v4": { name: "Learned", version: "v4" },
   "gd-defensive": { name: "GD Defensive", version: "Expert" },
   "gd-continental": { name: "GD Continental", version: "Expert" },
   "gd-aggressive": { name: "GD Aggressive", version: "Expert" },
