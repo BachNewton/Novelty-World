@@ -91,7 +91,7 @@ export interface SessionSnapshot {
 }
 
 /** The world as shown, for drawing, collisions and picking. Read it any time; `onBricks` says what changed. */
-export type WorldView = Pick<BrickWorld, "brick" | "bricks" | "inBox" | "at" | "isPending" | "groundColor" | "groundOf" | "heldChunks">;
+export type WorldView = Pick<BrickWorld, "brick" | "bricks" | "inBox" | "at" | "isPending" | "groundColor" | "groundOf" | "heldChunks" | "loadingChunks">;
 
 export interface WorldSession {
   readonly world: WorldView;

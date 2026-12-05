@@ -266,6 +266,11 @@ export class BrickWorld {
     return [...this.chunks.keys()];
   }
 
+  /** The chunks asked for whose load hasn't arrived. */
+  loadingChunks(): ChunkKey[] {
+    return [...this.chunks].filter(([, state]) => state.loading).map(([key]) => key);
+  }
+
   // ---- Chunks -----------------------------------------------------------
 
   /** Marks the chunks not yet held as loading and returns them: the ones to fetch. */

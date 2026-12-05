@@ -12,12 +12,14 @@ import { useRoomList } from "@/shared/lib/room-list";
 import { useFrameStats } from "@/shared/lib/three/frame-stats";
 import { cn } from "@/shared/lib/utils";
 import type { Action, Mode, View } from "../controls";
+import { useDebug } from "../debug";
 import { useHand } from "../hand";
 import { GAME, type WorldSummary } from "../protocol";
 import type { BrickPictures } from "../scene/brick-pictures";
 import type { Aim, GameProbe, GameView } from "../scene/game-view";
 import { useWorldSession } from "../use-world-session";
 import { readListings, worldListing } from "../world-list";
+import { DebugMenu } from "./debug-menu";
 import { GraphicsMenu } from "./graphics-menu";
 import { ColorGrid, ConnectionStatus, DesignTools, HandPrompts, Hotbar, ModeSwitch, PlayersHere } from "./hud";
 import { Picker } from "./picker";
@@ -29,7 +31,7 @@ declare global {
   }
 }
 
-type Overlay = "none" | "picker" | "menu" | "graphics" | "gone";
+type Overlay = "none" | "picker" | "menu" | "graphics" | "debug" | "gone";
 
 /** How long a refused change is shown. */
 const REFUSAL_MS = 3500;
@@ -74,7 +76,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const [colorStepping, setColorStepping] = useState(false);
   const colorTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pictures = useBrickPictures(setFailure);
-  useFrameStats();
+  useFrameStats(useDebug((s) => s.frameMeter));
 
   // The scene reads whether the world has the controls through refs: it is built once.
   const overlayRef = useRef(overlay);
@@ -146,7 +148,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   useEffect(() => {
     if (overlay === "none") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE")) {
+      if (e.code === "Escape" || (overlay === "picker" && e.code === "KeyE") || (overlay === "debug" && e.code === "Backquote")) {
         e.preventDefault();
         // The Graphics menu is the menu's own: it goes back there.
         setOverlay(overlay === "graphics" ? "menu" : "none");
@@ -267,6 +269,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
         />
       )}
       {overlay === "graphics" && <GraphicsMenu input={inputKind} onBack={() => setOverlay("menu")} />}
+      {overlay === "debug" && <DebugMenu input={inputKind} onClose={() => setOverlay("none")} />}
       {snapshot.gone !== null && <Gone name={world.name} by={snapshot.gone.by} input={inputKind} onLeave={onLeave} />}
     </div>
   );

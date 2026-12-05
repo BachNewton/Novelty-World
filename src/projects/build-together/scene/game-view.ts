@@ -6,6 +6,7 @@ import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoome
 import { COLOR_MOVES, actsIn, type Action, type Mode, type View } from "../controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../grid";
 import { brushSquare, stampsBetween, type GroundCell, type Square } from "../paint";
+import { useDebug } from "../debug";
 import { useGraphics } from "../graphics";
 import { heldBrick, useHand } from "../hand";
 import { createInput, type Input } from "../input";
@@ -22,6 +23,7 @@ import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
+import { ChunkOutlines } from "./chunk-outlines";
 import { GroundPaint } from "./ground-paint";
 import { BrickLayer } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
@@ -94,8 +96,8 @@ export interface GameViewEvents {
   onKind(kind: InputKind): void;
   /** The pointer lock was taken or let go, in the mode the player is in as it happened. */
   onLockChange(locked: boolean, mode: Mode): void;
-  /** A press for the overlay: the picker or the menu. */
-  onMenu(action: "picker" | "menu"): void;
+  /** A press for the overlay: the picker, the menu or the debug menu. */
+  onMenu(action: "picker" | "menu" | "debug"): void;
   /** What is aimed at and what the hand can do there, when any of it changes. */
   onAim(aim: Aim): void;
   /** The colour held was stepped along the palette, by the d-pad or the arrow keys. */
@@ -182,6 +184,7 @@ async function build(
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
   const baseplate = new Baseplate(kit, groundPaint, SUN_FROM);
   const brushOutline = new BrushOutline();
+  const chunkOutlines = new ChunkOutlines();
   const players = new RemotePlayers(kit, characters);
   const self = new Figure(ownCharacter, "");
   self.unnamed();
@@ -190,7 +193,7 @@ async function build(
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = FIELD_OF_VIEW;
   stage.camera.updateProjectionMatrix();
-  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, players.object);
+  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, chunkOutlines.object, players.object);
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
@@ -433,11 +436,8 @@ async function build(
         return;
       case "picker":
       case "menu":
-        events.onMenu(action);
-        return;
       case "debug":
-        stage.toggleDebug();
-        baseplate.showHandOvers(stage.debugging);
+        events.onMenu(action);
         return;
     }
   }
@@ -553,6 +553,9 @@ async function build(
       baseplate.hold(studs);
     }
     baseplate.follow(camera);
+    if (chunkOutlines.shown) {
+      chunkOutlines.update({ held: session.world.heldChunks(), loading: new Set(session.world.loadingChunks()), focus: focusedAt, viewDistance: heldOut });
+    }
     players.update(session.remotes, dt);
     groundPaint.upload();
 
@@ -609,6 +612,16 @@ async function build(
   line.geometry.dispose();
   line.material.dispose();
 
+  // The debug menu's overlays, drawn as they are switched; each is made when shown and freed when hidden.
+  const showDebug = ({ shadowBoxes, sunDirection, groundBands, chunks }: ReturnType<typeof useDebug.getState>) => {
+    stage.showShadowBoxes(shadowBoxes);
+    stage.showSunDirection(sunDirection);
+    baseplate.showHandOvers(groundBands);
+    chunkOutlines.show(chunks);
+  };
+  showDebug(useDebug.getState());
+  const unsubscribeDebug = useDebug.subscribe(showDebug);
+
   // Where the player is changes every frame, so it is kept as the visit ends or the page goes, and on a modest beat against a crash.
   const keepEvery = setInterval(keep, KEEP_EVERY_MS);
   const keepIfHidden = () => {
@@ -655,6 +668,7 @@ async function build(
       window.removeEventListener("pagehide", keep);
       unsubscribeBricks();
       unsubscribeActions();
+      unsubscribeDebug();
       input.dispose();
       players.dispose();
       self.dispose();
@@ -662,6 +676,7 @@ async function build(
       glow.dispose();
       flash.dispose();
       brushOutline.dispose();
+      chunkOutlines.dispose();
       baseplate.dispose();
       groundPaint.dispose();
       stage.dispose();

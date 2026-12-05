@@ -161,7 +161,7 @@ export function wheelAction(deltaY: number, mode: Mode, view: View): Action | nu
   return deltaY > 0 ? "next-shape" : "previous-shape";
 }
 
-/** What still acts in the third-person view, which only walks and looks: switching the view or the mode, the menu, and the debug view. Nothing builds or changes the hand. */
+/** What still acts in the third-person view, which only walks and looks: switching the view or the mode, the menu, and the debug menu. Nothing builds or changes the hand. */
 const THIRD_PERSON_ACTIONS: ReadonlySet<Action> = new Set<Action>(["view", "mode", "menu", "debug"]);
 
 /** Whether a press acts in the view the player is in (a hotbar slot counts as changing the hand). */
