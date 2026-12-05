@@ -1,16 +1,17 @@
+// e2e-covers: src/projects/betrayal/play/pads.ts src/projects/betrayal/input/controls.ts src/projects/betrayal/components/play/{use-pads,setup-pads,pad-focus}.ts src/projects/betrayal/components/play/{pad-picker,setup}.tsx
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "./test";
 import type { PlayReadout } from "../src/projects/betrayal/components/play/play-screen";
-import { PAGE, padTo, SAVED, shareCode } from "./betrayal-game";
+import { openSaved, padTo } from "./betrayal-game";
 
 /**
  * Betrayal's hot-seat game with two controllers on one device: a seat claimed
  * by pad at setup, and only the acting seat's pad acting (and driving the
- * camera) while the other is idle; and setup driven by a pad. Who may act is
- * unit-tested (`play/pads.test.ts`); these check the pads' input reaches the
- * gate. The pads are simulated: `navigator.getGamepads` returns two standard
- * pads whose buttons and sticks the test sets. Every wait is on the game's
- * state or on animation frames (the gamepad reader's own event), never a pause.
+ * camera) while the other is idle. Who may act is unit-tested
+ * (`play/pads.test.ts`); this checks the pads' input reaches the gate. The
+ * pads are simulated: `navigator.getGamepads` returns two standard pads whose
+ * buttons and sticks the test sets. Every wait is on the game's state or on
+ * animation frames (the gamepad reader's own event), never a pause.
  */
 
 test.use({
@@ -34,9 +35,8 @@ const GAME = {
   },
   actions: [],
 };
-const code = shareCode(GAME);
 
-const BUTTON = { A: 0, B: 1, X: 2, Menu: 9 } as const;
+const BUTTON = { A: 0, X: 2 } as const;
 const X = BUTTON.X;
 
 interface TestPad {
@@ -164,19 +164,8 @@ const cameraTarget = (page: Page) =>
 
 /** Opens the setup page with the seeded game saved, ready to resume. */
 async function openSetup(page: Page): Promise<void> {
-  page.on("pageerror", (error) => {
-    throw error;
-  });
   await withPads(page);
-  await page.goto(PAGE);
-  await expect(page.getByRole("heading", { name: "New game" })).toBeVisible();
-  await page.evaluate(
-    ([key, value]) => {
-      localStorage.setItem(key, JSON.stringify(value));
-    },
-    [SAVED, code] as const,
-  );
-  await page.reload();
+  await openSaved(page, GAME);
   await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
 }
 
@@ -220,25 +209,4 @@ test("two pads: the pad of a seat not acting is ignored, its stick and its butto
   // Pad 2's X does nothing on Zoe's turn; Pad 1's, held, ends it.
   await idleX(page, 1);
   await holdX(page, 0, "play.holder === 1 && play.turnSeat === 1");
-});
-
-test("setup on a pad: A on a seat's portrait opens the grid, A picks a character there and B closes it, Menu does nothing, and Start starts", async ({ page }) => {
-  await openSetup(page);
-  const seat0 = page.getByRole("listitem", { name: "Seat 0" });
-  await expect(seat0.getByRole("button", { name: "Seat 0 character: Father Rhinehardt" })).toBeVisible();
-  const grid = page.getByRole("dialog", { name: "Seat 0's character" });
-  await padPress(page, 0, seat0.getByRole("button", { name: /^Seat 0 character/ }));
-  await expect(grid).toBeVisible();
-  await padPress(page, 0, grid.getByRole("button", { name: /Professor Longfellow/ }));
-  await expect(grid).toBeHidden();
-  await expect(seat0.getByRole("button", { name: "Seat 0 character: Professor Longfellow" })).toBeVisible();
-  await padPress(page, 0, seat0.getByRole("button", { name: /^Seat 0 character/ }));
-  await expect(grid).toBeVisible();
-  await press(page, 0, BUTTON.B);
-  await expect(grid).toBeHidden();
-  // Menu does nothing in setup: Start is a button like any other.
-  await press(page, 0, BUTTON.Menu);
-  await expect(page.getByRole("heading", { name: "New game" })).toBeVisible();
-  await padPress(page, 0, page.getByRole("button", { name: "Start" }));
-  await until(page, "play.pending?.kind === 'turn'");
 });

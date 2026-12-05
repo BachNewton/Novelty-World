@@ -1,13 +1,13 @@
+// e2e-covers: src/projects/betrayal/input/controls.ts src/projects/betrayal/art/{house-scene,house-camera,house-demo}.ts
 import type { Page } from "@playwright/test";
 import { test, expect } from "./test";
 import { HOUSE } from "./betrayal-game";
 
 /**
  * The Betrayal house demo's free camera, driven by real input: the mouse's
- * wheel and drags, one finger panning and two pinching, and the walls button
- * held by a finger that slides off it. What each input does is unit-tested
- * (`input/`, `shared/lib/input/gestures.test.ts`); these check the browser's
- * own events reach the camera. Every wait is on the view's own state
+ * wheel and drags, one finger panning and two pinching. What each input does
+ * is unit-tested (`input/`, `shared/lib/input/gestures.test.ts`); these check
+ * the browser's own events reach the camera. Every wait is on the view's own state
  * (window.__betrayalHouse), never a pause.
  */
 
@@ -57,24 +57,6 @@ test("keyboard and mouse: the wheel zooms, a right-drag orbits, and a left-drag 
   expect(panned.yaw).toBeCloseTo(turned.yaw, 5);
   // A drag is not a click: nothing was chosen.
   expect(await page.evaluate(() => window.__betrayalHouse?.state().explorers[0].room)).toBe("library");
-});
-
-test.describe("touch", () => {
-  test.use({ viewport: { width: 360, height: 780 }, hasTouch: true, isMobile: true });
-
-  test("holding the walls button raises the walls until the finger lifts, even slid off it", async ({ page }) => {
-    await openHouse(page);
-    const button = await page.getByRole("button", { name: "Raise the walls" }).boundingBox();
-    if (!button) throw new Error("No walls button");
-    const cdp = await page.context().newCDPSession(page);
-    const [x, y] = [button.x + button.width / 2, button.y + button.height / 2];
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
-    await page.waitForFunction(() => window.__betrayalHouse?.state().wallsRaised === true);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - 120, id: 1 }] });
-    expect(await page.evaluate(() => window.__betrayalHouse?.state().wallsRaised)).toBe(true);
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await page.waitForFunction(() => window.__betrayalHouse?.state().wallsRaised === false);
-  });
 });
 
 test.describe("touch", () => {

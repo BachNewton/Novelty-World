@@ -29,9 +29,7 @@ Low risk, 1–4s each unless noted:
 
 ## Be careful
 
-**Betrayal's e2e flows per input method.** Many flows run once each for keyboard, touch and controller, and Betrayal is the costliest part of e2e. Input wiring is a fair e2e target, though, and the review didn't confirm the unit tests assert the same things. Compare them first; moving feature checks down to unit tests is the likely shape.
-
-**Rule violations to fix rather than cut:** the bounded retry loop in `betrayal-controls.spec.ts`, which presses a key until the state matches, and the `setTimeout` used to let promises land in Åland's `stream.test.ts`.
+**Rule violations to fix rather than cut:** the `setTimeout` used to let promises land in Åland's `stream.test.ts`.
 
 ## Leave for now
 

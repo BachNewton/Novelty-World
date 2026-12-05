@@ -1,3 +1,4 @@
+// e2e-covers: src/projects/betrayal/art/{bake,bake.worker,bake-schedule,bake-finish,bake-workers,house-scene}.ts src/projects/betrayal/art/bake-indicator.tsx
 import { test, expect } from "./test";
 import { HOUSE } from "./betrayal-game";
 
