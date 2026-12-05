@@ -48,7 +48,8 @@ import {
   viewZToPerspectiveDepth,
 } from "three/tsl";
 import { PLATE, STUD } from "../grid";
-import { measureStud, shadowsKeepToTheirCells, type RingNormal, type StudProfile } from "../stud-field";
+import { measureStud, shadowsReachTheNextCellAtMost, type RingNormal, type StudProfile } from "../stud-field";
+import { LOWEST_LIGHT } from "../time-of-day";
 import { GROUND_REACH } from "../view";
 import type { BrickKit } from "./brick-kit";
 import { RING, type GroundPaint } from "./ground-paint";
@@ -295,20 +296,25 @@ function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">, held: THREE.N
 /** A stud's middle on cell `cell`, its base on the ground. */
 const studAt = (cell: THREE.Node<"vec2">) => vec3(cell.x.add(0.5).mul(STUD), 0, cell.y.add(0.5).mul(STUD));
 
-/** Whether the sun reaches a point of the field, past the studs of every cell its way across the ground crosses. */
-function sunlitNode(profile: StudProfile, point: Vec3Node, sun: THREE.Vector3) {
+/**
+ * Whether the sun reaches a point of the field, past the studs of every cell its way across the ground crosses: its
+ * own, and where its ray climbs out of the studs' height in another, that one and the two beside both (the sun is
+ * never so low that the ray crosses more, `shadowsReachTheNextCellAtMost`).
+ */
+function sunlitNode(profile: StudProfile, point: Vec3Node, sun: Vec3Node) {
   const lit = float(1).toVar();
   const from = floor(point.xz.div(STUD)).toVar();
-  // Where every stud's shadow falls within its own cell, a point can be hidden only by the stud of its own.
   const reach = max(float(0), float(profile.top).sub(point.y)).div(sun.y);
-  const to = vec2(floor(point.xz.add(vec2(sun.x, sun.z).mul(reach)).div(STUD)));
-  const cells = shadowsKeepToTheirCells(profile, STUD, sun) ? [from] : [from, to, vec2(from.x, to.y), vec2(to.x, from.y)];
-  for (const cell of cells) {
-    const hit = enterStud(profile, point.sub(studAt(cell)), vec3(sun.x, sun.y, sun.z), 1e-4);
-    If(hit.t.lessThan(NONE), () => {
+  const to = vec2(floor(point.xz.add(sun.xz.mul(reach)).div(STUD))).toVar();
+  const hides = (cell: THREE.Node<"vec2">) => {
+    If(enterStud(profile, point.sub(studAt(cell)), sun, 1e-4).t.lessThan(NONE), () => {
       lit.assign(0);
     });
-  }
+  };
+  hides(from);
+  If(to.x.notEqual(from.x).or(to.y.notEqual(from.y)), () => {
+    for (const cell of [to, vec2(from.x, to.y), vec2(to.x, from.y)]) hides(cell);
+  });
   return lit;
 }
 
@@ -363,12 +369,12 @@ function traceNode(
   profile: StudProfile,
   ground: Vec3Node,
   d: Vec3Node,
-  sun: THREE.Vector3,
+  sun: Vec3Node,
   groundShade: number,
   cells: number,
 ): { seen: Vec3Node; point: Vec3Node; entered: FloatNode } {
   const { entered, seen, seenShade, point } = firstStud(profile, ground, d, groundShade, cells);
-  const facing = dot(seen, vec3(sun.x, sun.y, sun.z)).toVar();
+  const facing = dot(seen, sun).toVar();
   const lit = float(0).toVar();
   If(facing.greaterThan(0), () => {
     lit.assign(sunlitNode(profile, point, sun).mul(facing));
@@ -482,8 +488,12 @@ export class Baseplate {
   private readonly heldCell = new THREE.Vector2();
   private readonly held = uniform(new THREE.Vector2());
 
-  constructor(kit: BrickKit, paint: GroundPaint, sunFrom: THREE.Vector3) {
-    const sun = sunFrom.clone().normalize();
+  /**
+   * `toSun`, where the sun (or the moon) shines from, read as it changes; the table of averages is worked out again
+   * by `bake` whenever it does.
+   */
+  constructor(kit: BrickKit, paint: GroundPaint, toSun: THREE.Vector3) {
+    const sun = uniform(toSun);
     const { stud, column, groundShade } = studOfPlate(kit.geometry("plate-1x1"));
     const colormap = kit.material.map;
     if (colormap === null) throw new Error("build together: the bricks have no colour map");
@@ -493,6 +503,7 @@ export class Baseplate {
       stud.getAttribute("normal").array,
       Array.from({ length: texcoord.count }, (_, vertex) => texcoord.getY(vertex)),
     );
+    if (!shadowsReachTheNextCellAtMost(profile, STUD, LOWEST_LIGHT)) throw new Error("build together: the lowest light casts the ground's studs' shadows past the next cell");
 
     // ---- The real studs ----------------------------------------------------------------
 
@@ -566,9 +577,8 @@ export class Baseplate {
     })();
     this.baking = new THREE.QuadMesh(this.bakingMaterial);
 
-    const sunAcross = new THREE.Vector2(sun.x, sun.z);
-    const sunLevel = sunAcross.length();
-    sunAcross.normalize();
+    const sunLevel = length(sun.xz);
+    const sunAcross = sun.xz.div(sunLevel);
     /**
      * The ground's material, in the near disc or beyond it. Beyond it the studs it draws stand where the real ones
      * have sunk, so it gives each pixel the depth of what it draws, and a brick, a figure or a ghost standing among
@@ -686,7 +696,7 @@ export class Baseplate {
     this.object.add(this.near, this.ground, this.studs);
   }
 
-  /** Works out the field's average look from every direction, once, before the ground is first drawn. */
+  /** Works out the field's average look from every direction: before the ground is first drawn, and whenever the sun turns. */
   bake(renderer: THREE.WebGPURenderer): void {
     renderer.setRenderTarget(this.table);
     this.baking.render(renderer);
