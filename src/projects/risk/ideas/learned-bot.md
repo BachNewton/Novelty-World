@@ -224,6 +224,19 @@ The picker overruled 18.9% of the 257,209 decisions it considered (17.2% on qfit
 
 What follows. Both of 85 hold: data buys this gain steadily, a week of Kaggle's hours at this rate records about ten times e2, and the next step is that recording and a net taught from it. 85's first half fails (flat from 484,000): this fit is spent whatever the data, and what is taught changes before more is recorded (the policy itself, or labels of more rollouts). 86 reads what the larger head is worth in wins on the net that is seated.
 
+**85 and 86 read: the curve rises on t4c, and its picker shows little in games.** The eGPU dropped off its link six and a half hours into the recording (the run died on the garbage its last step read; nothing was written after its 08:07 save). t4c-a holds the 1,231 games that had ended, 689,020 searched decisions, 550,976 of them in the 988 games fitted and 138,044 in the 243 held out; the 1,197 games under way are in its `place.pt` and go on with `--resume --hours 0` when the card is back. The games that had ended are the shorter ones, so this is not e2's kind of sample, and the fit and the picker were run on a rented A10 on Modal (30 cents; `runs/readings/q2-t4c/`), where the same fit of e2 reads as the eGPU's to the fourth digit of the variance explained.
+
+| Decisions fitted | 60,000 | 121,000 | 242,000 | 484,000 | 550,976 |
+|---|---|---|---|---|---|
+| Held-out gain at 0.005, thousandths a searched decision (mean of five seeds, their spread) | 0.39 (0.11) | 0.74 (0.06) | 0.91 (0.07) | 1.09 (0.04) | 1.07 (0.07) |
+| Gaps' variance explained, held out | −0.5% | 1.3% | 2.0% | 2.8% | 2.9% |
+
+85 **held as far as the recording goes**: each doubling from 121,000 adds 0.17 or 0.18, the pace d0-300's curve had, at a level nearly twice d0-300's (0.62 at 484,152), and 0.75 is passed at 242,000; the 968,000 it named was not recorded.
+
+86 **failed**: the full-size head as a picker, alone among four raw t4c, won 446 of 1,907 decisive games, 23.4% [21.5, 25.3], where its control on the same deals won 412 of 1,888, 21.8% [20.0, 23.7]: 1.6 points over, with a standard error of 1.4, where 4 were asked (141 and 160 of the 2,048 games capped at 350). So on t4c a head worth 1.1 thousandths a decision on held-out search games is worth one or two points in wins, where d0-300's at 0.65 read 3.7: taken together the two pickers gain about 2.6 points, some 25 Elo, and proportion does not hold from one net to the other. The held-out decisions come from games where every seat plays the search's choice and, here, from the shorter games; a picker among raw nets meets other positions.
+
+What follows: a small head fitted to recorded searches is real and small in wins on either net, and more recorded data moves its gain a decision without yet showing in games. The recording is not scaled up on this recipe. What is taught changes first (the net's own policy and value trained toward the search's results, on the positions it will play), tried small, before a week of hours is given to it.
+
 **Two things the older record reads as closed.**
 
 - **A league of strong nets.** k3's reading, that the league's weak opponents hold the policy up, was taken on the trainer before its bootstrap was repaired, in a league of two anchors and the run's own snapshots, and has not been repeated. In t4c's last fifty iterations 38% of all seats are greedy and GD's personas, which win one seat in a hundred, 9% the two old anchors, and 18% the run's own snapshots: a table of four strong opponents, the panel's table, is under one training table in a hundred. The value head carries that league: among its equals d4-500's value reads about 0.2 above the outcome through the middle of its range (`runs/readings4/value/calibrate-d4-500-mirror.log`). On the repaired trainer this arm is untested.
