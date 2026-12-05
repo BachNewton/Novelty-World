@@ -1,20 +1,16 @@
 import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
+import { NOON_LIGHT, lightingAt, type Lighting, type Moment } from "../time-of-day";
 import { FAR } from "../view";
 import { CascadedShadow } from "./cascades";
+import { Sky, setSrgb } from "./sky";
 
 /**
- * The world's light, in one place every view reads: a pale sky, a soft sky-and-ground fill and a warm sun with hard
- * shadows.
+ * The world's light, in one place every view reads: the time of day's (`time-of-day.ts`), a sky fill whose bounce
+ * from below is neutral and one light casting hard shadows, the sun by day and the moon by night.
  */
-const SKY = "#aed8f2";
-const SUN = "#fff3e0";
 /** What the sky's fill light takes from below: a neutral bounce, so a brick's shaded sides keep its own hue rather than the grass's. */
 const BOUNCE = "#8c877c";
-const SKY_LIGHT = 1.8;
-const SUN_LIGHT = 2.2;
-/** The sun's direction, from the point it lights: high, and from the front left, so a brick's three faces differ. */
-export const SUN_FROM = new THREE.Vector3(-0.45, 1, 0.6).normalize();
 /**
  * The sun's shadow boxes round the player, nearest first, as half their width; each has a shadow map this many
  * texels across. In first person the nearest makes a texel at the feet about two pixels of a 1440-tall screen, and
@@ -27,7 +23,7 @@ const SHADOW_MAP = 2048;
 const SHADOW_BLEND = 0.25;
 /** Each box's colour in the debug view, nearest first. */
 const SHADOW_BOX_COLORS = ["#ff4d6d", "#ffd23f", "#3ec1ff"];
-/** How far the sun stands back from the player along its own direction, within the shadow cameras' depth. */
+/** How far the light stands back from the player along its own direction, within the shadow cameras' depth. */
 const SUN_DISTANCE = 80;
 /**
  * The layer of what only the sun's shadow sees: drawn into the shadow map, never by the view's camera (the player's
@@ -43,21 +39,19 @@ export interface Drawn {
   triangles: number;
 }
 
-/** The sky's fill, as every view of the game lights what it shows. */
+/** The sky's fill at noon, as the lobby's and the selector's pictures are lit. */
 export function skyFill(): THREE.HemisphereLight {
-  return new THREE.HemisphereLight(SKY, BOUNCE, SKY_LIGHT);
+  return new THREE.HemisphereLight(NOON_LIGHT.fill, BOUNCE, NOON_LIGHT.fillStrength);
 }
 
-/** The sun, shining on the origin from where it stands in the world. */
+/** The sun at noon, shining on the origin from where it stands, as the lobby's and the selector's pictures are lit. */
 export function sunlight(): THREE.DirectionalLight {
-  const sun = new THREE.DirectionalLight(SUN, SUN_LIGHT);
-  sun.position.copy(SUN_FROM);
+  const sun = new THREE.DirectionalLight(NOON_LIGHT.sun, NOON_LIGHT.sunlight);
+  const { x, y, z } = NOON_LIGHT.direction;
+  sun.position.set(x, y, z);
   return sun;
 }
 
-/** Turns the world into the sun's own frame (x and y across its shadow map, z toward it), and back. */
-const fromSun = new THREE.Matrix4().lookAt(SUN_FROM, new THREE.Vector3(), THREE.Object3D.DEFAULT_UP);
-const toSun = fromSun.clone().invert();
 const snapped = new THREE.Vector3();
 const corner = new THREE.Vector3();
 
@@ -84,24 +78,40 @@ function shadowBox(reach: number): THREE.DirectionalLight {
 
 type Outline = THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
 
-/** Lays a box's outline where the box meets the ground: its square across the sun, slid along the sun's rays. */
-function outlineOnGround(box: THREE.DirectionalLight, outline: Outline): void {
+/**
+ * The light's own frame (x and y across its shadow maps, z toward it), turned from the world's and back, for a light
+ * shining from `toward`.
+ */
+class LightFrame {
+  readonly fromLight = new THREE.Matrix4();
+  readonly toLight = new THREE.Matrix4();
+  constructor(readonly toward: THREE.Vector3) {}
+  turn(): void {
+    this.fromLight.lookAt(this.toward, new THREE.Vector3(), THREE.Object3D.DEFAULT_UP);
+    this.toLight.copy(this.fromLight).invert();
+  }
+}
+
+/** Lays a box's outline where the box meets the ground: its square across the light, slid along its rays. */
+function outlineOnGround(box: THREE.DirectionalLight, outline: Outline, { fromLight, toLight, toward }: LightFrame): void {
   const reach = box.shadow.camera.right;
-  const { x, y, z } = corner.copy(box.target.position).applyMatrix4(toSun);
+  const { x, y, z } = corner.copy(box.target.position).applyMatrix4(toLight);
   const corners = outline.geometry.getAttribute("position");
   // Round its four corners and back to the first: the WebGPU renderer draws no line loops.
   [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].forEach(([across, up], i) => {
-    corner.set(x + across * reach, y + up * reach, z).applyMatrix4(fromSun);
-    corner.addScaledVector(SUN_FROM, -corner.y / SUN_FROM.y);
+    corner.set(x + across * reach, y + up * reach, z).applyMatrix4(fromLight);
+    corner.addScaledVector(toward, -corner.y / toward.y);
     corners.setXYZ(i, corner.x, corner.y, corner.z);
   });
   corners.needsUpdate = true;
 }
 
 /**
- * The renderer, the scene, the camera and the light, and the frame loop that draws them. A view puts what it shows
- * into `scene` (the ground among it) and calls `start` once it is all there, so every pipeline is built before the
- * first frame. The sun's shadows follow `focus`, the player (`viewFocus`).
+ * The renderer, the scene, the camera, the sky and the light, and the frame loop that draws them. A view puts what it
+ * shows into `scene` (the ground among it) and calls `start` once it is all there, so every pipeline is built before
+ * the first frame. The light is the moment's (`moment`), and its shadows follow `focus`, the player (`viewFocus`). The
+ * shadow-casting light turns only in steps (`LIGHT_STEP_MS`), and what depends on where it shines from is told then
+ * (`onLightTurn`).
  */
 export class Stage {
   readonly renderer: THREE.WebGPURenderer;
@@ -109,9 +119,16 @@ export class Stage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, FAR);
   readonly focus = new THREE.Vector3();
-  private readonly sun = sunlight();
+  /** Where the shadow-casting light shines from, as the shaders read it: changed only as the light turns. */
+  readonly lightDirection = new THREE.Vector3();
+  private readonly lightFrame = new LightFrame(this.lightDirection);
+  private readonly sun = new THREE.DirectionalLight();
+  private readonly fill = new THREE.HemisphereLight(NOON_LIGHT.fill, BOUNCE, NOON_LIGHT.fillStrength);
+  private readonly sky = new Sky();
   private readonly shadowBoxes = SHADOW_REACHES.map(shadowBox);
-  private readonly shadows = new CascadedShadow(this.sun, SUN_FROM, this.shadowBoxes, SHADOW_BLEND);
+  private readonly shadows: CascadedShadow;
+  private readonly lightTurns: (() => void)[] = [];
+  private lit: { moment: Moment; lighting: Lighting; turns: number };
   private readonly resize: ResizeObserver;
   private readonly everyFrame: (() => void)[] = [];
   private frameCount = 0;
@@ -128,7 +145,14 @@ export class Stage {
     onFailure: (message: string) => void,
     /** Draws on the WebGL 2 backend from the start (`forceWebGL`). */
     webgl: boolean,
+    /** The moment the light is of, each frame: the wall clock's, or one held still. */
+    private readonly moment: () => Moment,
   ) {
+    const first = moment();
+    this.lit = { moment: first, lighting: lightingAt(first), turns: 0 };
+    this.light(this.lit.lighting);
+    this.turnLight(this.lit.lighting);
+    this.shadows = new CascadedShadow(this.sun, this.lightDirection, this.shadowBoxes, SHADOW_BLEND);
     this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: webgl });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -144,8 +168,7 @@ export class Stage {
     this.labels.domElement.className = "pointer-events-none absolute inset-0";
     container.appendChild(this.labels.domElement);
 
-    this.scene.background = new THREE.Color(SKY);
-    this.scene.add(skyFill());
+    this.scene.add(this.sky.mesh, this.fill);
     this.sun.castShadow = true;
     // The sun's shadow is its boxes'. Three reads a light's own shadow node from here, though its type
     // declarations don't name it.
@@ -189,6 +212,16 @@ export class Stage {
   get drawn(): Drawn & { shadows: Drawn } {
     const { drawCalls, triangles } = this.renderer.info.render;
     return { calls: drawCalls, triangles, shadows: { ...this.shadowDrawnLast } };
+  }
+
+  /** The moment the last frame was lit for, its light, and how many times the light has turned since the first. */
+  get lighting(): { moment: Moment; lighting: Lighting; turns: number } {
+    return this.lit;
+  }
+
+  /** Runs whenever the shadow-casting light turns, before the frame it turns in is drawn. */
+  onLightTurn(turned: () => void): void {
+    this.lightTurns.push(turned);
   }
 
   /** Runs every frame, before the frame is drawn. */
@@ -245,24 +278,49 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Lights the scene for a moment: the sky, its fill, and the shadow-casting light's colour and strength. */
+  private light(lighting: Lighting): void {
+    this.sky.update(lighting);
+    setSrgb(this.fill.color, lighting.fill.color);
+    this.fill.intensity = lighting.fill.strength;
+    setSrgb(this.sun.color, lighting.key.color);
+    this.sun.intensity = lighting.key.strength;
+  }
+
+  /** Turns the shadow-casting light, if it has moved: everything shaded by where it shines from is redone once. */
+  private turnLight(lighting: Lighting): boolean {
+    const { x, y, z } = lighting.key.direction;
+    if (this.lightDirection.x === x && this.lightDirection.y === y && this.lightDirection.z === z) return false;
+    this.lightDirection.set(x, y, z);
+    this.lightFrame.turn();
+    return true;
+  }
+
   private frame(): void {
+    const moment = this.moment();
+    const lighting = lightingAt(moment);
+    this.light(lighting);
+    const turned = this.turnLight(lighting);
+    this.lit = { moment, lighting, turns: this.lit.turns + (turned ? 1 : 0) };
+    if (turned) for (const told of this.lightTurns) told();
     for (const update of this.everyFrame) update();
     this.sun.target.position.copy(this.focus);
-    this.sun.position.copy(this.focus).addScaledVector(SUN_FROM, SUN_DISTANCE);
-    // Each shadow box moves by whole texels of its own across the sun's frame, so a shadow's edge falls on the same
+    this.sun.position.copy(this.focus).addScaledVector(this.lightDirection, SUN_DISTANCE);
+    // Each shadow box moves by whole texels of its own across the light's frame, so a shadow's edge falls on the same
     // texels from frame to frame rather than crawling as the player moves.
+    const { fromLight, toLight } = this.lightFrame;
     for (const box of this.shadowBoxes) {
       const texel = texelOf(box);
-      snapped.copy(this.focus).applyMatrix4(toSun).divideScalar(texel).round().multiplyScalar(texel).applyMatrix4(fromSun);
+      snapped.copy(this.focus).applyMatrix4(toLight).divideScalar(texel).round().multiplyScalar(texel).applyMatrix4(fromLight);
       box.target.position.copy(snapped);
-      box.position.copy(snapped).addScaledVector(SUN_FROM, SUN_DISTANCE);
+      box.position.copy(snapped).addScaledVector(this.lightDirection, SUN_DISTANCE);
       // Out of the scene, so placed by hand.
       box.updateMatrixWorld();
       box.target.updateMatrixWorld();
     }
     if (this.debug !== null) {
       const { boxes } = this.debug;
-      this.shadowBoxes.forEach((box, i) => outlineOnGround(box, boxes[i]));
+      this.shadowBoxes.forEach((box, i) => outlineOnGround(box, boxes[i], this.lightFrame));
       this.sun.updateMatrixWorld();
       this.sun.target.updateMatrixWorld();
       this.debug.sun.update();
@@ -280,6 +338,7 @@ export class Stage {
     this.renderer.setAnimationLoop(null);
     this.resize.disconnect();
     this.shadows.dispose();
+    this.sky.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();
