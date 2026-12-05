@@ -120,6 +120,14 @@ describe("measuring each spec from its last pass", () => {
     ]);
   });
 
+  it("doesn't take a helper imported only by specs measured from another pass for the run's machinery", () => {
+    const withHelper = { "e2e/frogmino-local.spec.ts": `import { join } from "./frogmino-game";\ntest("x", async () => {});\n`, "e2e/aland-drive.spec.ts": `test("y", async () => {});\n` };
+    const helpers = { "e2e/frogmino-game.ts": "export const join = 1;" };
+    const bases = { "e2e/frogmino-local.spec.ts": { commit: "c4", from: "last passed at c4" }, "e2e/aland-drive.spec.ts": { commit: "c3", from: "last passed at c3" } };
+    const changes = new Map([["c4", []], ["c3", ["e2e/frogmino-game.ts"]]]);
+    expect(selectSince(bases, changes, withHelper, projects, helpers).groups.flatMap((group) => group.runs)).toEqual([]);
+  });
+
   it("selects nothing for shared code a spec already passed with", () => {
     const bases = basesFrom([pass("c3")]);
     expect(selectSince(bases, new Map([["c3", []]]), specs, projects).groups).toEqual([{ from: "last passed at c3", specs: 2, all: null, runs: [] }]);

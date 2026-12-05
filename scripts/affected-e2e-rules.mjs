@@ -112,10 +112,11 @@ export function helpersReached(text, helpers) {
 /**
  * What to run for a change: `{ all: reason }`, or `{ runs: [{ spec, lines: number[] | null, why }] }` where null lines
  * is the whole spec. `specs` maps each spec's repo path to its text, `helpers` each other `e2e/*.ts` file's; `changed`
- * lists repo paths. A changed helper runs the specs that import it; one no spec imports is the run's own machinery
- * (its server, its reporter), which every spec stands on.
+ * lists repo paths. A changed helper runs the specs that import it; one no spec in `everySpec` (every spec there is,
+ * where `specs` is a share of them) imports is the run's own machinery (its server, its reporter), which every spec
+ * stands on.
  */
-export function select(changedPaths, specs, projects, helpers = {}) {
+export function select(changedPaths, specs, projects, helpers = {}, everySpec = specs) {
   const matches = (globs, file) => globs.some((glob) => globToRegExp(glob).test(file));
   const changed = changedPaths.filter((file) => /\.spec\.ts$/.test(file) || !matches(NOT_SERVED, file));
   const trigger = changed.find((file) => matches(EVERYTHING, file) && !/\.spec\.ts$/.test(file));
@@ -123,7 +124,8 @@ export function select(changedPaths, specs, projects, helpers = {}) {
 
   const reaches = Object.fromEntries(Object.entries(specs).map(([spec, text]) => [spec, helpersReached(text, helpers)]));
   const changedHelpers = changed.filter((file) => /^e2e\/[^/]+\.ts$/.test(file) && !/\.spec\.ts$/.test(file));
-  const machinery = changedHelpers.find((helper) => !Object.values(reaches).some((reached) => reached.has(helper)));
+  const imported = Object.values(everySpec).map((text) => helpersReached(text, helpers));
+  const machinery = changedHelpers.find((helper) => !imported.some((reached) => reached.has(helper)));
   if (machinery) return { all: `${machinery} changed` };
 
   const runs = [];
@@ -216,7 +218,7 @@ export function selectSince(bases, changes, specs, projects, helpers = {}) {
   }
   return {
     groups: [...groups].map(([commit, { from, specs: groupSpecs }]) => {
-      const choice = select(changes.get(commit), groupSpecs, projects, helpers);
+      const choice = select(changes.get(commit), groupSpecs, projects, helpers, specs);
       const all = "all" in choice ? choice.all : null;
       const runs = all === null ? choice.runs : Object.keys(groupSpecs).map((spec) => ({ spec, lines: null, why: all }));
       return { from, specs: Object.keys(groupSpecs).length, all, runs };
