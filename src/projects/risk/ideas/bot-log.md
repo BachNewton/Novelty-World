@@ -1680,3 +1680,21 @@ learned-v3.1 (`bots/learned-v3.1/`) is the same network and weights, d4-500, wit
 - **Alone among four raw t4c, cap 350**: six candidates by 6 with no margin, 206 of 498 (41.4%), where three by 6 read 40.2% on the same seeds.
 - **Four searchers against one raw t4c, cap 350**: the searchers won 446 of 503 (88.7% [85.6, 91.2], par 80%).
 - **A searcher's turn on a runner's core**, as context: at two rollouts the median took 0.93 s, nine in ten under 5.5 s, the longest 476 s; at six, 2.7 s, 17.4 s and 3,417 s; at twelve, 5.4 s, 35.6 s and 3,212 s.
+
+## The search's settings read out, and learned-v4 measured against learned-v3.1 (2026-12-05)
+
+`ideas/lookahead-v1.md` has each run, its prediction and its reading. All at the native crate's speed on GitHub Actions unless said, the lone seat among copies of learned-v3.1's stand-in in the crate (the same weights and pick; 36 paired games against the real learned-v3.1 in the harness came out the same games), 5 players, cap 600.
+
+- **The search's settings**, each alone among four learned-v3.1, about 500 decisive games an arm: one rollout a candidate 176 of 505 (34.9%); attacks alone searched 172 of 504 (34.1%); bounded at 16 searches a turn and 600 rows a search 180 of 502 (35.9%), its longest turn 50 s on a runner's core where the unbounded bot's took 476 s. On the laptop, at the bounded settings: occupy and fortify searched too, 175 of 509 (34.4%); rollouts to the searcher's second next turn, 137 of 405 (33.8%) where the bounded bot read 35.3% on the same deals.
+- **Where a searched turn's work goes** (`risk-native lookahead-stats`, 60 games at two rollouts): a turn's search rows median 170, nine in ten under 1,162, the most 28,676; a tenth of turns hold 60% of the rows.
+- **learned-v4** (two rollouts, at most 16 searches a turn and 600 rows a search; `bots/learned-v4/`, the crate's WebAssembly build) against learned-v3.1, the candidate side's wins of decisive games:
+
+| Players | Alone | In numbers |
+|---|---|---|
+| 3 | 145 of 399, 36.3% (par 33.3%) | 162 of 201, 80.6% (par 66.7%) |
+| 4 | 143 of 398, 35.9% (par 25%) | 170 of 200, 85.0% (par 75%) |
+| 5 | 387 of 1,008, 38.4% (par 20%) | 174 of 199, 87.4% (par 80%) |
+| 6 | 131 of 369, 35.5% (par 16.7%) | 137 of 149, 91.9% (par 83.3%) |
+
+- **In the harness**, the seat in WebAssembly against the real learned-v3.1 at 5 players (the train-seed gauntlet's first four rounds and the holdout gauntlet's first): alone 60 of 199 (30.2%), in numbers 207 of 244 (84.8%); against rule-v7.1, alone 48 of 66, in numbers 129 of 130.
+- **The seat check** (`eval/native/seat-check-cli.ts`): a whole game with learned-v4 in WebAssembly and again with the native build, 559 of its decisions, the same game.
