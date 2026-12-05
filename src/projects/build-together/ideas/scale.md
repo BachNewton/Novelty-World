@@ -73,6 +73,28 @@ In the order they are likely to hurt:
 
 Draws are unlikely to grow much: the spawn already holds most shapes in every region. The database's work per load and per change grows with the neighbourhood, not the world.
 
+## Ways to make it smaller, when a limit bites
+
+None of these is worth doing before a limit is actually reached: each is kept here with the limit that would call for it. What is stored and what is sent are separate costs, and only what is sent meets Vercel's limit.
+
+**What is sent** (about 109 bytes a brick: each brick a JSON object, its field names and shape's name spelled out every time). Called for by the live route's 4.5 MB response limit, a slow first load, or the bandwidth Vercel's plan counts each month.
+
+- **A compact encoding of a load**: each brick as a few small numbers (shape and colour as codes, the position relative to its chunk's corner, the turn), about 10 to 15 bytes, seven to ten times smaller. At that size one response holds around 300,000 bricks.
+- **Nearest chunks first, in small requests, a few in flight**: the ground under the player arrives first, no single response nears the limit, and chunks coming into view arrive sooner while moving.
+- **Chunks kept in the browser** (IndexedDB), each with the sequence number it was read at: a world visited before shows at once, and only the changes since are asked for, from the log. A kept chunk can't go stale unnoticed, since the log says what changed after its number.
+- **Loading ahead along the way the player moves**, once the three above show whether it is needed.
+
+**What is stored** (about 940 bytes a brick). Called for by the database's free tier, 500 MB.
+
+| Change | Saves a brick, about | Its catch |
+|---|---|---|
+| The log keeps only recent changes in each world: catching up needs only the last few hundred (a client further behind loads afresh) | 550 bytes, and more as a world is rebuilt, since removals and strokes add rows | Gives up the history that undo and history would read (`history-and-undo.md`); the log is also what keeps a brick id from being placed twice, which compact random ids would then keep instead |
+| A world as a small number, not its 36-character id repeated in every brick row and in two indexes | 100 bytes | A one-time migration of every world |
+| A brick's id as a compact number or `uuid`, not 36 characters of text | 40 bytes | The same migration |
+| The shape and the chunk as numbers rather than text | 20 to 30 bytes | None |
+
+Together, about 940 bytes down to about 200, four to five times the bricks in the same space; these are estimated from how Postgres stores each kind of value, and want measuring before and after.
+
 ## How to repeat it
 
 - `npx tsx src/projects/build-together/tools/generate-world.ts plan --bricks N` builds the city in memory and reports its shapes, extent and the bricks held at spots, touching nothing; `size` reports the database's and the tables' sizes.
