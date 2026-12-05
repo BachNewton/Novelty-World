@@ -14,8 +14,11 @@
 //! than the margin. Every stream is seeded from the bot's own seed for the decision, so the same
 //! seed and position give the same move; the work is counted in rows of the net.
 
+mod candidates;
 #[cfg(test)]
 mod tests;
+
+pub use candidates::Candidates;
 
 use crate::bot::{Bot, BotInput};
 use crate::engine::{Event, EventKind, Game, Move, Options, Phase, Seat};
@@ -24,7 +27,7 @@ use crate::net::network::{Net, TOKENS};
 use crate::net::observe::{observe, Observation, Position, TurnLog};
 use crate::net::{argmax, sample_index, weigh_ends, Pick};
 use crate::rng::Rng;
-use crate::sim::{build_world, read_history, sample_hidden};
+use crate::sim::{build_world, read_history, sample_hidden, PublicRecord};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -62,6 +65,10 @@ pub struct Knobs {
     /// A search's bound: once its rollouts have cost this many rows of the net with a copy still
     /// unscored, it is given up and the first choice played (0: none).
     pub search_rows: u64,
+    /// What the candidates are: the grid's likeliest cells, or K different main choices.
+    pub candidates: Candidates,
+    /// After the first round, the winning main choice's other amounts are searched in a second.
+    pub amounts: bool,
 }
 
 impl Knobs {
@@ -79,6 +86,8 @@ impl Knobs {
             cap: 600,
             turn_searches: 0,
             search_rows: 0,
+            candidates: Candidates::Grid,
+            amounts: false,
         }
     }
 
@@ -95,7 +104,8 @@ impl Knobs {
 
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
-    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0}`.
+    /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0,
+    /// "candidates":"grid" (or "ideas"),"amounts":false}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -116,6 +126,8 @@ impl Knobs {
                 "cap" => k.cap = int()? as u32,
                 "turnSearches" => k.turn_searches = value.as_u64().ok_or_else(bad)? as u32,
                 "searchRows" => k.search_rows = value.as_u64().ok_or_else(bad)?,
+                "candidates" => k.candidates = Candidates::parse(value.as_str().ok_or_else(bad)?)?,
+                "amounts" => k.amounts = value.as_bool().ok_or_else(bad)?,
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -396,34 +408,50 @@ impl Bot for LookaheadV1 {
             return first;
         }
 
-        // The candidates: the first choice, then the most likely of the grid of the K most likely
-        // main choices by their K most likely amounts.
-        let mut mains = vec![main0];
-        mains.extend(top(&z, |i| legal[i] && i != main0, k.k - 1));
+        // The candidates, as (main, amount) beside their moves: the first choice, then the most
+        // likely of the grid of the K most likely main choices by their K most likely amounts, or
+        // the next most likely main choices, each at its own most likely amount.
         let mut cells: Vec<(f64, usize, usize)> = Vec::new(); // (joint log-probability, main, amount)
-        for (mi, &m) in mains.iter().enumerate() {
-            let za = if m == main0 {
-                za0.clone()
-            } else {
-                net.amount_logits(&y, m)
-            };
-            let la = log_softmax(&za, None);
-            let a_first = argmax(&za, None);
-            let mut amounts = vec![a_first];
-            amounts.extend(top(&za, |i| i != a_first, k.k - 1));
-            for (ai, &a) in amounts.iter().enumerate() {
-                let joint = if mi == 0 && ai == 0 {
-                    f64::INFINITY
-                } else {
-                    lp_main[m] + la[a]
-                };
-                cells.push((joint, m, a));
+        match k.candidates {
+            Candidates::Ideas => {
+                cells.push((f64::INFINITY, main0, a0));
+                cells.extend(
+                    candidates::ideas(net, &y, &z, &legal, main0, k.k)
+                        .into_iter()
+                        .map(|(m, a)| (0.0, m, a)),
+                );
+            }
+            Candidates::Grid => {
+                let mut mains = vec![main0];
+                mains.extend(top(&z, |i| legal[i] && i != main0, k.k - 1));
+                for (mi, &m) in mains.iter().enumerate() {
+                    let za = if m == main0 {
+                        za0.clone()
+                    } else {
+                        net.amount_logits(&y, m)
+                    };
+                    let la = log_softmax(&za, None);
+                    let a_first = argmax(&za, None);
+                    let mut amounts = vec![a_first];
+                    amounts.extend(top(&za, |i| i != a_first, k.k - 1));
+                    for (ai, &a) in amounts.iter().enumerate() {
+                        let joint = if mi == 0 && ai == 0 {
+                            f64::INFINITY
+                        } else {
+                            lp_main[m] + la[a]
+                        };
+                        cells.push((joint, m, a));
+                    }
+                }
+                // The first cell is the pick's main choice with its most likely amount: under a
+                // sampled pick the first choice's amount may be another, so the first candidate is
+                // the move played.
+                cells.sort_by(|x, y| y.0.total_cmp(&x.0));
+                cells.truncate(k.k);
             }
         }
-        // The first cell is the pick's main choice with its most likely amount: under a sampled
-        // pick the first choice's amount may be another, so the first candidate is the move played.
-        cells.sort_by(|x, y| y.0.total_cmp(&x.0));
-        cells.truncate(k.k);
+        #[cfg(test)]
+        candidates::LAST_MAINS.with(|l| *l.borrow_mut() = cells.iter().map(|c| c.1).collect());
         let mut candidates: Vec<Move> = vec![first];
         candidates.extend(
             cells
@@ -432,17 +460,79 @@ impl Bot for LookaheadV1 {
                 .map(|&(_, m, a)| decode(m, a, input.options, me, &owner, &armies)),
         );
 
-        // The rollouts, every copy of every candidate side by side.
+        // The rollouts, every copy of every candidate side by side; the bound of rows counts every
+        // round of a decision together.
+        let mut spent = 0u64;
+        let Some(means) = self.rollouts(input, &record, log, &candidates, &mut spent, &mut *tally)
+        else {
+            tally.given_up[kind] += 1;
+            return first;
+        };
+        let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
+        tally.searched[kind] += 1;
+        let winner = if means[best] > means[0] + k.margin && candidates[best] != first {
+            best
+        } else {
+            0
+        };
+        let mut played = candidates[winner];
+        if k.amounts {
+            // The winning idea's other sizes, each against the winner by the same margin.
+            let (_, m, a) = cells[winner];
+            let mut sizes: Vec<Move> = Vec::new();
+            for a in candidates::other_amounts(m, if winner == 0 { a0 } else { a }) {
+                let mv = decode(m, a, input.options, me, &owner, &armies);
+                if !candidates.contains(&mv) && !sizes.contains(&mv) {
+                    sizes.push(mv);
+                }
+            }
+            if !sizes.is_empty() {
+                let Some(more) =
+                    self.rollouts(input, &record, log, &sizes, &mut spent, &mut *tally)
+                else {
+                    tally.searched[kind] -= 1;
+                    tally.given_up[kind] += 1;
+                    return first;
+                };
+                let top_size =
+                    (0..more.len()).fold(0, |b, i| if more[i] > more[b] { i } else { b });
+                if more[top_size] > means[winner] + k.margin {
+                    played = sizes[top_size];
+                }
+            }
+        }
+        if played != first {
+            tally.overruled[kind] += 1;
+        }
+        played
+    }
+}
+
+impl LookaheadV1 {
+    /// Each candidate's mean score over its R copies, or `None` once the search's bound of rows is
+    /// passed with a copy still unscored.
+    fn rollouts(
+        &self,
+        input: &BotInput,
+        record: &PublicRecord,
+        log: TurnLog,
+        candidates: &[Move],
+        spent: &mut u64,
+        tally: &mut Tally,
+    ) -> Option<Vec<f32>> {
+        let k = &self.knobs;
+        let net = &*self.net;
+        let view = input.view;
         let seat = input.seat;
         let turn0 = view.turn;
         let mut copies: Vec<Copy> = Vec::with_capacity(candidates.len() * k.r);
         for r in 0..k.r {
             let hidden = sample_hidden(
                 view,
-                &record,
+                record,
                 &mut Rng::from_seed(&format!("{}|hidden|{r}", input.seed)),
             );
-            let world = build_world(view, &record, &hidden, &format!("{}|dice|{r}", input.seed));
+            let world = build_world(view, record, &hidden, &format!("{}|dice|{r}", input.seed));
             for (c, &mv) in candidates.iter().enumerate() {
                 let mut game = world;
                 let mut log = log;
@@ -460,7 +550,6 @@ impl Bot for LookaheadV1 {
             }
         }
         let size = TOKENS * net.width;
-        let mut spent = 0u64;
         loop {
             let mut acting: Vec<(usize, Options)> = Vec::new();
             let mut leaves: Vec<usize> = Vec::new();
@@ -495,11 +584,10 @@ impl Bot for LookaheadV1 {
             if acting.is_empty() && leaves.is_empty() {
                 break;
             }
-            if k.search_rows > 0 && spent >= k.search_rows {
-                tally.given_up[kind] += 1;
-                return first;
+            if k.search_rows > 0 && *spent >= k.search_rows {
+                return None;
             }
-            spent += (leaves.len() + acting.len()) as u64;
+            *spent += (leaves.len() + acting.len()) as u64;
             // Leaves first, then the seats to move: one batch through the trunk.
             let leaf_options: Vec<Options> = leaves
                 .iter()
@@ -565,12 +653,6 @@ impl Bot for LookaheadV1 {
         for m in means.iter_mut() {
             *m /= k.r as f32;
         }
-        let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
-        tally.searched[kind] += 1;
-        if means[best] > means[0] + k.margin && candidates[best] != first {
-            tally.overruled[kind] += 1;
-            return candidates[best];
-        }
-        first
+        Some(means)
     }
 }
