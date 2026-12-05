@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { diffBase, git, isCheck } from "./affected-tests-rules.mjs";
-import { TAKES_VALUE, basesOf, lastPasses, selectSince } from "./affected-e2e-rules.mjs";
+import { TAKES_VALUE, basesOf, lastPasses, packageReachesPages, selectSince } from "./affected-e2e-rules.mjs";
 import { placeOf, readRuns } from "./test-runs.mjs";
 
 const args = process.argv.slice(2);
@@ -48,10 +48,20 @@ const ancestors = list(["rev-list", "--topo-order", "HEAD"]);
 const { runs } = readRuns((await placeOf(root)).log);
 const bases = basesOf(Object.keys(specs), lastPasses(runs, ancestors), diffBase(root), ancestors);
 const uncommitted = [...list(["diff", "--name-only", "--no-renames", "--cached"]), ...list(["ls-files", "--others", "--modified", "--exclude-standard"])];
+const packageNow = readFileSync(path.join(root, "package.json"), "utf8");
+const packageBefore = (commit) => {
+  try {
+    return git(root, ["show", `${commit}:package.json`]);
+  } catch {
+    return "";
+  }
+};
 const changes = new Map(
   [...new Set(Object.values(bases).map(({ commit }) => commit))].map((commit) => [
     commit,
-    [...new Set([...list(["diff", "--name-only", "--no-renames", commit, "HEAD"]), ...uncommitted])].filter((p) => !isCheck(p)),
+    [...new Set([...list(["diff", "--name-only", "--no-renames", commit, "HEAD"]), ...uncommitted])].filter(
+      (p) => !isCheck(p) && (p !== "package.json" || packageReachesPages(packageBefore(commit), packageNow)),
+    ),
   ]),
 );
 const { groups } = selectSince(bases, changes, specs, projects, helpers);

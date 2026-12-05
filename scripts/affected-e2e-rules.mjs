@@ -25,6 +25,17 @@ export const EVERYTHING = [
   "scripts/page-gate.mjs",
 ];
 
+/** Whether a change to `package.json` reaches the pages: anything but its `scripts`, which only start the tools. Either side unreadable counts as reaching them. */
+export function packageReachesPages(before, after) {
+  try {
+    const { scripts: _before, ...restBefore } = JSON.parse(before);
+    const { scripts: _after, ...restAfter } = JSON.parse(after);
+    return JSON.stringify(restBefore) !== JSON.stringify(restAfter);
+  } catch {
+    return true;
+  }
+}
+
 const escape = (text) => text.replace(/[.+^$()|[\]\\]/g, "\\$&");
 
 /** A glob as a regular expression: `**` any depth, `*` within one folder, `{a,b}` either. */

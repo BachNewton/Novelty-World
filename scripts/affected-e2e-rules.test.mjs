@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { basesOf, lastPasses, narrowing, ranWhole, readSpec, select, selectSince } from "./affected-e2e-rules.mjs";
+import { basesOf, lastPasses, narrowing, packageReachesPages, ranWhole, readSpec, select, selectSince } from "./affected-e2e-rules.mjs";
 
 const projects = new Set(["aland-drive", "frogmino"]);
 const SPEC = `import { test } from "./test";
@@ -133,5 +133,14 @@ describe("narrowing", () => {
     expect(ranWhole("C:/repo/e2e/frogmino-local.spec.ts", byLines)).toBe(true);
     expect(ranWhole("C:/repo/e2e/frogmino-local.spec.ts", narrowing(["-g", "plays"]))).toBe(false);
     expect(ranWhole("C:/repo/e2e/frogmino-local.spec.ts", narrowing(["--grep=plays"]))).toBe(false);
+  });
+});
+
+describe("package.json", () => {
+  const pkg = (fields) => JSON.stringify({ name: "x", dependencies: { three: "1" }, ...fields });
+  it("reaches the pages when anything but its scripts changes, never for a script alone", () => {
+    expect(packageReachesPages(pkg({ scripts: { a: "1" } }), pkg({ scripts: { a: "1", check: "2" } }))).toBe(false);
+    expect(packageReachesPages(pkg({}), pkg({ dependencies: { three: "2" } }))).toBe(true);
+    expect(packageReachesPages("", pkg({}))).toBe(true);
   });
 });
