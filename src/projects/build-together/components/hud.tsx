@@ -1,7 +1,8 @@
 "use client";
 
 import { Eraser, Hammer, Hand, LayoutGrid, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
 import type { Player, RoomStatus } from "@/shared/lib/peer";
 import type { InputKind } from "@/shared/lib/input";
@@ -74,62 +75,106 @@ export function ModeSwitch({ mode, input, onSwitch }: { mode: Mode; input: Input
   );
 }
 
+/** A hotbar slot's width and the gap between slots, in CSS pixels: a comfortable touch target. */
+const SLOT_PX = 44;
+const SLOT_GAP_PX = 2;
+
+/**
+ * The slots shown when only `room` fit: the first ones in order, the held one standing in for the last of them when
+ * it lies beyond, so the brick in hand is always seen.
+ */
+function shownSlots(room: number, total: number, held: number | null): number[] {
+  const shown = Array.from({ length: Math.min(room, total) }, (_, i) => i);
+  if (held !== null && held >= shown.length && shown.length > 0) shown[shown.length - 1] = held;
+  return shown;
+}
+
+/**
+ * How many slots fit beside the rest of the hotbar in the width it has, measured as it lays out and again whenever
+ * that width changes. The first measurement is applied before the first paint, so the hotbar never shows a count it
+ * then takes back.
+ */
+function useSlotRoom(total: number): { space: RefObject<HTMLDivElement | null>; panel: RefObject<HTMLDivElement | null>; row: RefObject<HTMLDivElement | null>; room: number } {
+  const space = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(total);
+  useLayoutEffect(() => {
+    const [spaceEl, panelEl, rowEl] = [space.current, panel.current, row.current];
+    if (spaceEl === null || panelEl === null || rowEl === null) return;
+    const observer = new ResizeObserver(() => {
+      // Everything but the slots: the open hand, the picker's button, the prompts and the panel's padding.
+      const rest = panelEl.offsetWidth - rowEl.offsetWidth;
+      const fit = Math.floor((spaceEl.clientWidth - rest + SLOT_GAP_PX) / (SLOT_PX + SLOT_GAP_PX));
+      // Observers report after layout and before paint: flushing here draws the count in that same frame.
+      flushSync(() => setRoom(Math.max(1, Math.min(total, fit))));
+    });
+    observer.observe(spaceEl);
+    observer.observe(panelEl);
+    return () => observer.disconnect();
+  }, [total]);
+  return { space, panel, row, room };
+}
+
 /**
  * The hotbar: in Play mode the open hand, holding nothing, then the shapes at hand in the colour held, the held one
  * lit, then the button that opens the picker. A slot is picked by its key along the keyboard's top row, 1 to 9, 0, -
- * and = (the open hand by X), the wheel in Play mode, the d-pad, or a click or tap. On a phone's width the twelve
- * slots stand in two rows of six, each slot square, so they fit with room to tap; from there up, in one row.
+ * and = (the open hand by X), the wheel in Play mode, the d-pad, or a click or tap. Every slot is a full touch target,
+ * and as many show as fit the width there is, the first in order; the picker reaches every shape.
  */
 export function Hotbar({ input, mode, pictures, onPicker }: { input: InputKind; mode: Mode; pictures: BrickPictures | null; onPicker: () => void }) {
   const { slots, slot, open, color, selectSlot, openHand } = useHand();
   const drawn = useMemo(() => slots.map((shape) => pictures?.picture(shape, color) ?? null), [pictures, slots, color]);
   const backdrop = pictureBackdrop(color);
+  const { space, panel, row, room } = useSlotRoom(slots.length);
   return (
-    <div className={cn(PANEL, "pointer-events-auto flex items-center gap-1 p-1")}>
-      {input === "pad" && <ControlGlyph control={{ pad: BINDINGS.shape.pad }} className="mx-0.5 text-sm" />}
-      <div role="radiogroup" aria-label="Hotbar" className="flex items-center gap-0.5">
-        {mode === "play" && (
-          <button
-            type="button"
-            role="radio"
-            aria-checked={open}
-            aria-label="Open hand"
-            title="Open hand"
-            onClick={openHand}
-            className={cn("relative flex h-10 w-7 items-center justify-center rounded-md border-2 text-text-secondary md:h-13 md:w-11", open ? "border-brand-orange text-text-primary" : "border-transparent")}
-          >
-            <Hand className="size-5 md:size-6" aria-hidden />
-            {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{BINDINGS.openHand.key}</span>}
-          </button>
-        )}
-        <div className="grid grid-cols-6 gap-0.5 sm:flex">
-          {slots.map((shape, i) => (
+    <div ref={space} className="flex w-full justify-center">
+      <div ref={panel} className={cn(PANEL, "pointer-events-auto flex items-center gap-1 p-1")}>
+        {input === "pad" && <ControlGlyph control={{ pad: BINDINGS.shape.pad }} className="mx-0.5 text-sm" />}
+        <div role="radiogroup" aria-label="Hotbar" className="flex items-center gap-0.5">
+          {mode === "play" && (
             <button
-              key={i}
               type="button"
               role="radio"
-              aria-checked={!open && i === slot}
-              aria-label={shapeName(shape)}
-              title={shapeName(shape)}
-              onClick={() => selectSlot(i)}
-              className={cn("relative h-10 w-10 rounded-md border-2 p-0.5 sm:w-7 md:h-13 md:w-11", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+              aria-checked={open}
+              aria-label="Open hand"
+              title="Open hand"
+              onClick={openHand}
+              className={cn("relative flex h-13 w-11 items-center justify-center rounded-md border-2 text-text-secondary", open ? "border-brand-orange text-text-primary" : "border-transparent")}
             >
-              <ShapePicture shape={shape} picture={drawn[i]} tag="below" className="size-full" />
-              {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{SLOT_LABELS[i]}</span>}
+              <Hand className="size-6" aria-hidden />
+              {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{BINDINGS.openHand.key}</span>}
             </button>
-          ))}
+          )}
+          <div ref={row} className="flex gap-0.5">
+            {shownSlots(room, slots.length, open ? null : slot).map((i) => (
+              <button
+                key={i}
+                type="button"
+                role="radio"
+                aria-checked={!open && i === slot}
+                aria-label={shapeName(slots[i])}
+                title={shapeName(slots[i])}
+                onClick={() => selectSlot(i)}
+                className={cn("relative h-13 w-11 rounded-md border-2 p-0.5", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+              >
+                <ShapePicture shape={slots[i]} picture={drawn[i]} tag="below" className="size-full" />
+                {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{SLOT_LABELS[i]}</span>}
+              </button>
+            ))}
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={onPicker}
+          aria-label="Bricks and colours"
+          title="Bricks and colours"
+          className="flex h-13 items-center gap-1 rounded-md border-2 border-border-hover bg-surface-elevated px-2 text-text-primary hover:border-text-secondary"
+        >
+          <LayoutGrid className="size-6" aria-hidden />
+          <Prompt binding={BINDINGS.picker} input={input} className="text-sm" />
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={onPicker}
-        aria-label="Bricks and colours"
-        title="Bricks and colours"
-        className="flex h-10 items-center gap-1 rounded-md border-2 border-border-hover bg-surface-elevated px-1 text-text-primary hover:border-text-secondary md:h-13 md:px-2"
-      >
-        <LayoutGrid className="size-5 md:size-6" aria-hidden />
-        <Prompt binding={BINDINGS.picker} input={input} className="text-sm" />
-      </button>
     </div>
   );
 }
