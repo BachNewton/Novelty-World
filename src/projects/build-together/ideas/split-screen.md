@@ -1,6 +1,6 @@
 # Split screen
 
-A design for local co-op in Build Together, not yet decided: two players on one machine, the screen split left and right, both real players in the online world. It is for the owner to settle the decisions at the end before a session builds it. Everything here was worked out from the code and from Adventure's split screen; nothing has been measured in a split frame yet.
+The design for local co-op in Build Together, decided and not yet built: two players on one machine, the screen split left and right, both real players in the online world. The decisions are at the end; it is built in the order below. Everything here was worked out from the code and from Adventure's split screen; nothing has been measured in a split frame yet.
 
 ## What it is
 
@@ -11,7 +11,7 @@ Adventure's split screen, as the owner liked it (`src/projects/adventure/CLAUDE.
 - Two players at most, the first on the left, the second on the right, a line between. Each half has its own camera, hints, hotbar and prompts.
 - Online, the second is a player like any other: everyone else in the world sees their figure, name, ghost and aim, and they build into the world as the first does.
 
-Build Together already binds Menu and Esc to its menu. Following Adventure exactly, Menu on the pad the first player is using still opens the menu, Menu on another pad joins, and the second's own Menu leaves. Enter is unbound today, so it is free to join. See the decisions below on whether the second has a menu at all.
+Build Together already binds Menu and Esc to its menu. Following Adventure exactly, Menu on the pad the first player is using still opens the menu, Menu on another pad joins, and the second's own Menu leaves. Enter is unbound today, so it is free to join.
 
 ## The shape of the change
 
@@ -115,7 +115,7 @@ Each step lands and can be tried on its own:
 2. **Local split.** The lineup (Adventure's `lineup.ts`, moved into `src/shared/lib/input/` and used by both games), join and leave, the halves, the cascades placed per half, each player's ground and paint, the HUD per half, one overlay at a time with pad navigation by its opener's pad, pointer lock to the keyboard player, the world held round two circles. The second builds into the world for real, but others online see their bricks appear without a figure.
 3. **Measure and share.** The probe counts each half and each box; the outer box is shared when the players are near; the split frame is counted at the 50k spawn near and apart, and the owner decides from it whether stud-less shadow casters are needed.
 4. **Online identity.** Seats in presence and passed-on changes, the second's name in theirs, the listing and the menu's list with both, refusals in the right half.
-5. **The second's name and character chosen in their half**, if the owner wants them changeable (decision 3).
+5. **The second's name and character chosen in their half** (decisions 2 and 3).
 
 ## Why it is harder here than in Adventure
 
@@ -126,15 +126,15 @@ Each step lands and can be tried on its own:
 - **Building is pointer- and HUD-heavy**: pointer lock, Design's pointer, the hotbar, picker, colour grid and menus, with pad navigation that has one focus for the whole page.
 - **One player's state is spread across a closure, a global hand store and one input**, where Adventure already had a player view per player.
 
-## Decisions for the owner
+## Decided
 
-1. **The second's identity online: one connection carrying two players** (b), or two connections from one tab (a). Recommended: (b).
-2. **The second player's name.** Recommended: their own, kept in this browser, starting as the first's name with "2" after it, changed in their half.
-3. **The second's character.** Recommended: one other than the first's to start, kept with their hand, changed in their half as the first's is in the lobby.
-4. **Where the second starts and whether their place is kept per world.** Recommended: beside the first each time they join, as in Adventure; only the first's place is kept.
-5. **Does the second have a menu?** Recommended: no, as in Adventure: their Menu (or Enter) leaves, Y opens their picker, and the first's menu serves both (the world, who is here, Graphics, leaving). The alternative is the second's Menu opening the menu with a way out in it, which breaks Adventure's join-and-leave.
-6. **One overlay at a time**, the picker in the opener's half and the menu over the screen, driven only by the opener, while the other plays on. Recommended: yes; two at once would need pad navigation with a focus of its own per player.
-7. **Each half's mode and view independent.** Recommended: yes.
-8. **No split on touch or below 720 CSS pixels wide.** Recommended: yes.
-9. **Shadows in split.** Recommended: full cascades per half, the outer box shared while the players are near, and stud-less shadow casters (from `level-of-detail.md`) if the counted frame is too heavy, before any shadow worse in split than alone.
-10. **Holding the world round two circles**, at up to twice the bricks held when the players are far apart. Recommended: yes; a cap on how far apart they may be is the alternative.
+1. **The second is carried on the first's connection** (b): one connection, two players.
+2. **The second player's name** is their own, kept in this browser, starting as the first's name with "2" after it, and changed in their half.
+3. **The second's character** is one other than the first's to start, kept with their hand, and changed in their half as the first's is in the lobby.
+4. **The second starts beside the first** each time they join, as in Adventure; only the first's place is kept per world.
+5. **The second has no menu**, as in Adventure: their Menu (or Enter) leaves, Y opens their picker, and the first's menu serves both (the world, who is here, Graphics, leaving).
+6. **One overlay at a time**, the picker in the opener's half and the menu over the screen, driven only by the opener, while the other plays on.
+7. **Each half's mode and view are its own.**
+8. **No split on touch or below 720 CSS pixels wide.**
+9. **Shadows in split** are full cascades per half, the outer box shared while the players are near, and stud-less shadow casters (from `level-of-detail.md`) if the counted frame is too heavy, before any shadow worse in split than alone.
+10. **The world is held round two circles**, one round each player, at up to twice the bricks held when they are far apart.
