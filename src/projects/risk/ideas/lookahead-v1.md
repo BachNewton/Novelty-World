@@ -257,6 +257,16 @@ The first rounds, candidate pairings only (the seat native at 3 and 4 players):
 | 4 players | 6 of 24 | 23 of 24 | 16 of 24 | 23 of 24 |
 | 3 players | 10 of 27 | 18 of 27 | 20 of 27 | 21 of 27 |
 
+**The fixed-size runs, as they are read** (each run's report made from its shards' files where its report job stood queued):
+
+| Table | Run | Candidate side's wins of decisive | Share | Par | Reads | Capped |
+|---|---|---|---|---|---|---|
+| 5 players, four learned-v4 against one learned-v3.1, fresh seeds | 47469331958 | 174 of 199 | 87.4% [82.1, 91.3] | 80% | better | 1 |
+| 4 players, alone among three | 47469339447 | 143 of 398 | 35.9% [31.4, 40.8] | 25% | better, +90 Elo a seat | 2 |
+| 6 players, alone among five | 47469346371 | 131 of 369 | 35.5% [30.8, 40.5] | 16.7% | better, +176 Elo a seat | 33 |
+
+**26 read: failed on its point.** Four against one learned-v3.1 at 5 players, the fresh-seed run and the two gauntlets' first rounds together: 218 of 249, **87.6% [82.9, 91.1]**, where 90% was asked: +98 Elo a seat in numbers, where alone among four the same bot reads +159. The plain bot's gauntlet read 94.2% [89.1, 97.1] at this table with three times the rollouts, so in numbers the rollouts may buy more than they do alone; that is one pair of readings on different seeds.
+
 **25 read.** On fresh seeds (`lk-v4`, run 47430903971, its report made from its shards' files) learned-v4 won 207 of 506 decisive games, 40.9% [36.7, 45.2]; with 22's run the two read 387 of 1,008, **38.4% [35.4, 41.4], +159 Elo a seat** over learned-v3.1 alone among four. Its turns on a runner's core: median 1.0 s, nine in ten under 5.9 s, the longest 49 s.
 
 ### The search's own settings, past the seat
