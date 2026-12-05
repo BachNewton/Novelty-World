@@ -337,7 +337,7 @@ export class Stage {
       box.updateMatrixWorld();
       box.target.updateMatrixWorld();
     }
-    this.shadows.keepTints(this.colouredShadows ? this.seeThrough : [], performance.now());
+    this.shadows.keepTints(this.colouredShadows ? this.seeThrough : [], performance.now(), this.renderer);
     const outlines = this.boxOutlines;
     if (outlines !== null) this.shadowBoxes.forEach((box, i) => outlineOnGround(box, outlines[i], this.lightFrame));
     if (this.sunDirection !== null) {

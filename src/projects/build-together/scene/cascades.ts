@@ -122,7 +122,7 @@ class TintShadow extends THREE.ShadowNode {
    * Keeps the map while see-through bricks (`seeThrough`, their bounds) are in the box, and for a while after;
    * otherwise frees it to a single texel. `now` in ms.
    */
-  keep(seeThrough: readonly THREE.Sphere[], now: number): void {
+  keep(seeThrough: readonly THREE.Sphere[], now: number, renderer: THREE.Renderer): void {
     const { camera } = this.shadow;
     this.shadow.updateMatrices(this.light);
     const inBox = seeThrough.some((bounds) => {
@@ -131,7 +131,15 @@ class TintShadow extends THREE.ShadowNode {
     });
     if (inBox) this.seenAt = now;
     const kept = now - this.seenAt < TINT_KEPT_MS;
-    if (!kept && this.on.value) this.shadowMap.setSize(1, 1);
+    if (!kept && this.on.value) {
+      // Resizing destroys the map's texture, and only drawing into it makes the new one: drawn now, so the materials that
+      // look the map up never meet the destroyed texture, as the growing map's first draw already ensures.
+      this.shadowMap.setSize(1, 1);
+      const target = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.shadowMap);
+      renderer.clear();
+      renderer.setRenderTarget(target);
+    }
     this.on.value = kept;
   }
 
@@ -210,8 +218,8 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
    * with none anywhere, or coloured shadows off (pass none), no map is drawn or held, and light passes see-through
    * bricks as if they weren't there. `now` in ms.
    */
-  keepTints(seeThrough: readonly THREE.Sphere[], now: number): void {
-    for (const tint of this.tints) tint.keep(seeThrough, now);
+  keepTints(seeThrough: readonly THREE.Sphere[], now: number, renderer: THREE.Renderer): void {
+    for (const tint of this.tints) tint.keep(seeThrough, now, renderer);
   }
 
   setup(builder: THREE.NodeBuilder): THREE.Node {
