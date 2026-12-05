@@ -7,7 +7,7 @@ import type { Brick, Turn } from "./types";
 const TURNS: Turn[] = [0, 1, 2, 3];
 
 function brick(shape: ShapeId, turn: Turn, x = 5, y = 2, z = -3): Brick {
-  return { id: "b", shape, turn, x, y, z, color: 0 };
+  return { id: "b", shape, turn, x, y, z, color: 0, material: 0 };
 }
 
 /** The world cell under each stud column of the model as the scene draws it: placed and turned as three.js turns it. */

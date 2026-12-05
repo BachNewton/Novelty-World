@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { FAR } from "../view";
-import { CascadedShadow } from "./cascades";
+import { CascadedShadow, SEE_THROUGH_LAYER } from "./cascades";
 
 /**
  * The world's light, in one place every view reads: a pale sky, a soft sky-and-ground fill and a warm sun with hard
@@ -173,6 +173,8 @@ export class Stage {
       this.shadowDrawing.triangles += counts.triangles - this.shadowPassFrom.triangles;
     };
 
+    this.camera.layers.enable(SEE_THROUGH_LAYER);
+
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(container);
     this.fit();
@@ -190,6 +192,11 @@ export class Stage {
   get backend(): Backend {
     return "isWebGPUBackend" in this.renderer.backend ? "WebGPU" : "WebGL 2";
   }
+
+  /** Whether sunlight through see-through bricks takes their colour, or passes them as if they weren't there. */
+  colouredShadows = true;
+  /** Where the see-through bricks are, by their bounds, for the boxes that need a tint map. */
+  seeThrough: readonly THREE.Sphere[] = [];
 
   get frames(): number {
     return this.frameCount;
@@ -272,6 +279,7 @@ export class Stage {
       box.updateMatrixWorld();
       box.target.updateMatrixWorld();
     }
+    this.shadows.keepTints(this.colouredShadows ? this.seeThrough : [], performance.now());
     const outlines = this.boxOutlines;
     if (outlines !== null) this.shadowBoxes.forEach((box, i) => outlineOnGround(box, outlines[i]));
     if (this.sunDirection !== null) {

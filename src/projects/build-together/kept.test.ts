@@ -7,6 +7,7 @@ const DEFAULT_HAND: KeptHand = {
   slot: 0,
   open: false,
   color: 4,
+  material: 0,
   turn: 0,
   tool: "place",
   brush: 4,
@@ -34,13 +35,14 @@ const DESIGNING: Place = {
 
 describe("the hand kept", () => {
   it("keeps every good part and falls back for each bad one alone", () => {
-    const kept = { character: "character-q", slots: ["plate-1x1", "brick-1x1", "brick-2x4"], slot: 9, open: "yes", color: 999, turn: 3, tool: "eyedropper", brush: 16 };
+    const kept = { character: "character-q", slots: ["plate-1x1", "brick-1x1", "brick-2x4"], slot: 9, open: "yes", color: 999, material: 1, turn: 3, tool: "eyedropper", brush: 16 };
     expect(keptHand(kept, DEFAULT_HAND)).toEqual({
       character: "character-q",
       slots: ["plate-1x1", "brick-1x1", "brick-2x4"],
       slot: DEFAULT_HAND.slot,
       open: DEFAULT_HAND.open,
       color: DEFAULT_HAND.color,
+      material: 1,
       turn: 3,
       tool: DEFAULT_HAND.tool,
       brush: 16,
@@ -51,6 +53,10 @@ describe("the hand kept", () => {
     for (const slots of [["brick-1x1"], ["brick-1x1", "brick-1x2", "no-such-brick"], ["brick-1x1", "brick-1x1", "brick-2x2"], "brick-1x1"]) {
       expect(keptHand({ slots }, DEFAULT_HAND).slots).toEqual(DEFAULT_HAND.slots);
     }
+  });
+
+  it("holds a solid brick for a hand kept before materials, or a material it doesn't know", () => {
+    for (const material of [undefined, 7, "see-through", null]) expect(keptHand({ ...DEFAULT_HAND, material }, DEFAULT_HAND).material).toBe(0);
   });
 
   it("is the default hand for nothing kept, or something that isn't a hand", () => {
@@ -99,10 +105,15 @@ describe("where the player was", () => {
 });
 
 describe("the graphics settings kept", () => {
-  const DEFAULTS = { viewDistance: 140 };
+  const DEFAULTS = { viewDistance: 140, colouredShadows: true };
 
   it("keeps a view distance the slider stops at", () => {
-    expect(keptGraphics({ viewDistance: 320 }, DEFAULTS)).toEqual({ viewDistance: 320 });
+    expect(keptGraphics({ viewDistance: 320 }, DEFAULTS)).toEqual({ ...DEFAULTS, viewDistance: 320 });
+  });
+
+  it("keeps coloured shadows switched off, and has them on when kept before the switch or malformed", () => {
+    expect(keptGraphics({ viewDistance: 320, colouredShadows: false }, DEFAULTS)).toEqual({ viewDistance: 320, colouredShadows: false });
+    for (const colouredShadows of [undefined, "off", 0]) expect(keptGraphics({ colouredShadows }, DEFAULTS)).toEqual(DEFAULTS);
   });
 
   it("falls back for a malformed view distance", () => {
