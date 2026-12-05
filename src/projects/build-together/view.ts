@@ -1,12 +1,13 @@
 import { CHUNK_STUDS } from "./chunks";
-import { STUD } from "./grid";
+import type { Mode } from "./controls";
+import { STUD, type Vec3 } from "./grid";
 import { ORBIT_DISTANCE } from "./orbit";
 import { RUN_SPEED } from "./physics";
 import { SHAPES } from "./shapes";
 
 /**
  * How far a player sees, and so how much of the world is held round them, pure. Everything is measured across the
- * ground from the focus: the player's feet in Play, what the camera orbits in Design. The world fades into the sky's
+ * ground from the focus (`viewFocus`). The world fades into the sky's
  * haze to fully hidden at the view distance, and is held a margin further out, so the haze has hidden the edge of
  * what is held before anyone could see it, whichever way the chunks lie and while the next ones load.
  */
@@ -14,7 +15,15 @@ import { SHAPES } from "./shapes";
 /** How far the player sees, in studs, before the haze hides everything: the one dial. The bricks held, loaded and drawn grow with its square. */
 export const VIEW_DISTANCE = 140;
 
-/** How far the player moves, in studs, before the world held round them is brought up to date. */
+/**
+ * Where the world is held and the haze measured from, in world units across the ground: the feet in Play, either
+ * view; in Design, halfway from the camera to what it orbits, so at any zoom both stay in the haze's clear half.
+ */
+export function viewFocus(mode: Mode, feet: Vec3, eye: Vec3, target: Vec3): { x: number; z: number } {
+  return mode === "play" ? { x: feet.x, z: feet.z } : { x: (eye.x + target.x) / 2, z: (eye.z + target.z) / 2 };
+}
+
+/** How far the focus moves, in studs, before the world held round them is brought up to date. */
 export const REFOCUS = 4;
 /**
  * How long a chunk that comes into the load radius may take to arrive, in seconds: two of the route's round trips
@@ -47,9 +56,9 @@ export function hazeAt(distance: number): number {
 }
 
 /**
- * How far across the ground from the camera anything still shows, in world units: the camera is at most its orbit's
- * reach from the focus, and the haze hides everything past the view distance from that.
+ * How far across the ground from the camera anything still shows, in world units: the camera is at most half its
+ * orbit's reach from the focus, and the haze hides everything past the view distance from that.
  */
-export const SEEN_ACROSS = ORBIT_DISTANCE.max + HAZE.to;
+export const SEEN_ACROSS = ORBIT_DISTANCE.max / 2 + HAZE.to;
 /** How far from the camera anything still shows, in world units: as far across, and a build as tall again. */
 export const SEEN_FROM_CAMERA = Math.hypot(SEEN_ACROSS, SEEN_ACROSS);

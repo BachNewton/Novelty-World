@@ -17,7 +17,7 @@ import type { WorldSession } from "../session";
 import { settled } from "../step-settle";
 import { strandedWithout, type BricksIn } from "../studs";
 import type { Brick } from "../types";
-import { LOAD_RADIUS, REFOCUS } from "../view";
+import { LOAD_RADIUS, REFOCUS, viewFocus } from "../view";
 import { isPaintChange } from "../world";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
@@ -537,15 +537,17 @@ async function build(
     flash.update(dt);
 
     const standing = mode === "play" ? { x: body.x, y: body.y, z: body.z } : { x: eye.x, y: eye.y, z: eye.z };
-    // The world is held, the shadow sharpest and the haze thinnest round the feet on foot, and round what Design's camera orbits.
-    const focus = mode === "play" ? standing : orbit.target;
-    const studs = { x: focus.x / STUD, z: focus.z / STUD };
+    // The shadow is sharpest round the feet on foot, and round what Design's camera orbits.
+    stage.focus.copy(mode === "play" ? standing : orbit.target);
+    // The world is held, and the haze measured, from one point, so the haze always hides the edge of what is held.
+    const seen = viewFocus(mode, standing, eye, orbit.target);
+    const studs = { x: seen.x / STUD, z: seen.z / STUD };
     if (focusedAt === null || Math.hypot(studs.x - focusedAt.x, studs.z - focusedAt.z) > REFOCUS) {
       focusedAt = studs;
       session.setFocus(studs, LOAD_RADIUS);
     }
-    stage.focus.set(focus.x, focus.y, focus.z);
-    players.update(session.remotes, dt, stage.focus);
+    stage.hazeFocus.set(seen.x, 0, seen.z);
+    players.update(session.remotes, dt, stage.hazeFocus);
     groundPaint.upload();
 
     session.setPresence(

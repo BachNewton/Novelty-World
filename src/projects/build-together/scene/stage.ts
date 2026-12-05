@@ -102,7 +102,7 @@ function outlineOnGround(box: THREE.DirectionalLight, outline: Outline): void {
 /**
  * The renderer, the scene, the camera and the light, and the frame loop that draws them. A view puts what it shows
  * into `scene` (the ground among it) and calls `start` once it is all there, so every pipeline is built before the
- * first frame. The sun's shadows and the haze follow `focus`, the player.
+ * first frame. The sun's shadows follow `focus`, the player; the haze is measured from `hazeFocus` (`viewFocus`).
  */
 export class Stage {
   readonly renderer: THREE.WebGPURenderer;
@@ -110,6 +110,8 @@ export class Stage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(45, 1, 0.1, SEEN_FROM_CAMERA);
   readonly focus = new THREE.Vector3();
+  /** Where the haze is measured from, across the ground: the world is held round it. */
+  readonly hazeFocus = new THREE.Vector3();
   private readonly sun = sunlight();
   private readonly shadowBoxes = SHADOW_REACHES.map(shadowBox);
   private readonly shadows = new CascadedShadow(this.sun, SUN_FROM, this.shadowBoxes, SHADOW_BLEND);
@@ -147,10 +149,10 @@ export class Stage {
 
     const sky = new THREE.Color(SKY);
     this.scene.background = sky;
-    // The haze thickens across the ground from the focus, not from the camera: the world is held round the focus, so
-    // its edge is a circle round it, hidden wherever the camera stands. One node for the whole scene: every material
-    // that takes the scene's fog takes this one.
-    const across = positionWorld.xz.sub(uniform(this.focus).xz).length();
+    // The haze thickens across the ground from where the world is held round, not from the camera: what is held is
+    // a circle round that point, so its edge is hidden wherever the camera stands. One node for the whole scene:
+    // every material that takes the scene's fog takes this one.
+    const across = positionWorld.xz.sub(uniform(this.hazeFocus).xz).length();
     this.scene.fogNode = fog(color(sky), smoothstep(HAZE.from, HAZE.to, across));
     this.scene.add(skyFill());
     this.sun.castShadow = true;
