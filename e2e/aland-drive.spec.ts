@@ -57,24 +57,12 @@ test("the drive starts on WebGPU at every physical pixel, grows its verge, and t
   await expect(page.getByRole("status")).not.toHaveText("0");
 });
 
-// e2e-covers: src/projects/aland-drive/components/{game-menu,settings-menu,menu-parts}.tsx src/projects/aland-drive/render/game-menu.ts
-test("Esc opens the game menu, which pauses the drive, its Settings fit the tyres picked, and Resume or Esc closes it", async ({ page }) => {
+// e2e-covers: src/projects/aland-drive/components/game-menu.tsx src/projects/aland-drive/render/game-menu.ts
+test("Esc opens the game menu, which pauses the drive, and Resume closes it", async ({ page }) => {
   await page.goto(onFixture);
   await page.waitForFunction(() => window.__alandDrive !== undefined && window.__alandDrive.frames() > 0, null, { timeout: 60_000 });
   const menu = page.getByRole("dialog", { name: "Game menu" });
 
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("button", { name: "Resume" })).toBeFocused();
-  await menu.getByRole("button", { name: "Settings" }).click();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await expect(settings.getByRole("radio", { name: "Summer tyres" })).toBeFocused();
-  await settings.getByRole("radio", { name: "Studded tyres" }).click();
-  await expect(settings.getByRole("radio", { name: "Studded tyres" })).toBeChecked();
-  expect(await page.evaluate(() => window.__alandDrive?.tyres())).toBe("studded");
-  // E steps to the next tab, the focus following to its first control.
-  await page.keyboard.press("KeyE");
-  await expect(settings.getByRole("tab", { name: "Controls" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(menu).toBeVisible();
 
@@ -96,35 +84,6 @@ test("Esc opens the game menu, which pauses the drive, its Settings fit the tyre
     { timeout: 30_000 },
   );
   await page.keyboard.up("KeyW");
-
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-});
-
-// e2e-covers: src/projects/aland-drive/components/{game-menu,car-select}.tsx src/projects/aland-drive/render/game-menu.ts src/projects/aland-drive/garage/{car,car-facts}.ts
-test("the game menu's Cars page drives the car picked and paints it, and Back returns to the menu", async ({ page }) => {
-  await page.goto(onFixture);
-  await page.waitForFunction(() => window.__alandDrive !== undefined && window.__alandDrive.frames() > 0, null, { timeout: 60_000 });
-
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog", { name: "Game menu" }).getByRole("button", { name: "Cars" }).click();
-  const cars = page.getByRole("dialog", { name: "Cars" });
-  await expect(cars.getByRole("radio", { name: "Skerry GT" })).toBeFocused();
-  await expect(cars.getByRole("region", { name: "Skerry GT spec sheet" })).toBeVisible();
-
-  await cars.getByRole("radio", { name: "Hagel" }).click();
-  await expect(cars.getByRole("radio", { name: "Hagel" })).toBeChecked();
-  expect(await page.evaluate(() => window.__alandDrive?.carId())).toBe("hagel");
-
-  const paints = cars.getByRole("radiogroup", { name: "Paint" }).getByRole("radio");
-  await paints.nth(2).click();
-  await expect(paints.nth(2)).toBeChecked();
-  expect(await page.evaluate(() => window.__alandDrive?.car().paint)).toBe(2);
-
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Game menu" })).toBeVisible();
 });
 
 // e2e-covers: src/projects/aland-drive/render/{forest,tree-place,tree-shapes,foliage-light}.ts

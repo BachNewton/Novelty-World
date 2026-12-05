@@ -63,7 +63,7 @@ describe("an e2e run's claim", () => {
     const drive = real("e2e/aland-drive.spec.ts");
     expect(process.env.E2E_INTEGRATED_GPU === "1" ? drive.radeon : drive.egpu).toBeGreaterThan(0);
     expect(real("e2e/betrayal-house.spec.ts").radeon).toBeGreaterThan(0);
-    // The whole suite holds the co-op test's four pages, all there is.
-    expect(real("e2e/aland-drive-challenge-coop.spec.ts").radeon).toBe(4);
+    // A test that opens two pages holds both, even with one worker.
+    expect(e2eClaim(["npx", "playwright", "test", "e2e/aland-drive-coop.spec.ts", "--workers=1"]).radeon).toBe(2);
   });
 });
