@@ -7,7 +7,8 @@ import { CHARACTERS } from "./characters";
 import type { Tool } from "./controls";
 import { keptHand, type KeptHand } from "./kept";
 import { BRUSH_SIZES, type BrushSize } from "./paint";
-import { PALETTE, colorIndex } from "./palette";
+import { moveColor, type ColorMove } from "./color-grid";
+import { colorIndex } from "./palette";
 import { SHAPES, type ShapeId } from "./shapes";
 
 /**
@@ -53,7 +54,8 @@ interface HandState {
   /** Puts a shape in the held slot: where the picker and the eyedropper put it. */
   holdShape(shape: ShapeId): void;
   setColor(color: number): void;
-  stepColor(by: 1 | -1): void;
+  /** Moves the colour held round the palette's grid. */
+  moveColor(move: ColorMove): void;
   turnHeld(): void;
   setTool(tool: Tool): void;
   /** Takes up the brush, or puts it down for the place tool. */
@@ -101,7 +103,7 @@ export const useHand = create<HandState>()(
           return { slots: s.slots.map((held, i) => (i === s.slot ? shape : held)), open: false };
         }),
       setColor: (color) => set({ color }),
-      stepColor: (by) => set((s) => ({ color: wrap(s.color + by, PALETTE.length) })),
+      moveColor: (move) => set((s) => ({ color: moveColor(s.color, move) })),
       turnHeld: () => set((s) => ({ turn: nextTurn(s.turn) })),
       setTool: (tool) => set({ tool }),
       toggleBrush: () => set((s) => ({ tool: s.tool === "paint" ? "place" : "paint" })),
