@@ -358,7 +358,7 @@ function Menu({
           Back to building
         </Button>
         <Button variant="secondary" onClick={onGraphics}>
-          <MonitorCog aria-hidden className="size-4" />
+          <MonitorCog aria-hidden className="mr-2 size-4" />
           Graphics
         </Button>
         <Button variant="secondary" onClick={onLeave}>
