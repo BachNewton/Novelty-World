@@ -124,7 +124,7 @@ To add a new project: create the folder, add an entry to `PROJECTS` in `src/shar
 
 ### Ideas before a project
 
-`ideas/` at the repo root holds investigations, research and plans for something not yet committed to: no project folder, no direction chosen. Each doc opens by saying what it is and how settled it is. When an idea becomes a project, its doc moves into that project's own `ideas/` folder (or its decided parts into the project's `CLAUDE.md`); an idea that is dropped is deleted, since git keeps it.
+`ideas/` at the repo root holds investigations, research and plans for something not yet committed to: no project folder, no direction chosen. Each doc opens by saying what it is and how settled it is. When an idea becomes a project, its doc moves into that project's own `ideas/` folder (or its decided parts into the project's `CLAUDE.md`); an idea that is dropped is deleted, since git keeps it. An idea is often picked up later, in part or whole: once work built from an idea doc lands, Claude goes through the doc with the owner, asking whether everything in it has been covered. If it has, the doc is deleted, its decided parts living in the project's `CLAUDE.md`; if not, it keeps only what is still open.
 
 ### Share images (Open Graph)
 
