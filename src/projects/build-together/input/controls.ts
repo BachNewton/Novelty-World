@@ -9,6 +9,8 @@ import type { ColorMove } from "../building/color-grid";
  * wheel and triggers zooming the camera.
  * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
  * dragged slides it, a click of either acting as Play's; its pad's triggers zoom.
+ * R gives the brick aimed at the colour and material in hand, in both modes: on a pad RT in Play, whose first person
+ * has no zoom for it, and A in Design, which has no jump.
  * On a pad, in both modes, the bumpers place and remove, the d-pad's left and right step the hotbar and its up and
  * down the colour, a step at a time along the palette's grid in reading order. On the keyboard the arrows move round
  * that grid, a press a step: left and right along it in reading order, as the d-pad's up and down do, and up and down
@@ -29,8 +31,10 @@ export type Action =
   | "place"
   | "remove"
   | "eyedropper"
+  /** The brick aimed at takes the colour and material in hand, where it stands. */
+  | "restyle"
   | "turn"
-  /** The material held steps to the next: solid, see-through. */
+  /** The material held steps to the next: solid, see-through, glowing. */
   | "material"
   | "mode"
   | "picker"
@@ -55,6 +59,8 @@ export type Action =
   | "lift"
   /** Design mode's lift tool is taken up, or put down for the place tool. */
   | "lift-tool"
+  /** Design mode's next tool of those a pad builds with: place, the brush, the lift tool, and round again. */
+  | "next-tool"
   | "smaller-brush"
   | "larger-brush";
 
@@ -74,6 +80,8 @@ export const BINDINGS = {
   place: { pad: "RB", key: null, fills: false },
   remove: { pad: "LB", key: null, fills: false },
   eyedropper: { pad: "X", key: "F", fills: false },
+  restyle: { pad: "RT", key: "R", fills: false },
+  restyleDesign: { pad: "A", key: "R", fills: false },
   turn: { pad: "B", key: "Q", fills: false },
   material: { pad: null, key: "T", fills: false },
   mode: { pad: "View", key: "Tab", fills: false },
@@ -83,14 +91,15 @@ export const BINDINGS = {
   shape: { pad: "DpadLeftRight", key: null, fills: false },
   color: { pad: "DpadUpDown", key: "←↑↓→", fills: false },
   run: { pad: "L3", key: "Shift", fills: false },
-  brush: { pad: "R3", key: "B", fills: false },
+  brush: { pad: null, key: "B", fills: false },
   paint: { pad: "RB", key: null, fills: false },
   smallerBrush: { pad: null, key: "[", fills: false },
   largerBrush: { pad: null, key: "]", fills: false },
   brushSize: { pad: "DpadLeftRight", key: null, fills: false },
   view: { pad: "R3", key: "V", fills: false },
   lift: { pad: "RB", key: null, fills: false },
-  liftTool: { pad: "A", key: "G", fills: false },
+  liftTool: { pad: null, key: "G", fills: false },
+  nextTool: { pad: "R3", key: null, fills: false },
   /** Setting a carried piece back down nowhere: the eraser's button, or the menu's key. */
   cancelLift: { pad: "LB", key: "Esc", fills: false },
   openHand: { pad: null, key: "X", fills: false },
@@ -106,6 +115,7 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   Tab: "mode",
   Escape: "menu",
   KeyF: "eyedropper",
+  KeyR: "restyle",
   KeyE: "picker",
   KeyB: "brush",
   KeyG: "lift-tool",
@@ -172,15 +182,17 @@ const PAD_ACTIONS: Partial<Record<string, Action>> = {
 };
 
 /**
- * What a pad button does as it goes down. In Play mode the right stick's click switches the view. In Design mode
- * the right stick's click takes up the brush and puts it down, and A, which jumps on foot, the lift tool; while the
- * brush is in hand RB paints, and the d-pad's left and right size it, the shape held meaning nothing to it; while the
- * lift tool is, RB lifts and sets down.
+ * What a pad button does as it goes down. In Play mode the right stick's click switches the view, and RT restyles
+ * (its third-person view zooms on it and builds nothing). In Design mode the triggers zoom and A restyles; the right
+ * stick's click steps through the tools a pad builds with (place, the brush, the lift tool); while the brush is in
+ * hand RB paints, and the d-pad's left and right size it, the shape held meaning nothing to it; while the lift tool
+ * is, RB lifts and sets down.
  */
 export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
+  if (mode === "play" && button === "RT") return "restyle";
   if (mode === "design") {
-    if (button === "RS") return "brush";
-    if (button === "A") return "lift-tool";
+    if (button === "A") return "restyle";
+    if (button === "RS") return "next-tool";
     if (tool === "lift" && button === "RB") return "lift";
     if (tool === "paint") {
       if (button === "RB") return "paint";

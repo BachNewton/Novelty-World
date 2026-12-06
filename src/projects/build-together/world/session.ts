@@ -23,10 +23,12 @@ import {
 } from "../protocol";
 import {
   BrickWorld,
+  hasStyle,
   type BrickDiff,
   type Pending,
   type PendingChange,
   type SavedChange,
+  type Style,
 } from "./world";
 
 /**
@@ -72,8 +74,8 @@ export interface PlayerAction {
 /** One of this player's changes the route refused or couldn't take: it has been undone. */
 export type Rejection =
   | {
-      kind: "place" | "remove";
-      /** The brick placed or removed. */
+      kind: "place" | "remove" | "restyle";
+      /** The brick placed, removed or restyled. */
       id: string;
       reason: string;
     }
@@ -107,6 +109,8 @@ export interface WorldSession {
   place(brick: GhostBrick): string | null;
   /** Removes the brick shown under `id`, if there is one. */
   remove(id: string): void;
+  /** Gives the brick shown under `id` a colour and material where it stands, if there is one and it isn't in that style already. */
+  restyle(id: string, style: Style): void;
   /**
    * Paints the ground: squares of `size` at `stamps`, shown at once. A stroke's stamps arrive frame by frame; those
    * made while an earlier change is on its way to the route gather into the next request, so a stroke is sent as
@@ -139,7 +143,7 @@ export interface WorldSessionOptions {
   api?: WorldApi;
 }
 
-type OwnRequest = Extract<Request, { op: "place" | "remove" | "paint" | "move" }>;
+type OwnRequest = Extract<Request, { op: "place" | "remove" | "restyle" | "paint" | "move" }>;
 
 const REFUSALS = { duplicate: "That brick was placed before", "piece-changed": "Someone changed the piece first" } as const;
 
@@ -215,7 +219,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   }
 
   function show(diff: BrickDiff): void {
-    if (diff.added.length > 0 || diff.removed.length > 0 || diff.settled.length > 0 || diff.painted.length > 0) brickListeners.emit(diff);
+    if (diff.added.length > 0 || diff.removed.length > 0 || diff.settled.length > 0 || diff.painted.length > 0 || diff.loaded.length > 0 || diff.dropped.length > 0) brickListeners.emit(diff);
   }
 
   function failed(what: string, cause: unknown): void {
@@ -537,6 +541,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     move(bricks) {
       if (gone !== null) return;
       enqueue({ op: "move", world: worldId, bricks }, { kind: "move", bricks });
+    },
+    restyle(id, style) {
+      const brick = world.brick(id);
+      if (gone !== null || brick === undefined || hasStyle(brick, style)) return;
+      enqueue({ op: "restyle", world: worldId, id, style }, { kind: "restyle", id, style });
     },
     paint(color, size, stamps) {
       if (gone !== null) return;

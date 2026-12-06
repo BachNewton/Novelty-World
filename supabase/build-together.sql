@@ -49,7 +49,7 @@ create table if not exists public.build_together_bricks (
 create index if not exists build_together_bricks_chunk on public.build_together_bricks (world_id, chunk);
 
 -- What a brick is made of beside its colour, by its number (src/projects/build-together/building/material.ts): 0 solid,
--- 1 see-through. A brick placed without one is solid.
+-- 1 see-through, 2 glowing. A brick placed without one is solid.
 alter table public.build_together_bricks add column if not exists material smallint not null default 0;
 
 -- The ground's paint: for each chunk with any, its 32×32 stud cells' colours,
@@ -63,7 +63,7 @@ create table if not exists public.build_together_paint (
 );
 
 -- Every change ever saved, in order: the brick placed (null for a removal; one logged without a material is solid) and
--- the ids it removed, or the stroke of paint. A client that missed changes reads them from here.
+-- the ids it removed, the stroke of paint, the restyle, or the piece moved. A client that missed changes reads them from here.
 create table if not exists public.build_together_changes (
   world_id text not null references public.build_together_worlds (id) on delete cascade,
   seq bigint not null,
@@ -76,6 +76,8 @@ create table if not exists public.build_together_changes (
 -- A stroke of paint, as the route checked it: {"color", "size", "stamps"}. Null for a brick's change.
 alter table public.build_together_changes add column if not exists paint jsonb;
 
+-- A brick given a new colour and material where it stands: {"id", "color", "material"}. Null for every other change.
+alter table public.build_together_changes add column if not exists restyle jsonb;
 -- A moved piece: every brick of it where it landed, under its own id, as the route checked them; `removed` holds the
 -- ids it overlapped there. Null for any other change.
 alter table public.build_together_changes add column if not exists moved jsonb;
@@ -194,6 +196,44 @@ begin
     'change', jsonb_build_object('seq', v_seq, 'placed', null, 'removed', to_jsonb(array[p_id])),
     'tally', v_tally
   );
+end;
+$$;
+
+-- Gives a brick a new colour and material where it stands, and logs the
+-- change, under the world's next sequence number. Returns {"change": <the
+-- change or null>, "tally": <the world's tally after it>}: a brick already gone,
+-- or already in that colour and material, changes nothing and takes no number.
+-- Null when there is no such world.
+create or replace function public.build_together_restyle(
+  p_world text,
+  p_id text,
+  p_color smallint,
+  p_material smallint
+) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+  v_restyle jsonb := jsonb_build_object('id', p_id, 'color', p_color, 'material', p_material);
+  v_tally jsonb;
+begin
+  select seq, jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at)
+    into v_seq, v_tally
+    from build_together_worlds where id = p_world for update;
+  if not found then
+    return null;
+  end if;
+  update build_together_bricks set color = p_color, material = p_material
+    where world_id = p_world and id = p_id and (color, material) is distinct from (p_color, p_material);
+  if not found then
+    return jsonb_build_object('change', null, 'tally', v_tally);
+  end if;
+  v_seq := v_seq + 1;
+  insert into build_together_changes (world_id, seq, restyle) values (p_world, v_seq, v_restyle);
+  update build_together_worlds set seq = v_seq, updated_at = now() where id = p_world
+    returning jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at) into v_tally;
+  return jsonb_build_object('change', jsonb_build_object('seq', v_seq, 'restyle', v_restyle), 'tally', v_tally);
 end;
 $$;
 
@@ -363,12 +403,13 @@ as $$
     'changes', coalesce((
       select jsonb_agg(
         case when c.paint is not null then jsonb_build_object('seq', c.seq, 'paint', c.paint)
+        when c.restyle is not null then jsonb_build_object('seq', c.seq, 'restyle', c.restyle)
         when c.moved is not null then jsonb_build_object('seq', c.seq, 'moved', c.moved, 'removed', to_jsonb(c.removed))
         else jsonb_build_object('seq', c.seq, 'placed', c.placed, 'removed', to_jsonb(c.removed)) end
         order by c.seq
       )
       from (
-        select seq, placed, removed, paint, moved from build_together_changes
+        select seq, placed, removed, paint, restyle, moved from build_together_changes
         where world_id = w.id and seq > p_since
         order by seq
         limit p_limit
@@ -396,6 +437,8 @@ revoke all on function public.build_together_place(text, jsonb, bigint[], intege
 grant execute on function public.build_together_place(text, jsonb, bigint[], integer, text, text[]) to service_role;
 revoke all on function public.build_together_remove(text, text) from public, anon, authenticated;
 grant execute on function public.build_together_remove(text, text) to service_role;
+revoke all on function public.build_together_restyle(text, text, smallint, smallint) from public, anon, authenticated;
+grant execute on function public.build_together_restyle(text, text, smallint, smallint) to service_role;
 revoke all on function public.build_together_paint(text, jsonb, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.build_together_paint(text, jsonb, text, text, jsonb) to service_role;
 revoke all on function public.build_together_move(text, jsonb, jsonb) from public, anon, authenticated;

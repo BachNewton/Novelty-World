@@ -98,7 +98,7 @@ class PieceMeshes {
 
 /**
  * A carried piece's ghost: every brick of it where it would land, drawn as a ghost brick is, at half its strength in
- * its own colour and material, drawing no shadow and hiding nothing.
+ * its own colour and material (a glowing one as bright as it is drawn), drawing no shadow and hiding nothing.
  */
 export class PieceGhost extends PieceMeshes {
   private readonly materials: THREE.Material[];
@@ -110,8 +110,14 @@ export class PieceGhost extends PieceMeshes {
     solid.depthWrite = false;
     const seeThrough = kit.seeThrough.clone();
     seeThrough.opacity = kit.seeThrough.opacity * GHOST_OPACITY;
-    super(kit, (material) => (material === MATERIALS.seeThrough ? seeThrough : solid), true);
-    this.materials = [solid, seeThrough];
+    // The instance's colour multiplies the glowing material's own brightness, as a glowing brick is drawn.
+    const glowing = kit.glowing.clone();
+    glowing.transparent = true;
+    glowing.opacity = GHOST_OPACITY;
+    glowing.depthWrite = false;
+    const of: Record<Material, THREE.Material> = { [MATERIALS.solid]: solid, [MATERIALS.seeThrough]: seeThrough, [MATERIALS.glowing]: glowing };
+    super(kit, (material) => of[material], true);
+    this.materials = [solid, seeThrough, glowing];
   }
 
   override dispose(): void {
@@ -122,7 +128,8 @@ export class PieceGhost extends PieceMeshes {
 
 /**
  * The bricks of a piece lifted, lit up where they stand in the site's orange, the colour it marks what is the
- * player's own with, as the eraser lights the brick it would take away.
+ * player's own with, as the eraser lights the brick it would take away. Added over a brick of any material at its
+ * own depth, it lights glass and lamps as it lights plastic.
  */
 export class PieceGlow extends PieceMeshes {
   private readonly material: THREE.MeshStandardMaterial;

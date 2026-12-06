@@ -71,12 +71,14 @@ export function keptHand(value: unknown, defaults: KeptHand): KeptHand {
 }
 
 /**
- * The graphics settings as kept: how far the world is loaded and drawn, in studs, and whether sunlight through
- * see-through bricks takes their colour (off, it passes them, and they cast no shadow).
+ * The graphics settings as kept: how far the world is loaded and drawn, in studs, whether sunlight through
+ * see-through bricks takes their colour (off, it passes them, and they cast no shadow), and whether glowing bricks
+ * light what is round them (off, they still look lit).
  */
 export interface KeptGraphics {
   viewDistance: number;
   colouredShadows: boolean;
+  glowLight: boolean;
 }
 
 /** A view distance the Graphics menu's slider can stop at. */
@@ -91,6 +93,7 @@ export function keptGraphics(value: unknown, defaults: KeptGraphics): KeptGraphi
   return {
     viewDistance: isViewDistance(kept.viewDistance) ? kept.viewDistance : defaults.viewDistance,
     colouredShadows: typeof kept.colouredShadows === "boolean" ? kept.colouredShadows : defaults.colouredShadows,
+    glowLight: typeof kept.glowLight === "boolean" ? kept.glowLight : defaults.glowLight,
   };
 }
 

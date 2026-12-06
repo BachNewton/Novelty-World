@@ -125,8 +125,11 @@ export async function changesSince(api: WorldApi, world: string, seq: number): P
   return { head: body.head, changes: body.changes.map((c) => changeOf(request, c)) };
 }
 
-/** Places or removes a brick, paints the ground or moves a piece. A refusal (409) is an answer, not an error. */
-export async function sendChange(api: WorldApi, request: Extract<Request, { op: "place" | "remove" | "paint" | "move" }>): Promise<ChangeResponse> {
+/** Places, removes or restyles a brick, paints the ground or moves a piece. A refusal (409) is an answer, not an error. */
+export async function sendChange(
+  api: WorldApi,
+  request: Extract<Request, { op: "place" | "remove" | "restyle" | "paint" | "move" }>,
+): Promise<ChangeResponse> {
   const { status, body } = await call(api, request, (s) => s === 200 || s === 409);
   if (status === 409) {
     const refused = isRecord(body) ? body.refused : null;

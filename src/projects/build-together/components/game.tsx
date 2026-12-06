@@ -17,6 +17,7 @@ import { useHand } from "../kept/hand";
 import { GAME, type WorldSummary } from "../protocol";
 import type { BrickPictures } from "../scene/brick-pictures";
 import type { Aim, GameProbe, GameView } from "../scene/game-view";
+import type { Rejection } from "../world/session";
 import { useWorldSession } from "../world/use-world-session";
 import { readListings, worldListing } from "../world/world-list";
 import { DebugMenu } from "./debug-menu";
@@ -33,11 +34,16 @@ declare global {
 
 type Overlay = "none" | "picker" | "menu" | "graphics" | "debug" | "gone";
 
-/** What a refused change was, for the toast saying so. */
-const REFUSED_CHANGE = { place: "Placing a brick", remove: "Removing a brick", paint: "Painting the ground", move: "Moving a piece" } as const;
-
 /** How long a refused change is shown. */
 const REFUSAL_MS = 3500;
+/** What each kind of change refused was, for its message. */
+const REFUSED: Record<Rejection["kind"], string> = {
+  place: "Placing a brick",
+  remove: "Removing a brick",
+  restyle: "Restyling a brick",
+  paint: "Painting the ground",
+  move: "Moving a piece",
+};
 /** How long the palette's grid stays after the colour's last step. */
 const COLOR_GRID_MS = 1000;
 
@@ -74,7 +80,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const [chosenOverlay, setOverlay] = useState<Overlay>("none");
   // A deleted world takes over the screen, whatever was open.
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
-  const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false, lift: false, carry: "none" });
+  const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false, restyle: false, lift: false, carry: "none" });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [colorStepping, setColorStepping] = useState(false);
   const [colorHeld, setColorHeld] = useState(false);
@@ -176,7 +182,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   useEffect(() => {
     let clear: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = session.onRejected((rejection) => {
-      setRefusal(`${REFUSED_CHANGE[rejection.kind]} was refused: ${rejection.reason}`);
+      setRefusal(`${REFUSED[rejection.kind]} was refused: ${rejection.reason}`);
       clearTimeout(clear);
       // Shown for a few seconds: the timer is the toast's own lifetime.
       clear = setTimeout(() => setRefusal(null), REFUSAL_MS);

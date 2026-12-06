@@ -22,7 +22,7 @@ import { isStill, landing, landsAt, layoutOf, liftPiece, shifted, type Layout, t
 import type { Brick, Cell } from "../building/types";
 import { fixedMoment, momentAt, type Moment } from "./time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../world/view";
-import { isMoveChange, isPaintChange } from "../world/world";
+import { hasStyle, isMoveChange, isPaintChange, isRestyleChange } from "../world/world";
 import { MATERIALS } from "../building/material";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
@@ -37,6 +37,10 @@ import { PieceGhost, PieceGlow } from "./piece-meshes";
 import { RemotePlayers, type RemoteView } from "./players";
 import { Stage, type Backend, type Drawn } from "./stage";
 import { SEE_THROUGH_LAYER } from "./cascades";
+import { LampLight } from "./lamp-light";
+import { LightBaker } from "../light/light-baker";
+import { lightOfWorld, lightRequest } from "../light/light-feed";
+import type { ChunkKey } from "../world/chunks";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
@@ -83,6 +87,8 @@ export interface GameProbe {
   /** What Design mode's camera orbits, in grid units, or null in Play mode. */
   target(): Point3 | null;
   ghost(): Ghost | null;
+  /** The brick aimed at, as shown, or null when the aim is on the ground or nothing. */
+  aimed(): Brick | null;
   remotes(): RemoteView[];
   /** Puts the player's feet (Play) or camera (Design) at a world point, looking along `look` (Design's orbiting what that view meets). For tools. */
   pose(at: Vec3, look: Look): void;
@@ -98,6 +104,12 @@ export interface GameProbe {
   carry(): { grabbed: string; piece: string[]; at: Omit<CarriedPiece, "grabbed"> | null } | null;
   /** Where a point in grid units is on the page, in CSS pixels from the view's top left, or null behind the camera. For tools to point at. */
   project(point: Point3): { x: number; y: number } | null;
+  /**
+   * The glowing bricks' light: whether it is worked out, the chunks holding lamp light and the regions' textures
+   * held, and the work counted since the visit began (the worker's replies and cells taken back and spread from,
+   * textures made and bytes sent to the GPU).
+   */
+  lamps(): { on: boolean; chunks: number; textures: number; replies: number; work: { removed: number; spread: number }; uploads: number; bytes: number; groundBytes: number };
 }
 
 export interface GameViewEvents {
@@ -135,19 +147,20 @@ export interface GameView {
 
 /**
  * What is aimed at: a brick, or the ground; whether the held brick can go there; whether Design's brush is over the
- * ground; whether the lift tool would lift the brick aimed at; and the piece it carries, if any, and whether it
- * would land there.
+ * ground; whether the brick aimed at would take a new style from the hand; whether the lift tool would lift the brick
+ * aimed at; and the piece it carries, if any, and whether it would land there.
  */
 export interface Aim {
   brick: boolean;
   ghost: boolean;
   ground: boolean;
   brush: boolean;
+  restyle: boolean;
   lift: boolean;
   carry: "none" | "lands" | "nowhere";
 }
 
-const NO_AIM: Aim = { brick: false, ghost: false, ground: false, brush: false, lift: false, carry: "none" };
+const NO_AIM: Aim = { brick: false, ghost: false, ground: false, brush: false, restyle: false, lift: false, carry: "none" };
 
 /** A piece Design's lift tool carries: lifted from where it still stands, turned and landing where its ghost shows. */
 interface Carrying {
@@ -190,14 +203,16 @@ export async function createGameView(
   const held = fixedMoment(window.location.search);
   const stage = new Stage(container, events.onFailure, await forceWebGL(), () => held ?? momentAt(Date.now()));
   const characters = new CharacterLibrary();
+  const lamps = new LampLight();
   let kit: BrickKit | null = null;
   try {
-    kit = await loadBrickKit();
+    kit = await loadBrickKit(lamps.bricks);
     const ownCharacter = await characters.load(options.character);
-    return await build(container, stage, kit, characters, ownCharacter, options);
+    return await build(container, stage, kit, lamps, characters, ownCharacter, options);
   } catch (error) {
     stage.dispose();
     kit?.dispose();
+    lamps.dispose();
     throw error;
   }
 }
@@ -206,12 +221,13 @@ async function build(
   container: HTMLElement,
   stage: Stage,
   kit: BrickKit,
+  lamps: LampLight,
   characters: CharacterLibrary,
   ownCharacter: Awaited<ReturnType<CharacterLibrary["load"]>>,
   options: GameViewOptions,
 ): Promise<GameView> {
   const { session, world, events } = options;
-  const layer = new BrickLayer(kit);
+  const layer = new BrickLayer(kit, (region) => lamps.regionChanged(region));
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
   const flash = new BrickFlash(kit);
@@ -219,7 +235,7 @@ async function build(
   const pieceGlow = new PieceGlow(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
-  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection);
+  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps);
   stage.onLightTurn(() => baseplate.bake(stage.renderer));
   const brushOutline = new BrushOutline();
   const chunkOutlines = new ChunkOutlines();
@@ -269,18 +285,39 @@ async function build(
     return layout;
   }
 
+  // The glowing bricks' light, worked out by the light worker while its setting is on: off, there is no worker.
+  const lightSent = new Set<ChunkKey>();
+  let baker: LightBaker | null = null;
+  const lightOn = (on: boolean) => {
+    if (on === (baker !== null)) return;
+    if (on) {
+      baker = new LightBaker((reply) => lamps.receive(reply));
+      baker.send(lightOfWorld(session.world, lightSent));
+    } else {
+      baker?.dispose();
+      baker = null;
+      lightSent.clear();
+      lamps.clear();
+    }
+  };
+
   for (const brick of session.world.bricks()) layer.set(brick);
+  lightOn(useGraphics.getState().glowLight);
   const unsubscribeBricks = session.onBricks((diff) => {
     for (const key of diff.painted) groundPaint.setChunk(key, session.world.groundOf(key));
-    for (const brick of diff.removed) layer.remove(brick.id);
+    // A brick both removed and added changed where it stands: it is redrawn there, never gone for a moment.
+    const redrawn = new Set(diff.added.map((brick) => brick.id));
+    for (const brick of diff.removed) if (!redrawn.has(brick.id)) layer.remove(brick.id);
     for (const brick of diff.added) layer.set(brick);
+    const request = baker === null ? null : lightRequest(session.world, diff, lightSent);
+    if (request !== null) baker?.send(request);
     if (diff.added.length === 0 && diff.removed.length === 0) return;
     lifts.clear();
     layouts.clear();
     if (carrying !== null) recarry(carrying);
   });
   const unsubscribeActions = session.onAction(({ by, change }) => {
-    if (!isPaintChange(change)) players.acted(by, isMoveChange(change) || change.placed !== null);
+    if (!isPaintChange(change)) players.acted(by, isRestyleChange(change) || isMoveChange(change) || change.placed !== null);
   });
 
   // ---- The player --------------------------------------------------------------
@@ -422,6 +459,7 @@ async function build(
       ghost: placing !== null,
       ground: aimed !== null && aimed.brick === null,
       brush: brushAt !== null,
+      restyle: restyleTarget() !== null,
       lift: lifting,
       carry: carrying === null ? "none" : carrying.at === null ? "nowhere" : "lands",
     };
@@ -429,6 +467,14 @@ async function build(
       aimState = nextAim;
       events.onAim(nextAim);
     }
+  }
+
+  /** The brick aimed at, when the hand holds a brick whose colour or material it lacks: what a restyle would change. */
+  function restyleTarget(): Brick | null {
+    if (aimed === null || aimed.brick === null) return null;
+    const { open, color, material } = useHand.getState();
+    const brick = session.world.brick(aimed.brick);
+    return open || brick === undefined || hasStyle(brick, { color, material }) ? null : brick;
   }
 
   /**
@@ -536,7 +582,10 @@ async function build(
     if (!actsIn(action, view)) return;
     const hand = useHand.getState();
     // A click acts where the pointer is as it lands, not where it was when the last frame was drawn.
-    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint" || action === "lift")) {
+    if (
+      mode === "design" &&
+      (action === "place" || action === "remove" || action === "eyedropper" || action === "restyle" || action === "paint" || action === "lift")
+    ) {
       aim(input.pointer(), session.snapshot().loaded);
     }
     // While a piece is carried, the eraser's button and the menu's key set it down nowhere.
@@ -579,6 +628,13 @@ async function build(
         hand.setMaterial(brick.material);
         return;
       }
+      case "restyle": {
+        const brick = restyleTarget();
+        if (brick === null) return;
+        session.restyle(brick.id, { color: hand.color, material: hand.material });
+        if (mode === "play") self.once("interact-right");
+        return;
+      }
       case "paint":
         if (mode !== "design" || hand.tool !== "paint") return;
         strokeFrom = null;
@@ -589,6 +645,9 @@ async function build(
         return;
       case "lift-tool":
         if (mode === "design") hand.toggleLift();
+        return;
+      case "next-tool":
+        if (mode === "design") hand.stepTool();
         return;
       case "lift": {
         if (mode !== "design" || hand.tool !== "lift") return;
@@ -767,6 +826,8 @@ async function build(
     stage.seeThrough = layer.seeThroughBounds();
     players.update(session.remotes, dt, layoutFor);
     groundPaint.upload();
+    lightOn(useGraphics.getState().glowLight);
+    lamps.upload((region) => layer.hasRegion(region));
 
     session.setPresence(
       {
@@ -791,12 +852,14 @@ async function build(
   // figure, another player's ghost and their aim line. The stand-ins go once they are built.
   const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0, material: MATERIALS.solid };
   const seeThroughStandIn: Brick = { ...standIn, id: "see-through-stand-in", x: -2, material: MATERIALS.seeThrough };
+  const glowingStandIn: Brick = { ...standIn, id: "glowing-stand-in", x: -4, material: MATERIALS.glowing };
   layer.set(standIn);
   layer.set(seeThroughStandIn);
+  layer.set(glowingStandIn);
   ghost.show(standIn);
   glow.show(standIn);
   flash.show([standIn]);
-  const standInPiece = [{ ...standIn, x: 4 }, { ...seeThroughStandIn, x: 6 }];
+  const standInPiece = [{ ...standIn, x: 4 }, { ...seeThroughStandIn, x: 6 }, { ...glowingStandIn, x: 8 }];
   pieceGhost.show(standInPiece);
   pieceGlow.show(standInPiece);
   brushOutline.show({ x: 0, z: -4, size: 1 });
@@ -806,6 +869,9 @@ async function build(
   const otherGhost = new GhostBrick(kit);
   otherGhost.show({ ...seeThroughStandIn, x: 2 });
   stage.scene.add(otherGhost.mesh);
+  const glowingGhost = new GhostBrick(kit);
+  glowingGhost.show({ ...glowingStandIn, x: 4 });
+  stage.scene.add(glowingGhost.mesh);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1, -6), new THREE.Vector3(0, 0, -4)]), new THREE.LineBasicMaterial());
   stage.scene.add(line);
   eye.set(0, EYE_HEIGHT, 0);
@@ -818,6 +884,7 @@ async function build(
   await stage.start();
   layer.remove(standIn.id);
   layer.remove(seeThroughStandIn.id);
+  layer.remove(glowingStandIn.id);
   ghost.hide();
   glow.hide();
   flash.hide();
@@ -826,6 +893,7 @@ async function build(
   brushOutline.hide();
   figure.dispose();
   otherGhost.dispose();
+  glowingGhost.dispose();
   line.removeFromParent();
   line.geometry.dispose();
   line.material.dispose();
@@ -865,6 +933,7 @@ async function build(
     look: () => look,
     target: () => (mode === "design" ? toGrid(orbit.target) : null),
     ghost: () => placing,
+    aimed: () => (aimed === null || aimed.brick === null ? null : (session.world.brick(aimed.brick) ?? null)),
     remotes: () => players.views(session.remotes),
     pose(at, next) {
       look = next;
@@ -884,6 +953,7 @@ async function build(
       const rect = container.getBoundingClientRect();
       return { x: ((at.x + 1) / 2) * rect.width, y: ((1 - at.y) / 2) * rect.height };
     },
+    lamps: () => ({ on: baker !== null, ...lamps.state }),
   };
 
   return {
@@ -898,6 +968,8 @@ async function build(
       unsubscribeBricks();
       unsubscribeActions();
       unsubscribeDebug();
+      baker?.dispose();
+      lamps.dispose();
       input.dispose();
       players.dispose();
       self.dispose();

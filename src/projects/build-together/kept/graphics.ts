@@ -13,6 +13,7 @@ import { VIEW_DISTANCE } from "../world/view";
 interface GraphicsState extends KeptGraphics {
   setViewDistance(viewDistance: number): void;
   setColouredShadows(colouredShadows: boolean): void;
+  setGlowLight(glowLight: boolean): void;
 }
 
 export const useGraphics = create<GraphicsState>()(
@@ -20,15 +21,17 @@ export const useGraphics = create<GraphicsState>()(
     (set) => ({
       viewDistance: VIEW_DISTANCE.start,
       colouredShadows: true,
+      glowLight: true,
       setViewDistance: (viewDistance) => set({ viewDistance }),
       setColouredShadows: (colouredShadows) => set({ colouredShadows }),
+      setGlowLight: (glowLight) => set({ glowLight }),
     }),
     {
       name: "build-together:graphics",
       storage: createJSONStorage(() => localStorage),
       // Each part kept is checked as it is read back: one that isn't what it should be is the default's, and the rest is kept.
       merge: (kept, current) => ({ ...current, ...keptGraphics(kept, current) }),
-      partialize: ({ viewDistance, colouredShadows }): KeptGraphics => ({ viewDistance, colouredShadows }),
+      partialize: ({ viewDistance, colouredShadows, glowLight }): KeptGraphics => ({ viewDistance, colouredShadows, glowLight }),
     },
   ),
 );

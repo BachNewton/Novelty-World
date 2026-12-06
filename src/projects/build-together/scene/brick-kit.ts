@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { vec4 } from "three/tsl";
+import { diffuseColor, vec4 } from "three/tsl";
 import { MODEL_SCALE } from "../building/grid";
 import { MATERIALS, type Material } from "../building/material";
 import { takesNoTint } from "./cascades";
@@ -11,6 +11,11 @@ const SHAPE_IDS = Object.keys(SHAPES) as ShapeId[];
 /** How much of a see-through brick's own colour covers what lies behind it, and how glossy its plastic is. */
 const SEE_THROUGH_OPACITY = 0.45;
 const SEE_THROUGH_ROUGHNESS = 0.35;
+/**
+ * How bright a glowing brick is drawn, against its own colour unlit: a little past it, so it reads as giving light
+ * beside a solid brick of its colour in full sun, and the tone mapping keeps its hue.
+ */
+const GLOW_BRIGHTNESS = 1.25;
 
 /** The kit's files as Kenney ships them, in its round edge style, sharing one colour map beside them. */
 function modelUrl(shape: ShapeId): string {
@@ -22,9 +27,11 @@ function modelUrl(shape: ShapeId): string {
  *
  * Every model's faces sample one column of the kit's colour map, a white that greys a little towards the bottom of
  * each side, so the kit's own shading stays and a brick takes its colour from what multiplies it: the colour of its
- * instance. One material therefore draws every shape in every colour, and a second every shape see-through.
+ * instance. One material therefore draws every shape in every colour, a second every shape see-through, and a third
+ * every shape glowing.
  */
 export interface BrickKit {
+  /** The solid bricks' material, lit by the sun and the sky alone: what ghosts, glows and pictures are drawn from. */
   material: THREE.MeshStandardMaterial;
   /**
    * The see-through bricks' material: the same plastic tinted by the instance's colour, the scene behind showing
@@ -32,7 +39,12 @@ export interface BrickKit {
    * and shows; and in the sun's tint maps it casts its colour (`cascades.ts`).
    */
   seeThrough: THREE.MeshStandardNodeMaterial;
-  /** The material of a brick of `material`. */
+  /**
+   * The glowing bricks' material: the instance's colour unlit and a little brighter, the kit's own shading kept, so
+   * a glowing brick looks the same by day and by night and in shadow. It is opaque and casts the sun's shadow.
+   */
+  glowing: THREE.MeshBasicNodeMaterial;
+  /** The material a placed brick of `material` is drawn in: with the lamps' light added, where the kit was loaded with it. */
   of(material: Material): THREE.Material;
   geometry(shape: ShapeId): THREE.BufferGeometry;
   dispose(): void;
@@ -50,7 +62,30 @@ function onlyMesh(root: THREE.Object3D, url: string): THREE.Mesh {
   return mesh;
 }
 
-export async function loadBrickKit(): Promise<BrickKit> {
+/** A see-through material over the kit's colour map: it takes no tint from the sun's tint maps, and casts its colour into them. */
+function seeThroughMaterial(map: THREE.Texture): THREE.MeshStandardNodeMaterial {
+  const seeThrough = new THREE.MeshStandardNodeMaterial({
+    map,
+    roughness: SEE_THROUGH_ROUGHNESS,
+    metalness: 0,
+    side: THREE.FrontSide,
+    transparent: true,
+    opacity: SEE_THROUGH_OPACITY,
+    depthWrite: false,
+  });
+  // In the tint maps every face counts, the side toward the sun and the side away (`cascades.ts`), each casting
+  // the instance's colour, which multiplies this.
+  seeThrough.shadowSide = THREE.DoubleSide;
+  seeThrough.castShadowNode = vec4(1);
+  takesNoTint(seeThrough);
+  return seeThrough;
+}
+
+/**
+ * Loads the kit. `lamp`, when given, is the lamps' light where a placed brick's face is drawn (`lamp-light.ts`):
+ * the placed solid and see-through bricks add their colour times it, as light adds.
+ */
+export async function loadBrickKit(lamp: THREE.Node<"vec3"> | null = null): Promise<BrickKit> {
   const loader = new GLTFLoader();
   const loaded = await Promise.all(
     SHAPE_IDS.map(async (shape) => {
@@ -71,20 +106,18 @@ export async function loadBrickKit(): Promise<BrickKit> {
   map.generateMipmaps = false;
   // The models are closed, so only their outsides are drawn; the files mark them double-sided.
   const material = new THREE.MeshStandardMaterial({ map, roughness: 1, metalness: 0, side: THREE.FrontSide });
-  const seeThrough = new THREE.MeshStandardNodeMaterial({
-    map,
-    roughness: SEE_THROUGH_ROUGHNESS,
-    metalness: 0,
-    side: THREE.FrontSide,
-    transparent: true,
-    opacity: SEE_THROUGH_OPACITY,
-    depthWrite: false,
-  });
-  // In the tint maps every face counts, the side toward the sun and the side away (`cascades.ts`), each casting
-  // the instance's colour, which multiplies this.
-  seeThrough.shadowSide = THREE.DoubleSide;
-  seeThrough.castShadowNode = vec4(1);
-  takesNoTint(seeThrough);
+  const seeThrough = seeThroughMaterial(map);
+  const glowing = new THREE.MeshBasicNodeMaterial({ map, side: THREE.FrontSide });
+  glowing.color.setScalar(GLOW_BRIGHTNESS);
+  const placed: Record<Material, THREE.Material> = { [MATERIALS.solid]: material, [MATERIALS.seeThrough]: seeThrough, [MATERIALS.glowing]: glowing };
+  if (lamp !== null) {
+    const solid = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0, side: THREE.FrontSide });
+    const clear = seeThroughMaterial(map);
+    // Lamp light adds as the other lights do: the face's own colour times the light's.
+    for (const lit of [solid, clear]) lit.emissiveNode = diffuseColor.rgb.mul(lamp);
+    placed[MATERIALS.solid] = solid;
+    placed[MATERIALS.seeThrough] = clear;
+  }
 
   const geometries = new Map<ShapeId, THREE.BufferGeometry>();
   for (const { shape, mesh } of loaded) {
@@ -100,7 +133,8 @@ export async function loadBrickKit(): Promise<BrickKit> {
   return {
     material,
     seeThrough,
-    of: (kind) => (kind === MATERIALS.seeThrough ? seeThrough : material),
+    glowing,
+    of: (kind) => placed[kind],
     geometry(shape) {
       const geometry = geometries.get(shape);
       if (geometry === undefined) throw new Error(`build together: no ${shape} in the brick kit`);
@@ -108,8 +142,7 @@ export async function loadBrickKit(): Promise<BrickKit> {
     },
     dispose() {
       for (const geometry of geometries.values()) geometry.dispose();
-      material.dispose();
-      seeThrough.dispose();
+      for (const used of new Set([material, seeThrough, glowing, ...Object.values(placed)])) used.dispose();
       map.dispose();
     },
   };

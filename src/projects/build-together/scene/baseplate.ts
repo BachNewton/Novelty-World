@@ -14,6 +14,7 @@ import {
   ceil,
   clamp,
   cos,
+  diffuseColor,
   depth,
   dFdx,
   dFdy,
@@ -53,6 +54,7 @@ import { LOWEST_LIGHT } from "./time-of-day";
 import { GROUND_REACH } from "../world/view";
 import type { BrickKit } from "./brick-kit";
 import { RING, type GroundPaint } from "./ground-paint";
+import type { LampLight } from "./lamp-light";
 
 /**
  * The ground: one endless baseplate, its studs on the grid's cells, the top of the plate at y = 0, so a brick on
@@ -492,7 +494,7 @@ export class Baseplate {
    * `toSun`, where the sun (or the moon) shines from, read as it changes; the table of averages is worked out again
    * by `bake` whenever it does.
    */
-  constructor(kit: BrickKit, paint: GroundPaint, toSun: THREE.Vector3) {
+  constructor(kit: BrickKit, paint: GroundPaint, toSun: THREE.Vector3, lamps: LampLight) {
     const sun = uniform(toSun);
     const { stud, column, groundShade } = studOfPlate(kit.geometry("plate-1x1"));
     const colormap = kit.material.map;
@@ -532,6 +534,8 @@ export class Baseplate {
       });
       return texture(colormap, uv()).rgb.mul(painted.cell(cell));
     })();
+    // The lamps' light adds as the other lights do: the stud's own colour times it.
+    this.studMaterial.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionWorld.sub(modelPosition).xz, this.ring, this.held));
 
     const cells = cellsWithin(SINK_TO / STUD + 1);
     this.distances = cells.map((c) => c.distance);
@@ -680,6 +684,7 @@ export class Baseplate {
       // Three calls this with the shadow, though its type declarations give it no parameter.
       Object.assign(material, { receivedShadowNode: Fn(([shadow]: [THREE.Node<"float">]) => shadow.mul(look.y)) });
       material.receivedShadowPositionNode = seenAt.add(modelPosition);
+      material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionLocal.xz, this.ring, this.held));
       return material;
     };
 

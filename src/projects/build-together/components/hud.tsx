@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Hand, HandGrab, LayoutGrid, Paintbrush, PersonStanding, Pipette, RotateCw, Users, X } from "lucide-react";
+import { Eraser, Hammer, Hand, HandGrab, LayoutGrid, PaintBucket, Paintbrush, PersonStanding, Pipette, RotateCw, Users, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
@@ -157,7 +157,8 @@ export function Hotbar({ input, mode, pictures, onPicker }: { input: InputKind; 
                 aria-label={shapeName(slots[i])}
                 title={shapeName(slots[i])}
                 onClick={() => selectSlot(i)}
-                className={cn("relative h-13 w-11 rounded-md border-2 p-0.5", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+                className={cn("relative h-13 w-11 rounded-md border-2 p-0.5", backdrop.className, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+                style={backdrop.style}
               >
                 <ShapePicture shape={slots[i]} picture={drawn[i]} tag="below" className="size-full" />
                 {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{SLOT_LABELS[i]}</span>}
@@ -185,11 +186,12 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
 }
 
 /**
- * Placing (or, with Design's brush in hand, painting) on the input in use, in Play mode removing, and turning the
- * brick held, its arrow turned as the brick is (a click turns it too), each dimmed while there is nothing for it to
- * do, and the way into Play's third-person view. Design mode shows neither its remove nor its camera: its tools show
- * the one, and an editor's camera is known by hand. With Design's lift tool in hand they show lifting a piece, or,
- * carrying one, setting it down, turning it and letting it go. Touch has buttons of its own for all of them.
+ * Placing (or, with Design's brush in hand, painting) on the input in use, in Play mode removing, turning the brick
+ * held, its arrow turned as the brick is (a click turns it too), taking a brick's shape and colour, and giving the
+ * brick aimed at the hand's colour and material, each dimmed while there is nothing for it to do, and the way into
+ * Play's third-person view. Design mode shows neither its remove nor its camera: its tools show the one, and an
+ * editor's camera is known by hand. With Design's lift tool in hand they show lifting a piece, or, carrying one,
+ * setting it down, turning it and letting it go. Touch has buttons of its own for all of them.
  */
 export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mode: Mode; aim: Aim; onTurn: () => void }) {
   const tool = useHand((s) => s.tool);
@@ -260,20 +262,34 @@ export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mo
       <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick || aim.ground}>
         <Pipette className="size-4" aria-label="Take its brick" />
       </Hint>
+      <Hint control={<Prompt binding={mode === "play" ? BINDINGS.restyle : BINDINGS.restyleDesign} input={input} />} active={aim.restyle}>
+        <PaintBucket className="size-4" aria-label="Give it the colour and material in hand" />
+      </Hint>
       {mode === "play" && (
         <Hint control={<Prompt binding={BINDINGS.view} input={input} />} active>
           <PersonStanding className="size-4" aria-label="Third-person view" />
         </Hint>
       )}
-      {mode === "design" && (
-        <Hint control={<Prompt binding={BINDINGS.brush} input={input} />} active>
-          <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />
+      {mode === "design" && input === "pad" && (
+        <Hint control={<Prompt binding={BINDINGS.nextTool} input={input} />} active>
+          {painting ? (
+            <HandGrab className="size-4" aria-label="Take up the lift tool" />
+          ) : lifting ? (
+            <Hammer className="size-4" aria-label="Put the lift tool down" />
+          ) : (
+            <Paintbrush className="size-4" aria-label="Take up the brush" />
+          )}
         </Hint>
       )}
-      {mode === "design" && (
-        <Hint control={<Prompt binding={BINDINGS.liftTool} input={input} />} active>
-          <HandGrab className="size-4" aria-label={lifting ? "Put the lift tool down" : "Take up the lift tool"} />
-        </Hint>
+      {mode === "design" && input !== "pad" && (
+        <>
+          <Hint control={<Prompt binding={BINDINGS.brush} input={input} />} active>
+            <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />
+          </Hint>
+          <Hint control={<Prompt binding={BINDINGS.liftTool} input={input} />} active>
+            <HandGrab className="size-4" aria-label={lifting ? "Put the lift tool down" : "Take up the lift tool"} />
+          </Hint>
+        </>
       )}
     </div>
   );

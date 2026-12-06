@@ -35,17 +35,22 @@ function luminance(hex: string): number {
  * What a picture is shown on, for the colour and material it is drawn in: the site's dark surfaces, except under the
  * darkest colours (black, navy, the dark reds, greens and browns), which would vanish into them and get a light grey.
  * A see-through brick's is a checkerboard of two of those shades, as a paint program shows what is transparent, so
- * the squares show through the brick.
+ * the squares show through the brick. A glowing brick's is the darkest surface, night, with a halo of its own colour
+ * round it.
  */
-export function pictureBackdrop(color: number, material: Material): string {
-  const dark = luminance(PALETTE[color].hex) < 0.1;
-  if (material === MATERIALS.solid) return dark ? "bg-text-secondary" : "bg-surface-tertiary";
-  return cn(
-    "bg-size-[12px_12px]",
-    dark
-      ? "bg-[repeating-conic-gradient(var(--color-text-secondary)_0_25%,var(--color-text-muted)_0_50%)]"
-      : "bg-[repeating-conic-gradient(var(--color-surface-tertiary)_0_25%,var(--color-border-hover)_0_50%)]",
-  );
+export function pictureBackdrop(color: number, material: Material): { className: string; style?: CSSProperties } {
+  const { hex } = PALETTE[color];
+  const dark = luminance(hex) < 0.1;
+  if (material === MATERIALS.solid) return { className: dark ? "bg-text-secondary" : "bg-surface-tertiary" };
+  if (material === MATERIALS.glowing) return { className: "bg-surface-primary", style: { backgroundImage: `radial-gradient(closest-side, ${hex}, transparent)` } };
+  return {
+    className: cn(
+      "bg-size-[12px_12px]",
+      dark
+        ? "bg-[repeating-conic-gradient(var(--color-text-secondary)_0_25%,var(--color-text-muted)_0_50%)]"
+        : "bg-[repeating-conic-gradient(var(--color-surface-tertiary)_0_25%,var(--color-border-hover)_0_50%)]",
+    ),
+  };
 }
 
 const TAG = "rounded-sm bg-surface-primary/80 px-0.5 text-[0.55rem] leading-tight font-bold text-text-primary sm:text-[0.65rem]";

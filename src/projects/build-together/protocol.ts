@@ -4,7 +4,7 @@ import { parseMaterial } from "./building/material";
 import { isPaletteIndex } from "./building/palette";
 import { isShapeId } from "./building/shapes";
 import type { Brick, Cell, Turn } from "./building/types";
-import { SpatialIndex, type SavedChange } from "./world/world";
+import { SpatialIndex, type SavedChange, type Style } from "./world/world";
 
 /**
  * What travels between a client and the game's route (`/api/build-together`),
@@ -151,6 +151,15 @@ export function parseMoved(value: unknown): Brick[] | null {
   return bricks;
 }
 
+/** A colour and material a brick is restyled to, rebuilt from its known fields, or null if either is wrong. One without a material is solid. */
+export function parseStyle(value: unknown): Style | null {
+  if (!isRecord(value)) return null;
+  const { color } = value;
+  if (typeof color !== "number" || !isPaletteIndex(color)) return null;
+  const material = parseMaterial(value.material);
+  return material === null ? null : { color, material };
+}
+
 export function parseSavedChange(value: unknown): SavedChange | null {
   if (!isRecord(value)) return null;
   const seq = parseSeq(value.seq);
@@ -158,6 +167,11 @@ export function parseSavedChange(value: unknown): SavedChange | null {
   if ("paint" in value) {
     const paint = parseStroke(value.paint);
     return paint === null ? null : { seq, paint };
+  }
+  if ("restyle" in value) {
+    const style = parseStyle(value.restyle);
+    if (style === null || !isRecord(value.restyle) || !isId(value.restyle.id)) return null;
+    return { seq, restyle: { id: value.restyle.id, ...style } };
   }
   if ("moved" in value) {
     const moved = parseMoved(value.moved);
@@ -197,6 +211,8 @@ export type Request =
   | { op: "remove"; world: string; id: string }
   /** Moves a piece: every brick of it, under its own id, where it lands. The last change wins where it lands, as a placed brick's does. */
   | { op: "move"; world: string; bricks: Brick[] }
+  /** Gives a placed brick a new colour and material where it stands. */
+  | { op: "restyle"; world: string; id: string; style: Style }
   /** Paints the ground: the last stroke the server takes wins each cell. */
   | { op: "paint"; world: string; stroke: Stroke };
 
@@ -210,12 +226,12 @@ export type LoadResponse = { bricks: Brick[]; paint: ChunkPaint[]; tally: WorldT
 /** Either the changes, or word that the client is too far behind for them and should load afresh. */
 export type SinceResponse = { head: number; changes: SavedChange[] } | { head: number; reload: true };
 /**
- * A change saved, or nothing to change (the brick was already gone): either
- * way the world shows the result once it has applied `tally.seq`, the world's
- * last change after it. A placed brick whose id was placed before is refused.
- * A move is refused unless every brick of its piece is still in the world, of
- * the shape, colour and material it is sent with. A stroke of paint is always
- * saved.
+ * A change saved, or nothing to change (the brick was already gone, or already
+ * in the style a restyle gives it): either way the world shows the result once
+ * it has applied `tally.seq`, the world's last change after it. A placed brick
+ * whose id was placed before is refused. A move is refused unless every brick of
+ * its piece is still in the world, of the shape, colour and material it is sent
+ * with. A stroke of paint is always saved.
  */
 export type ChangeResponse = { change: SavedChange | null; tally: WorldTally } | { refused: Refusal };
 export type Refusal = "duplicate" | "piece-changed";
@@ -250,6 +266,10 @@ export function parseRequest(value: unknown): Request | null {
     }
     case "remove":
       return isId(value.world) && isId(value.id) ? { op: "remove", world: value.world, id: value.id } : null;
+    case "restyle": {
+      const style = parseStyle(value.style);
+      return isId(value.world) && isId(value.id) && style !== null ? { op: "restyle", world: value.world, id: value.id, style } : null;
+    }
     case "paint": {
       const stroke = parseStroke(value.stroke);
       return isId(value.world) && stroke !== null ? { op: "paint", world: value.world, stroke } : null;

@@ -37,7 +37,7 @@ describe("a placed brick from a browser", () => {
       { shape: "brick-3x3" },
       { id: "not-a-uuid" },
       { id: BRICK.id.toUpperCase() },
-      { material: 2 },
+      { material: 3 },
       { material: -1 },
       { material: "see-through" },
       { material: null },

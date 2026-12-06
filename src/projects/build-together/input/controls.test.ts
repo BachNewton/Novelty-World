@@ -26,14 +26,14 @@ describe("Design mode's camera controls", () => {
 });
 
 describe("Play mode's third-person view", () => {
-  it("is switched by the right stick's click in Play, which takes up the brush in Design", () => {
+  it("is switched by the right stick's click in Play, which steps through the pad's tools in Design", () => {
     expect(padAction("RS", "play", "place")).toBe("view");
-    expect(padAction("RS", "design", "place")).toBe("brush");
+    expect(padAction("RS", "design", "place")).toBe("next-tool");
   });
 
   it("zooms on the wheel and builds nothing, leaving the view, the mode and the menu", () => {
     expect(wheelAction(100, "play", "third-person")).toBeNull();
-    const building: (Action | "slot")[] = ["place", "remove", "eyedropper", "turn", "picker", "next-shape", "next-color", "slot", "paint", "brush"];
+    const building: (Action | "slot")[] = ["place", "remove", "eyedropper", "restyle", "turn", "picker", "next-shape", "next-color", "slot", "paint", "brush"];
     for (const action of building) expect(actsIn(action, "third-person")).toBe(false);
     for (const action of ["view", "mode", "menu"] as const) expect(actsIn(action, "third-person")).toBe(true);
   });

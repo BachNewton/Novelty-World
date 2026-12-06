@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowUp, Eraser, Hammer, RotateCw } from "lucide-react";
+import { ArrowUp, Eraser, Hammer, PaintBucket, RotateCw } from "lucide-react";
 import { cn } from "@/shared/lib/utils";
 import type { Action } from "../input/controls";
 import type { TouchFeed } from "../input/input";
@@ -9,7 +9,7 @@ import type { TouchFeed } from "../input/input";
 /**
  * Play mode on a phone, held upright: a thumb anywhere low on the left is a move stick from where it lands, a drag
  * anywhere else looks round, and the right thumb's buttons jump, place, remove and turn the brick at the
- * crosshair. Pushed to its rim, the stick runs. The third-person view builds nothing, so it keeps the stick, the
+ * crosshair, and give the brick there the colour and material in hand, above placing. Pushed to its rim, the stick runs. The third-person view builds nothing, so it keeps the stick, the
  * look and the jump, which stays where it was.
  */
 
@@ -84,7 +84,7 @@ function TouchButton({ label, onDown, onUp, className, children }: { label: stri
   );
 }
 
-export function TouchControls({ feed, act, aim, building }: { feed: TouchFeed; act: (action: Action) => void; aim: { brick: boolean; ghost: boolean }; building: boolean }) {
+export function TouchControls({ feed, act, aim, building }: { feed: TouchFeed; act: (action: Action) => void; aim: { brick: boolean; ghost: boolean; restyle: boolean }; building: boolean }) {
   const last = useRef<{ id: number; x: number; y: number } | null>(null);
   return (
     <>
@@ -109,6 +109,9 @@ export function TouchControls({ feed, act, aim, building }: { feed: TouchFeed; a
       <div className="absolute right-3 bottom-20 grid grid-cols-2 gap-3">
         {building && (
           <>
+            <TouchButton label="Restyle" onDown={() => act("restyle")} className={cn("col-start-2 size-14", !aim.restyle && "opacity-50")}>
+              <PaintBucket className="size-6" />
+            </TouchButton>
             <TouchButton label="Remove" onDown={() => act("remove")} className={cn("size-14", !aim.brick && "opacity-50")}>
               <Eraser className="size-6" />
             </TouchButton>
@@ -121,7 +124,7 @@ export function TouchControls({ feed, act, aim, building }: { feed: TouchFeed; a
           </>
         )}
         {/* Its own cell, the corner, so it stays put when the building buttons go. */}
-        <TouchButton label="Jump" onDown={() => feed.jump(true)} onUp={() => feed.jump(false)} className="col-start-2 row-start-2 size-16">
+        <TouchButton label="Jump" onDown={() => feed.jump(true)} onUp={() => feed.jump(false)} className="col-start-2 row-start-3 size-16">
           <ArrowUp className="size-8" />
         </TouchButton>
       </div>
