@@ -42,6 +42,7 @@ export class BrickPictures {
   private readonly camera = new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 50);
   private readonly solid: THREE.MeshStandardMaterial;
   private readonly seeThrough: THREE.MeshStandardNodeMaterial;
+  private readonly glowing: THREE.MeshBasicNodeMaterial;
   private readonly mesh: THREE.Mesh;
   private readonly copy = document.createElement("canvas");
   private readonly context: CanvasRenderingContext2D;
@@ -56,6 +57,7 @@ export class BrickPictures {
     this.context = context;
     this.solid = kit.material.clone();
     this.seeThrough = kit.seeThrough.clone();
+    this.glowing = kit.glowing.clone();
     this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.solid);
     this.scene.add(skyFill(), sunlight(), this.mesh);
     this.camera.position.copy(FROM).multiplyScalar(20);
@@ -74,8 +76,10 @@ export class BrickPictures {
       kit = await loadBrickKit();
       const pictures = new BrickPictures(renderer, kit);
       await renderer.compileAsync(pictures.scene, pictures.camera);
-      pictures.mesh.material = pictures.seeThrough;
-      await renderer.compileAsync(pictures.scene, pictures.camera);
+      for (const material of [pictures.seeThrough, pictures.glowing]) {
+        pictures.mesh.material = material;
+        await renderer.compileAsync(pictures.scene, pictures.camera);
+      }
       return pictures;
     } catch (error) {
       kit?.dispose();
@@ -97,8 +101,9 @@ export class BrickPictures {
   private draw(shape: ShapeId, color: number, material: Material): BrickPicture {
     const geometry = this.kit.geometry(shape);
     this.mesh.geometry = geometry;
-    const drawnIn = material === MATERIALS.seeThrough ? this.seeThrough : this.solid;
+    const drawnIn = { [MATERIALS.solid]: this.solid, [MATERIALS.seeThrough]: this.seeThrough, [MATERIALS.glowing]: this.glowing }[material];
     drawnIn.color.set(paletteColor(color).hex);
+    if (drawnIn === this.glowing) drawnIn.color.multiply(this.kit.glowing.color);
     this.mesh.material = drawnIn;
 
     // The shape's box as the camera sees it, framed in the canvas's top-left corner at the fixed scale.
@@ -133,6 +138,7 @@ export class BrickPictures {
   dispose(): void {
     this.solid.dispose();
     this.seeThrough.dispose();
+    this.glowing.dispose();
     this.kit.dispose();
     this.renderer.dispose();
   }

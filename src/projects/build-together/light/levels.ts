@@ -15,15 +15,23 @@ export const MAX_LEVEL = 65;
 
 /**
  * How much dimmer each level is than the one above it: a level is a logarithm of brightness, so light falls off
- * by the same ratio for each step, and at its reach it is 2% of a lamp's own brightness. Being logarithmic, a lamp's
- * colour keeps its hue as it spreads: each channel spreads by itself, and the ratio between two channels stays
- * the same at every distance until the dimmer one runs out, by when it is a few percent of the other.
+ * by the same ratio for each step, and at its reach it is half a percent of a lamp's own brightness. Being
+ * logarithmic, a lamp's colour keeps its hue as it spreads: each channel spreads by itself, and the ratio between two
+ * channels stays the same at every distance until the dimmer one runs out. The steeper the fall, the dimmer the
+ * brighter channel is by then: at half a percent, an orange lamp's green runs out where its red is under 2% of the
+ * lamp's, so the edge of its light doesn't show as a red ring at night.
  */
-export const LEVEL_DIMMING = Math.pow(0.02, 1 / MAX_LEVEL);
+export const LEVEL_DIMMING = Math.pow(0.005, 1 / MAX_LEVEL);
+
+/**
+ * The ratio's own brightness at the reach, one step past the dimmest level: taken off every level's, so light fades
+ * to nothing at its reach instead of stopping there at a step, which shows as an edge at night.
+ */
+export const REACH_BRIGHTNESS = Math.pow(LEVEL_DIMMING, MAX_LEVEL);
 
 /** The brightness a level stands for, 1 at `MAX_LEVEL` and 0 at 0: what a face reading the grid multiplies by. */
 export function levelBrightness(level: number): number {
-  return level <= 0 ? 0 : Math.pow(LEVEL_DIMMING, MAX_LEVEL - level);
+  return level <= 0 ? 0 : (Math.pow(LEVEL_DIMMING, MAX_LEVEL - level) - REACH_BRIGHTNESS) / (1 - REACH_BRIGHTNESS);
 }
 
 /** A colour as red, green and blue, each linear brightness from 0 to 1. */

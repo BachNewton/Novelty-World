@@ -75,9 +75,10 @@ export function Picker({ input, pictures, onClose }: { input: InputKind; picture
                   title={shapeName(shape)}
                   data-pad-start={shape === held ? "" : undefined}
                   onClick={() => holdShape(shape)}
+                  style={backdrop.style}
                   className={cn(
                     "relative flex min-h-10 min-w-10 rounded-md border-2 p-1 pt-3.5 sm:min-h-12 sm:pt-4",
-                    backdrop,
+                    backdrop.className,
                     shape === held ? "border-brand-orange" : "border-transparent hover:border-border-hover",
                   )}
                 >
@@ -101,7 +102,8 @@ export function Picker({ input, pictures, onClose }: { input: InputKind; picture
                   aria-label={MATERIAL_NAMES[kind]}
                   title={MATERIAL_NAMES[kind]}
                   onClick={() => setMaterial(kind)}
-                  className={cn("flex h-11 w-12 items-center justify-center rounded-md border-2 p-1", pictureBackdrop(color, kind), kind === material ? "border-brand-orange" : "border-transparent hover:border-border-hover")}
+                  style={pictureBackdrop(color, kind).style}
+                  className={cn("flex h-11 w-12 items-center justify-center rounded-md border-2 p-1", pictureBackdrop(color, kind).className, kind === material ? "border-brand-orange" : "border-transparent hover:border-border-hover")}
                 >
                   {picture !== null && (
                     // eslint-disable-next-line @next/next/no-img-element -- a data URL drawn in the browser, which next/image can't optimise

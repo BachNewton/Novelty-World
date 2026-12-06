@@ -17,6 +17,7 @@ export class GhostBrick {
   readonly mesh: THREE.Mesh;
   private readonly solid: THREE.MeshStandardMaterial;
   private readonly seeThrough: THREE.MeshStandardNodeMaterial;
+  private readonly glowing: THREE.MeshBasicNodeMaterial;
 
   constructor(private readonly kit: BrickKit) {
     this.solid = kit.material.clone();
@@ -25,6 +26,10 @@ export class GhostBrick {
     this.solid.depthWrite = false;
     this.seeThrough = kit.seeThrough.clone();
     this.seeThrough.opacity = kit.seeThrough.opacity * GHOST_OPACITY;
+    this.glowing = kit.glowing.clone();
+    this.glowing.transparent = true;
+    this.glowing.opacity = GHOST_OPACITY;
+    this.glowing.depthWrite = false;
     this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.solid);
     this.mesh.visible = false;
   }
@@ -34,8 +39,10 @@ export class GhostBrick {
     this.mesh.geometry = this.kit.geometry(brick.shape);
     this.mesh.position.set(position.x, position.y, position.z);
     this.mesh.rotation.set(0, rotationY, 0);
-    const material = brick.material === MATERIALS.seeThrough ? this.seeThrough : this.solid;
+    const material = { [MATERIALS.solid]: this.solid, [MATERIALS.seeThrough]: this.seeThrough, [MATERIALS.glowing]: this.glowing }[brick.material];
     material.color.set(paletteColor(brick.color).hex);
+    // A glowing brick is drawn brighter than its colour.
+    if (material === this.glowing) material.color.multiply(this.kit.glowing.color);
     this.mesh.material = material;
     this.mesh.visible = true;
   }
@@ -48,5 +55,6 @@ export class GhostBrick {
     this.mesh.removeFromParent();
     this.solid.dispose();
     this.seeThrough.dispose();
+    this.glowing.dispose();
   }
 }

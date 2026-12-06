@@ -144,7 +144,7 @@ describe("applying saved changes in order", () => {
     const a = brick(0, 0, 0);
     world.receive(place(1, a));
     world.receive(remove(2, a.id));
-    expect(world.receive(place(1, a))).toEqual({ added: [], removed: [], settled: [], painted: [] });
+    expect(world.receive(place(1, a))).toEqual({ added: [], removed: [], settled: [], painted: [], loaded: [], dropped: [] });
     expect(world.brick(a.id)).toBeUndefined();
   });
 
@@ -226,7 +226,7 @@ describe("loading more chunks", () => {
     expect(ids(world.bricks())).toEqual([a.id]);
     const b = brick(4, 0, 0);
     const diff = world.receiveLoad([HOME], 900, [a, b]);
-    expect(diff).toEqual({ added: [b], removed: [], settled: [], painted: [] });
+    expect(diff).toEqual({ added: [b], removed: [], settled: [], painted: [], loaded: [HOME], dropped: [] });
     expect(world.appliedSeq).toBe(900);
   });
 });
@@ -237,11 +237,11 @@ describe("this player's own changes", () => {
     const world = loaded(0, [a]);
     const b = brick(1, 0, 0, "brick-1x1");
     const { pending, diff } = world.addPending({ kind: "place", brick: b });
-    expect(diff).toEqual({ added: [b], removed: [a], settled: [], painted: [] });
+    expect(diff).toEqual({ added: [b], removed: [a], settled: [], painted: [], loaded: [], dropped: [] });
     expect(world.isPending(b.id)).toBe(true);
 
-    expect(world.receive(place(1, b, [a.id]))).toEqual({ added: [], removed: [], settled: [], painted: [] });
-    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [b.id], painted: [] });
+    expect(world.receive(place(1, b, [a.id]))).toEqual({ added: [], removed: [], settled: [], painted: [], loaded: [], dropped: [] });
+    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [b.id], painted: [], loaded: [], dropped: [] });
     expect(world.isPending(b.id)).toBe(false);
     expect(ids(world.bricks())).toEqual([b.id]);
   });
@@ -251,7 +251,7 @@ describe("this player's own changes", () => {
     const world = loaded(0, [a]);
     const b = brick(1, 0, 0, "brick-1x1");
     const { pending } = world.addPending({ kind: "place", brick: b });
-    expect(world.settlePending(pending, null)).toEqual({ added: [a], removed: [b], settled: [b.id], painted: [] });
+    expect(world.settlePending(pending, null)).toEqual({ added: [a], removed: [b], settled: [b.id], painted: [], loaded: [], dropped: [] });
   });
 
   it("keeps a saved change pending until the world has applied up to it", () => {
@@ -303,7 +303,7 @@ describe("restyling a brick", () => {
     const change = parseSavedChange(JSON.parse(JSON.stringify(sent)));
     if (change === null) throw new Error("the saved restyle didn't parse");
     const restyled = { ...base, ...GLASS };
-    expect(world.receive(change)).toEqual({ added: [restyled], removed: [base], settled: [], painted: [] });
+    expect(world.receive(change)).toEqual({ added: [restyled], removed: [base], settled: [], painted: [], loaded: [], dropped: [] });
     expect(world.inBox({ x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1 })).toEqual([restyled]);
     expect(ids(world.bricks())).toEqual(ids([base, top]));
     expect((await store.load(saved.id, [HOME]))?.bricks).toEqual(expect.arrayContaining([restyled, top]));
@@ -314,10 +314,10 @@ describe("restyling a brick", () => {
     const world = loaded(0, [a]);
     const restyled = { ...a, ...GLASS };
     const { pending, diff } = world.addPending({ kind: "restyle", id: a.id, style: GLASS });
-    expect(diff).toEqual({ added: [restyled], removed: [a], settled: [], painted: [] });
+    expect(diff).toEqual({ added: [restyled], removed: [a], settled: [], painted: [], loaded: [], dropped: [] });
     expect([...world.bricks()]).toEqual([restyled]);
-    expect(world.receive({ seq: 1, restyle: { id: a.id, ...GLASS } })).toEqual({ added: [], removed: [], settled: [], painted: [] });
-    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [a.id], painted: [] });
+    expect(world.receive({ seq: 1, restyle: { id: a.id, ...GLASS } })).toEqual({ added: [], removed: [], settled: [], painted: [], loaded: [], dropped: [] });
+    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [a.id], painted: [], loaded: [], dropped: [] });
     expect(world.brick(a.id)).toEqual(restyled);
   });
 });

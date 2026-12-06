@@ -35,6 +35,10 @@ import { BrickFlash, BrickGlow } from "./glow";
 import { RemotePlayers, type RemoteView } from "./players";
 import { Stage, type Backend, type Drawn } from "./stage";
 import { SEE_THROUGH_LAYER } from "./cascades";
+import { LampLight } from "./lamp-light";
+import { LightBaker } from "../light/light-baker";
+import { lightOfWorld, lightRequest } from "../light/light-feed";
+import type { ChunkKey } from "../world/chunks";
 
 /**
  * A world as one player sees and builds it. The frame loop reads the input, moves the player (on foot among the
@@ -94,6 +98,12 @@ export interface GameProbe {
   flashing(): string[];
   /** Where the world was last held round, in studs, how far out, and the chunks held. */
   loading(): { focus: { x: number; z: number } | null; viewDistance: number; chunks: string[] };
+  /**
+   * The glowing bricks' light: whether it is worked out, the chunks holding lamp light and the regions' textures
+   * held, and the work counted since the visit began (the worker's replies and cells taken back and spread from,
+   * textures made and bytes sent to the GPU).
+   */
+  lamps(): { on: boolean; chunks: number; textures: number; replies: number; work: { removed: number; spread: number }; uploads: number; bytes: number; groundBytes: number };
 }
 
 export interface GameViewEvents {
@@ -170,14 +180,16 @@ export async function createGameView(
   const held = fixedMoment(window.location.search);
   const stage = new Stage(container, events.onFailure, await forceWebGL(), () => held ?? momentAt(Date.now()));
   const characters = new CharacterLibrary();
+  const lamps = new LampLight();
   let kit: BrickKit | null = null;
   try {
-    kit = await loadBrickKit();
+    kit = await loadBrickKit(lamps.bricks);
     const ownCharacter = await characters.load(options.character);
-    return await build(container, stage, kit, characters, ownCharacter, options);
+    return await build(container, stage, kit, lamps, characters, ownCharacter, options);
   } catch (error) {
     stage.dispose();
     kit?.dispose();
+    lamps.dispose();
     throw error;
   }
 }
@@ -186,18 +198,19 @@ async function build(
   container: HTMLElement,
   stage: Stage,
   kit: BrickKit,
+  lamps: LampLight,
   characters: CharacterLibrary,
   ownCharacter: Awaited<ReturnType<CharacterLibrary["load"]>>,
   options: GameViewOptions,
 ): Promise<GameView> {
   const { session, world, events } = options;
-  const layer = new BrickLayer(kit);
+  const layer = new BrickLayer(kit, (region) => lamps.regionChanged(region));
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
   const flash = new BrickFlash(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
-  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection);
+  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps);
   stage.onLightTurn(() => baseplate.bake(stage.renderer));
   const brushOutline = new BrushOutline();
   const chunkOutlines = new ChunkOutlines();
@@ -211,13 +224,32 @@ async function build(
   stage.camera.updateProjectionMatrix();
   stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, chunkOutlines.object, players.object);
 
+  // The glowing bricks' light, worked out by the light worker while its setting is on: off, there is no worker.
+  const lightSent = new Set<ChunkKey>();
+  let baker: LightBaker | null = null;
+  const lightOn = (on: boolean) => {
+    if (on === (baker !== null)) return;
+    if (on) {
+      baker = new LightBaker((reply) => lamps.receive(reply));
+      baker.send(lightOfWorld(session.world, lightSent));
+    } else {
+      baker?.dispose();
+      baker = null;
+      lightSent.clear();
+      lamps.clear();
+    }
+  };
+
   for (const brick of session.world.bricks()) layer.set(brick);
+  lightOn(useGraphics.getState().glowLight);
   const unsubscribeBricks = session.onBricks((diff) => {
     for (const key of diff.painted) groundPaint.setChunk(key, session.world.groundOf(key));
     // A brick both removed and added changed where it stands: it is redrawn there, never gone for a moment.
     const redrawn = new Set(diff.added.map((brick) => brick.id));
     for (const brick of diff.removed) if (!redrawn.has(brick.id)) layer.remove(brick.id);
     for (const brick of diff.added) layer.set(brick);
+    const request = baker === null ? null : lightRequest(session.world, diff, lightSent);
+    if (request !== null) baker?.send(request);
   });
   const unsubscribeActions = session.onAction(({ by, change }) => {
     if (!isPaintChange(change)) players.acted(by, isRestyleChange(change) || change.placed !== null);
@@ -616,6 +648,8 @@ async function build(
     stage.seeThrough = layer.seeThroughBounds();
     players.update(session.remotes, dt);
     groundPaint.upload();
+    lightOn(useGraphics.getState().glowLight);
+    lamps.upload((region) => layer.hasRegion(region));
 
     session.setPresence(
       {
@@ -639,8 +673,10 @@ async function build(
   // figure, another player's ghost and their aim line. The stand-ins go once they are built.
   const standIn: Brick = { id: "stand-in", shape: "brick-1x1", turn: 0, x: 0, y: 0, z: -4, color: 0, material: MATERIALS.solid };
   const seeThroughStandIn: Brick = { ...standIn, id: "see-through-stand-in", x: -2, material: MATERIALS.seeThrough };
+  const glowingStandIn: Brick = { ...standIn, id: "glowing-stand-in", x: -4, material: MATERIALS.glowing };
   layer.set(standIn);
   layer.set(seeThroughStandIn);
+  layer.set(glowingStandIn);
   ghost.show(standIn);
   glow.show(standIn);
   flash.show([standIn]);
@@ -651,6 +687,9 @@ async function build(
   const otherGhost = new GhostBrick(kit);
   otherGhost.show({ ...seeThroughStandIn, x: 2 });
   stage.scene.add(otherGhost.mesh);
+  const glowingGhost = new GhostBrick(kit);
+  glowingGhost.show({ ...glowingStandIn, x: 4 });
+  stage.scene.add(glowingGhost.mesh);
   const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 1, -6), new THREE.Vector3(0, 0, -4)]), new THREE.LineBasicMaterial());
   stage.scene.add(line);
   eye.set(0, EYE_HEIGHT, 0);
@@ -663,12 +702,14 @@ async function build(
   await stage.start();
   layer.remove(standIn.id);
   layer.remove(seeThroughStandIn.id);
+  layer.remove(glowingStandIn.id);
   ghost.hide();
   glow.hide();
   flash.hide();
   brushOutline.hide();
   figure.dispose();
   otherGhost.dispose();
+  glowingGhost.dispose();
   line.removeFromParent();
   line.geometry.dispose();
   line.material.dispose();
@@ -721,6 +762,7 @@ async function build(
     groundColor: (cell) => session.world.groundColor(cell),
     flashing: () => flash.flashing(),
     loading: () => ({ focus: focusedAt, viewDistance: heldOut, chunks: session.world.heldChunks() }),
+    lamps: () => ({ on: baker !== null, ...lamps.state }),
   };
 
   return {
@@ -735,6 +777,8 @@ async function build(
       unsubscribeBricks();
       unsubscribeActions();
       unsubscribeDebug();
+      baker?.dispose();
+      lamps.dispose();
       input.dispose();
       players.dispose();
       self.dispose();

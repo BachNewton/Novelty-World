@@ -23,6 +23,7 @@ The player's hand, the graphics settings, the debug menu's switches and where th
 
 - **They are the device's**, kept for every world, with the same defaults on every device: nothing is detected or set per device. They are in the menu's Graphics screen, a row each, and apply as they change, with no reload.
 - **Coloured glass shadows**: a switch, on by default (what it does is in `scene/CLAUDE.md`).
+- **Light from glowing bricks**: a switch, on by default. Off, glowing bricks still look lit but light nothing, and the light worker isn't running: the phone's escape hatch (`scene/CLAUDE.md`).
 - **The view distance**: a slider from 40 studs (a chunk and a quarter: less, and a player's own street loads round them) to 320 (ten chunks, five times the bricks of the default), in steps of 20, which a pad's left and right take a press each and which reach the default of 140 exactly.
 - Lighting effects, each with its own switch, will be more rows.
 
