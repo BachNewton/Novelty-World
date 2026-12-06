@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { ArrowLeft, Eye, SunDim } from "lucide-react";
+import { ArrowLeft, Eye, Lightbulb, SunDim } from "lucide-react";
 import { PadHints } from "@/shared/components/pad-hints";
 import { Button } from "@/shared/components/ui/button";
 import { usePadNavigation } from "@/shared/lib/gamepad";
@@ -20,6 +20,7 @@ export function GraphicsMenu({ input, onBack }: { input: InputKind; onBack: () =
         <h2 className="text-lg font-bold text-text-primary">Graphics</h2>
         <ViewDistance />
         <ColouredShadows />
+        <GlowLight />
         <Button variant="secondary" data-pad-back="" onClick={onBack}>
           <ArrowLeft aria-hidden className="mr-2 size-4" />
           Back
@@ -66,4 +67,11 @@ function ColouredShadows() {
   const on = useGraphics((s) => s.colouredShadows);
   const setColouredShadows = useGraphics((s) => s.setColouredShadows);
   return <ToggleRow icon={SunDim} label="Coloured glass shadows" on={on} onToggle={() => setColouredShadows(!on)} />;
+}
+
+/** Whether glowing bricks light what is round them; off, they still look lit, and the light is worked out not at all. */
+function GlowLight() {
+  const on = useGraphics((s) => s.glowLight);
+  const setGlowLight = useGraphics((s) => s.setGlowLight);
+  return <ToggleRow icon={Lightbulb} label="Light from glowing bricks" on={on} onToggle={() => setGlowLight(!on)} />;
 }

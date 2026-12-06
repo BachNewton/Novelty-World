@@ -38,7 +38,7 @@ This file holds what applies everywhere. Each system's detail is in the `CLAUDE.
 | `input/` | The controls on every input, pointer lock, touch |
 | `scene/` | Drawing: bricks, glass, the light and the time of day, shadows, the ground, the sky, figures, the debug overlays, the page's probe |
 | `components/` | The lobby, the screen in play, the hotbar and the picker, the menus |
-| `light/` | The light engine, baked in a worker and not yet drawn |
+| `light/` | The light engine: sky and lamp light baked into a grid in a worker, fed from the world shown; glowing bricks light what is round them from it |
 
 **The route's own code stays at the root**, since the app's route (`src/app/api/build-together/route.ts`) imports it there: `server.ts` over a world store, `supabase-store.ts` and `memory-store.ts`, and `protocol.ts`, the wire both sides share. They follow `world/CLAUDE.md`, which holds how a change travels from end to end. The tables and functions are `supabase/build-together.sql`.
 

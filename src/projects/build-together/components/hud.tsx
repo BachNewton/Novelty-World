@@ -157,7 +157,8 @@ export function Hotbar({ input, mode, pictures, onPicker }: { input: InputKind; 
                 aria-label={shapeName(slots[i])}
                 title={shapeName(slots[i])}
                 onClick={() => selectSlot(i)}
-                className={cn("relative h-13 w-11 rounded-md border-2 p-0.5", backdrop, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+                className={cn("relative h-13 w-11 rounded-md border-2 p-0.5", backdrop.className, !open && i === slot ? "border-brand-orange" : "border-transparent")}
+                style={backdrop.style}
               >
                 <ShapePicture shape={slots[i]} picture={drawn[i]} tag="below" className="size-full" />
                 {input === "keyboard-mouse" && <span className="absolute top-0 left-0 rounded-sm bg-surface-primary/80 px-0.5 text-[0.6rem] leading-tight font-bold text-text-secondary">{SLOT_LABELS[i]}</span>}

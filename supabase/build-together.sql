@@ -49,7 +49,7 @@ create table if not exists public.build_together_bricks (
 create index if not exists build_together_bricks_chunk on public.build_together_bricks (world_id, chunk);
 
 -- What a brick is made of beside its colour, by its number (src/projects/build-together/building/material.ts): 0 solid,
--- 1 see-through. A brick placed without one is solid.
+-- 1 see-through, 2 glowing. A brick placed without one is solid.
 alter table public.build_together_bricks add column if not exists material smallint not null default 0;
 
 -- The ground's paint: for each chunk with any, its 32×32 stud cells' colours,

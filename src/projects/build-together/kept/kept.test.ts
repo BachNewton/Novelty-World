@@ -102,7 +102,7 @@ describe("where the player was", () => {
 });
 
 describe("the graphics settings kept", () => {
-  const DEFAULTS = { viewDistance: 140, colouredShadows: true };
+  const DEFAULTS = { viewDistance: 140, colouredShadows: true, glowLight: true };
 
   it("keeps a view distance the slider stops at", () => {
     expect(keptGraphics({ viewDistance: 320 }, DEFAULTS)).toEqual({ ...DEFAULTS, viewDistance: 320 });

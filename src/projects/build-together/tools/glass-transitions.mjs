@@ -3,8 +3,9 @@
 // coming into the shadow boxes (a map taken up), staying while the light turns, stepping out of the nearest box with
 // the house still loaded and in view (its map freed while the solid bricks round it stand still, the case that
 // froze the view), stepping in again, leaving for longer than a box keeps its map (all freed), coming back, the
-// Coloured glass shadows setting off and on, a mode switch each way, leaving the world and joining another, and a
-// world with no glass.
+// Coloured glass shadows setting off and on, the light from glowing bricks off and on (the house holds a lamp beside
+// its glass, so its regions' light textures are made, freed when the player walks away and made again on the way
+// back), a mode switch each way, leaving the world and joining another, and a world with no glass and no lamp.
 //
 // Point it at a dev server started with `BUILD_TOGETHER_STORE=memory` and a local relay started with
 // `ROOM_LIST=local`, so nothing reaches Supabase or the real relay. Each step's light turns are the real clock's.
@@ -39,7 +40,8 @@ const api = async (body) => {
 let stand = { x: 3.5, z: 4 };
 
 /**
- * A world of its own: a small house of 1×2 bricks, three high, with a see-through brick in a window when `glass`; or,
+ * A world of its own: a small house of 1×2 bricks, three high, with a see-through brick in a window and a glowing
+ * brick on its floor when `glass`; or,
  * with `--layout <csv>` (shape,x,y,z,turn,color,material a line), those bricks.
  */
 async function house(glass) {
@@ -69,6 +71,7 @@ async function house(glass) {
       }
     }
   }
+  if (glass) brick(3, 0, 3, 0, 2, 11, "brick-1x1");
   for (const b of bricks) await api({ op: "place", world: world.id, brick: b });
   return world.id;
 }
@@ -137,7 +140,7 @@ async function enter(worldId) {
 }
 const standInside = () => probe(([s, at]) => window.__buildTogether.pose({ x: at.x * s, y: 0, z: at.z * s }, { yaw: 0, pitch: 0.15 }), [STUD, stand]);
 const walkAway = () => probe(([s]) => window.__buildTogether.pose({ x: 600 * s, y: 0, z: 600 * s }, { yaw: 0, pitch: 0 }), [STUD]);
-async function toggleColouredShadows() {
+async function toggleSetting(label) {
   // Play's menu opens as the pointer lock is let go, as Escape lets it go in a real browser.
   await page.evaluate(async () => {
     const locked = new Promise((resolve) => document.addEventListener("pointerlockchange", resolve, { once: true }));
@@ -146,7 +149,7 @@ async function toggleColouredShadows() {
     document.exitPointerLock();
   });
   await page.getByRole("button", { name: "Graphics" }).click();
-  await page.getByText("Coloured glass shadows").click();
+  await page.getByText(label).click();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
 }
@@ -173,22 +176,34 @@ try {
       await standInside();
       await lightTurns(2);
     });
-    await run("walk away; the boxes keep their maps, then free them", async () => {
+    await run("walk away; the boxes keep their maps, then free them, and the light textures go", async () => {
       await walkAway();
       await pageTime(KEPT_MS);
+      await page.waitForFunction(() => window.__buildTogether.lamps().textures === 0);
     });
     await run("light turns with no glass near", () => lightTurns(2));
-    await run("walk back; the maps are taken up again", async () => {
+    await run("walk back; the maps are taken up again, and the light textures made", async () => {
       await standInside();
       await lightTurns(2);
+      await page.waitForFunction(() => window.__buildTogether.lamps().textures > 0);
     });
     await run("coloured shadows off; the maps are freed once a box keeps them no longer", async () => {
-      await toggleColouredShadows();
+      await toggleSetting("Coloured glass shadows");
       await pageTime(KEPT_MS);
     });
     await run("coloured shadows on", async () => {
-      await toggleColouredShadows();
+      await toggleSetting("Coloured glass shadows");
       await lightTurns(2);
+    });
+    await run("light from glowing bricks off; the worker stops and the light textures are freed", async () => {
+      await toggleSetting("Light from glowing bricks");
+      await page.waitForFunction(() => !window.__buildTogether.lamps().on && window.__buildTogether.lamps().textures === 0);
+      await lightTurns(1);
+    });
+    await run("light from glowing bricks on; the house is lit again", async () => {
+      await toggleSetting("Light from glowing bricks");
+      await page.waitForFunction(() => window.__buildTogether.lamps().textures > 0);
+      await lightTurns(1);
     });
     await run("to Design and back to Play", async () => {
       await page.getByRole("button", { name: "Switch to Design mode" }).click();

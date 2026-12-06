@@ -193,6 +193,9 @@ export interface BrickDiff {
   settled: string[];
   /** The chunks whose ground may show other colours now. */
   painted: ChunkKey[];
+  /** The chunks whose load arrived, every brick of theirs now shown, and the chunks let go. */
+  loaded: ChunkKey[];
+  dropped: ChunkKey[];
 }
 
 /** One of this player's own changes, shown before it is saved. */
@@ -245,6 +248,9 @@ export class BrickWorld {
   private settled: string[] = [];
   /** While a step runs: the chunks whose ground it may have changed. */
   private painted = new Set<ChunkKey>();
+  /** While a step runs: the chunks it loaded and let go. */
+  private loadedChunks: ChunkKey[] = [];
+  private droppedChunks: ChunkKey[] = [];
 
   /** The last sequence number applied, or null while the world waits for its first load. */
   get appliedSeq(): number | null {
@@ -294,7 +300,7 @@ export class BrickWorld {
     return this.step(() => {
       for (const key of keys) {
         this.clearChunk(key);
-        this.chunks.delete(key);
+        if (this.chunks.delete(key)) this.droppedChunks.push(key);
       }
       if (!this.isLoading()) this.replay = [];
     });
@@ -327,6 +333,7 @@ export class BrickWorld {
         this.clearChunk(key);
         this.chunks.set(key, { loading: false, at });
         accepted.add(key);
+        this.loadedChunks.push(key);
       }
       for (const brick of bricks) {
         const key = chunkOf(brick);
@@ -595,12 +602,14 @@ export class BrickWorld {
     const outer = this.before;
     this.before ??= new Map();
     run();
-    if (outer !== null) return { added: [], removed: [], settled: [], painted: [] };
+    if (outer !== null) return { added: [], removed: [], settled: [], painted: [], loaded: [], dropped: [] };
     const touched = this.before;
     this.before = null;
-    const diff: BrickDiff = { added: [], removed: [], settled: this.settled, painted: [...this.painted] };
+    const diff: BrickDiff = { added: [], removed: [], settled: this.settled, painted: [...this.painted], loaded: this.loadedChunks, dropped: this.droppedChunks };
     this.settled = [];
     this.painted = new Set();
+    this.loadedChunks = [];
+    this.droppedChunks = [];
     for (const [id, was] of touched) {
       const now = this.brick(id);
       if (was !== undefined && now !== undefined && sameBrick(was, now)) continue;

@@ -16,7 +16,7 @@ What each key, mouse button, pad button and touch does in each mode, read once a
 | Remove | right click | LB | remove button |
 | Take a brick's shape and colour, or the ground's colour | middle click or F | X | |
 | Turn the brick | Q | B | turn button |
-| Material: solid or see-through | T, in play or in the picker; the picker's switch | the picker's switch | the picker's switch |
+| Material: solid, see-through or glowing, in turn | T, in play or in the picker; the picker's switch | the picker's switch | the picker's switch |
 | Shape | 1–9, 0, - and = (the keyboard's top row, a slot each), the wheel in Play's first person | d-pad left and right | tap the hotbar |
 | Open hand, holding no brick (Play) | X | d-pad left, past the first slot | tap the open hand |
 | Colour, and every shape | the arrows, or WASD with Alt held; E opens the picker | d-pad up and down; Y opens the picker | tap the picker's button, after the hotbar's slots |

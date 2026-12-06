@@ -210,7 +210,7 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
   }
 
   function show(diff: BrickDiff): void {
-    if (diff.added.length > 0 || diff.removed.length > 0 || diff.settled.length > 0 || diff.painted.length > 0) brickListeners.emit(diff);
+    if (diff.added.length > 0 || diff.removed.length > 0 || diff.settled.length > 0 || diff.painted.length > 0 || diff.loaded.length > 0 || diff.dropped.length > 0) brickListeners.emit(diff);
   }
 
   function failed(what: string, cause: unknown): void {

@@ -30,7 +30,7 @@ export type Action =
   | "remove"
   | "eyedropper"
   | "turn"
-  /** The material held steps to the next: solid, see-through. */
+  /** The material held steps to the next: solid, see-through, glowing. */
   | "material"
   | "mode"
   | "picker"
