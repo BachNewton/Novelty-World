@@ -109,6 +109,13 @@ class Bucket {
     this.changed();
   }
 
+  /** Redraws an instance where it is. */
+  update(index: number, matrix: THREE.Matrix4, color: THREE.Color): void {
+    this.mesh.setMatrixAt(index, matrix);
+    this.mesh.setColorAt(index, color);
+    this.changed();
+  }
+
   /** Takes an instance out by moving the last one into its place. Returns the id that moved, if any. */
   remove(index: number): string | null {
     const last = this.ids.length - 1;
@@ -170,12 +177,21 @@ export class BrickLayer {
     return this.placed.has(id);
   }
 
-  /** Draws a brick, or redraws it where it is now if it was already drawn. */
+  /**
+   * Draws a brick, or redraws it as it is now if it was already drawn: in its own instance where its shape, region and
+   * material are unchanged (a new colour), else moved to the mesh it now belongs in.
+   */
   set(brick: Brick): void {
-    if (this.placed.has(brick.id)) this.remove(brick.id);
     const regionX = Math.floor(brick.x / REGION);
     const regionZ = Math.floor(brick.z / REGION);
     const key = `${regionX},${regionZ},${brick.shape},${brick.material}`;
+    const at = this.placed.get(brick.id);
+    if (at?.bucket.key === key) {
+      at.bucket.update(at.index, this.matrixOf(brick, at.bucket), colorOf(brick.color));
+      if (at.bucket.material === MATERIALS.seeThrough) this.sortedFrom = null;
+      return;
+    }
+    if (at !== undefined) this.remove(brick.id);
     let bucket = this.buckets.get(key);
     if (bucket === undefined) {
       const origin = new THREE.Vector3(regionX * REGION * STUD, 0, regionZ * REGION * STUD);
@@ -183,12 +199,16 @@ export class BrickLayer {
       this.buckets.set(key, bucket);
     }
     if (bucket.material === MATERIALS.seeThrough) this.sortedFrom = null;
+    this.placed.set(brick.id, { bucket, index: bucket.ids.length });
+    bucket.add(brick.id, this.matrixOf(brick, bucket), colorOf(brick.color));
+  }
+
+  /** A brick's instance matrix, relative to its bucket's region. */
+  private matrixOf(brick: Brick, bucket: Bucket): THREE.Matrix4 {
     const { position, rotationY } = brickPlacement(brick);
     this.turn.setFromAxisAngle(this.up, rotationY);
     const local = new THREE.Vector3(position.x, position.y, position.z).sub(bucket.mesh.position);
-    this.matrix.compose(local, this.turn, this.unit);
-    this.placed.set(brick.id, { bucket, index: bucket.ids.length });
-    bucket.add(brick.id, this.matrix, colorOf(brick.color));
+    return this.matrix.compose(local, this.turn, this.unit);
   }
 
   remove(id: string): void {

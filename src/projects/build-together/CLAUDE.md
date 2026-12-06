@@ -16,7 +16,7 @@ An online co-op building game with toy bricks. Players share named worlds and bu
 
 - **Worlds are open and public, and built in good faith.** Anyone can create a world by naming it, or join one from the list. Anyone can remove any brick (no ownership, no confirmation) and anyone can delete any world. History and undo are an idea for later (`ideas/history-and-undo.md`).
 - **Online only.** Building needs a connection; there is no offline building, so nothing is ever merged.
-- **Every change is live and permanent.** A brick placed or removed, or a stroke of paint, is saved to the world at once, whether others are there or not, and players in the world see it within moments.
+- **Every change is live and permanent.** A brick placed, removed or restyled, or a stroke of paint, is saved to the world at once, whether others are there or not, and players in the world see it within moments.
 - **The last change wins.** When two changes collide, the one the server takes last wins: a placed brick removes whatever it overlaps. Players build in good faith, so collisions are accidents and rare.
 - **Every brick is connected to the ground, by its studs, as the toy's are.** No brick floats, in the air or holding on only to others that float. Placing goes only where a brick would be connected, and a removal that would cut any brick off is refused, the bricks it would cut off flashing red. The rule, its search and its edge cases are in `building/CLAUDE.md`; every way of placing and removing, in either mode, keeps it.
 - **Never "LEGO".** The game, its text and its code never use the name or branding; the bricks are Kenney's own designs.

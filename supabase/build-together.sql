@@ -63,7 +63,7 @@ create table if not exists public.build_together_paint (
 );
 
 -- Every change ever saved, in order: the brick placed (null for a removal; one logged without a material is solid) and
--- the ids it removed, or the stroke of paint. A client that missed changes reads them from here.
+-- the ids it removed, the stroke of paint, or the restyle. A client that missed changes reads them from here.
 create table if not exists public.build_together_changes (
   world_id text not null references public.build_together_worlds (id) on delete cascade,
   seq bigint not null,
@@ -75,6 +75,9 @@ create table if not exists public.build_together_changes (
 
 -- A stroke of paint, as the route checked it: {"color", "size", "stamps"}. Null for a brick's change.
 alter table public.build_together_changes add column if not exists paint jsonb;
+
+-- A brick given a new colour and material where it stands: {"id", "color", "material"}. Null for every other change.
+alter table public.build_together_changes add column if not exists restyle jsonb;
 
 -- A brick id is placed at most once in a world, so a removed brick never comes back under its id.
 create unique index if not exists build_together_changes_placed
@@ -193,6 +196,44 @@ begin
 end;
 $$;
 
+-- Gives a brick a new colour and material where it stands, and logs the
+-- change, under the world's next sequence number. Returns {"change": <the
+-- change or null>, "tally": <the world's tally after it>}: a brick already gone,
+-- or already in that colour and material, changes nothing and takes no number.
+-- Null when there is no such world.
+create or replace function public.build_together_restyle(
+  p_world text,
+  p_id text,
+  p_color smallint,
+  p_material smallint
+) returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_seq bigint;
+  v_restyle jsonb := jsonb_build_object('id', p_id, 'color', p_color, 'material', p_material);
+  v_tally jsonb;
+begin
+  select seq, jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at)
+    into v_seq, v_tally
+    from build_together_worlds where id = p_world for update;
+  if not found then
+    return null;
+  end if;
+  update build_together_bricks set color = p_color, material = p_material
+    where world_id = p_world and id = p_id and (color, material) is distinct from (p_color, p_material);
+  if not found then
+    return jsonb_build_object('change', null, 'tally', v_tally);
+  end if;
+  v_seq := v_seq + 1;
+  insert into build_together_changes (world_id, seq, restyle) values (p_world, v_seq, v_restyle);
+  update build_together_worlds set seq = v_seq, updated_at = now() where id = p_world
+    returning jsonb_build_object('seq', seq, 'bricks', bricks, 'updatedAt', updated_at) into v_tally;
+  return jsonb_build_object('change', jsonb_build_object('seq', v_seq, 'restyle', v_restyle), 'tally', v_tally);
+end;
+$$;
+
 -- Paints the ground: sets every cell a stroke covers to its colour (the last
 -- change wins each cell) and logs the stroke, under the world's next sequence
 -- number. The route passes the stroke as it checked it, its colour's code
@@ -284,11 +325,12 @@ as $$
     'changes', coalesce((
       select jsonb_agg(
         case when c.paint is not null then jsonb_build_object('seq', c.seq, 'paint', c.paint)
+        when c.restyle is not null then jsonb_build_object('seq', c.seq, 'restyle', c.restyle)
         else jsonb_build_object('seq', c.seq, 'placed', c.placed, 'removed', to_jsonb(c.removed)) end
         order by c.seq
       )
       from (
-        select seq, placed, removed, paint from build_together_changes
+        select seq, placed, removed, paint, restyle from build_together_changes
         where world_id = w.id and seq > p_since
         order by seq
         limit p_limit
@@ -316,6 +358,8 @@ revoke all on function public.build_together_place(text, jsonb, bigint[], intege
 grant execute on function public.build_together_place(text, jsonb, bigint[], integer, text, text[]) to service_role;
 revoke all on function public.build_together_remove(text, text) from public, anon, authenticated;
 grant execute on function public.build_together_remove(text, text) to service_role;
+revoke all on function public.build_together_restyle(text, text, smallint, smallint) from public, anon, authenticated;
+grant execute on function public.build_together_restyle(text, text, smallint, smallint) to service_role;
 revoke all on function public.build_together_paint(text, jsonb, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.build_together_paint(text, jsonb, text, text, jsonb) to service_role;
 revoke all on function public.build_together_load(text, text[]) from public, anon, authenticated;

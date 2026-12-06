@@ -16,14 +16,14 @@ import {
 import type { ChunkKey } from "./world/chunks";
 import type { Stroke } from "./building/paint";
 import type { Brick } from "./building/types";
-import type { PaintChange, SavedChange } from "./world/world";
+import type { PaintChange, RestyleChange, SavedChange, Style } from "./world/world";
 
 /**
  * Where worlds are kept, as the route sees it: Supabase in production
  * (`supabase-store.ts`), memory in e2e runs (`memory-store.ts`). Every change
  * to one world is taken one at a time and given the world's next sequence
  * number, with no number skipped; a placed brick removes every brick it
- * overlaps, and a stroke of paint sets every cell of the ground it covers. Every
+ * overlaps, a restyle gives a brick its colour and material where it stands, and a stroke of paint sets every cell of the ground it covers. Every
  * load and change comes with the world's tally read at the same moment.
  */
 export interface WorldStore {
@@ -41,6 +41,8 @@ export interface WorldStore {
   place(world: string, brick: Brick): Promise<{ change: SavedChange; tally: WorldTally } | "duplicate" | null>;
   /** The change, or null when the brick was not there, beside the world's tally after it. */
   remove(world: string, id: string): Promise<{ change: SavedChange | null; tally: WorldTally } | null>;
+  /** The change, or null when the brick was not there or already had the style, beside the world's tally after it. */
+  restyle(world: string, id: string, style: Style): Promise<{ change: RestyleChange | null; tally: WorldTally } | null>;
   paint(world: string, stroke: Stroke): Promise<{ change: PaintChange; tally: WorldTally } | null>;
 }
 
@@ -91,6 +93,10 @@ export async function handle(store: WorldStore, request: Request): Promise<{ sta
     case "remove": {
       const removed = await store.remove(request.world, request.id);
       return removed === null ? NO_WORLD : { status: 200, body: removed };
+    }
+    case "restyle": {
+      const restyled = await store.restyle(request.world, request.id, request.style);
+      return restyled === null ? NO_WORLD : { status: 200, body: restyled };
     }
     case "paint": {
       const painted = await store.paint(request.world, request.stroke);
