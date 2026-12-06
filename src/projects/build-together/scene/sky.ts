@@ -56,7 +56,8 @@ export class Sky {
     material.colorNode = Fn(() => {
       const d = normalize(positionLocal).toVar();
       const up = smoothstep(0, GRADIENT_HEIGHT, max(d.y, 0));
-      const color = mix(this.horizon.rgb, this.zenith.rgb, up).toVar();
+      const sky = mix(this.horizon.rgb, this.zenith.rgb, up).toVar();
+      const color = vec3(sky).toVar();
       const pixel = length(fwidth(d)).toVar();
 
       // The stars: a point in some of the cells the sky is cut into, fading in with the night.
@@ -73,7 +74,7 @@ export class Sky {
       const fromSun = length(d.sub(this.sun));
       color.assign(mix(color, this.sunColor.rgb, float(1).sub(smoothstep(pixel.negate().add(SUN_RADIUS), SUN_RADIUS, fromSun)).mul(smoothstep(-0.02, 0, this.sun.y))));
 
-      // The moon: its face as a ball lit from where its phase puts the sun, over the sky and the stars behind it.
+      // The moon: its face as a ball lit from where its phase puts the sun, hiding the stars behind it, its dark side too.
       const m = vec3(this.moon).toVar();
       const across = normalize(cross(m, vec3(0, 1, 0))).toVar();
       const upFace = cross(across, m);
@@ -82,7 +83,7 @@ export class Sky {
       const normal = vec3(face.x, face.y, sqrt(max(float(1).sub(onFace), 0)));
       const lit = smoothstep(-0.04, 0.04, dot(normal, this.moonLight));
       const disc = float(1).sub(smoothstep(float(1).sub(pixel.mul(2).div(MOON_RADIUS)), 1, onFace)).mul(select(dot(d, m).greaterThan(0), float(1), float(0)));
-      const moonFace = mix(color.mul(1 - MOON_DARK).add(MOON_DARK * 0.35), moonLit, lit);
+      const moonFace = mix(sky.mul(1 - MOON_DARK).add(MOON_DARK * 0.35), moonLit, lit);
       color.assign(mix(color, moonFace, disc.mul(smoothstep(-0.02, 0, m.y))));
       return color;
     })();
