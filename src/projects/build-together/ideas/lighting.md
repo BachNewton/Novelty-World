@@ -10,7 +10,7 @@ The bricks are visually simple, so the game's beauty comes from light and shadin
 
 - **One time for everyone, from the wall clock.** Every player in every world sees the same time of day and the same moon, worked out from the clock, so nothing is sent between players; devices' clocks differ by seconds at most.
 - **A twenty-minute day**: fourteen minutes of day and six of night, with dawn and dusk across the horizon.
-- **The moon's phases** run over eight nights, from the clock too. The phase sets how bright the night is, a full moon the brightest and a new moon the darkest: a moonlit night where lamps will matter, with builds still seen. The owner tunes both ends by eye from stills, from the named constants at the top of `time-of-day.ts`.
+- **The moon's phases** run over eight nights, from the clock too. The phase sets how bright the night is, a full moon the brightest and a new moon the darkest: a moonlit night where lamps will matter, with builds still seen. The owner chose both ends from stills; they are the named constants at the top of `time-of-day.ts`.
 - **No player controls time.** `?time=` and `?moon=` in the address hold a moment still for tools and for judging the look.
 
 ## Planned, in order

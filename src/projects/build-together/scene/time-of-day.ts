@@ -8,7 +8,7 @@ import type { Vec3 } from "../building/grid";
  * A moment's time runs from 0 at midnight through 0.5 at noon to 1, midnight again.
  */
 
-// ---- The night's look, for tuning by eye -----------------------------------------------------------------------------
+// ---- The night's look, as the owner chose it from stills ------------------------------------------------------------
 
 /** A night's light at one end of the moon's phases: the moon's strength, the sky fill's, and the sky's colours. */
 export interface Night {
