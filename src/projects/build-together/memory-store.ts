@@ -3,7 +3,7 @@ import type { WorldStore } from "./server";
 import { chunkOf, type ChunkKey } from "./world/chunks";
 import { bareChunk, encodeCells, isBare, paintRuns, strokeRuns } from "./building/paint";
 import type { Brick } from "./building/types";
-import { SpatialIndex, type PaintChange, type SavedChange } from "./world/world";
+import { SpatialIndex, type MoveChange, type PaintChange, type SavedChange } from "./world/world";
 
 /**
  * The world store's local stand-in: worlds kept in the route's own memory, so
@@ -118,6 +118,29 @@ export function createMemoryStore(): WorldStore {
         else world.paint.set(chunk, cells);
       }
       const change: PaintChange = { seq: head(world) + 1, paint: stroke };
+      changed(world, change);
+      return Promise.resolve({ change, tally: tally(world) });
+    },
+    move(id, bricks) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      const unchanged = bricks.every((brick) => {
+        const was = world.bricks.get(brick.id);
+        return was !== undefined && was.shape === brick.shape && was.color === brick.color && was.material === brick.material;
+      });
+      if (!unchanged) return Promise.resolve("piece-changed");
+      for (const brick of bricks) world.index.remove(world.bricks.get(brick.id) ?? brick);
+      const removed = new Map<string, Brick>();
+      for (const brick of bricks) for (const gone of world.index.overlapping(brick)) removed.set(gone.id, gone);
+      for (const gone of removed.values()) {
+        world.bricks.delete(gone.id);
+        world.index.remove(gone);
+      }
+      for (const brick of bricks) {
+        world.bricks.set(brick.id, brick);
+        world.index.add(brick);
+      }
+      const change: MoveChange = { seq: head(world) + 1, moved: bricks, removed: [...removed.keys()].sort() };
       changed(world, change);
       return Promise.resolve({ change, tally: tally(world) });
     },

@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Hand, LayoutGrid, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
+import { Eraser, Hammer, Hand, HandGrab, LayoutGrid, Paintbrush, PersonStanding, Pipette, RotateCw, Users, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
@@ -188,7 +188,8 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
  * Placing (or, with Design's brush in hand, painting) on the input in use, in Play mode removing, and turning the
  * brick held, its arrow turned as the brick is (a click turns it too), each dimmed while there is nothing for it to
  * do, and the way into Play's third-person view. Design mode shows neither its remove nor its camera: its tools show
- * the one, and an editor's camera is known by hand. Touch has buttons of its own for all of them.
+ * the one, and an editor's camera is known by hand. With Design's lift tool in hand they show lifting a piece, or,
+ * carrying one, setting it down, turning it and letting it go. Touch has buttons of its own for all of them.
  */
 export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mode: Mode; aim: Aim; onTurn: () => void }) {
   const tool = useHand((s) => s.tool);
@@ -196,12 +197,32 @@ export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mo
   const turn = useHand((s) => s.turn);
   const open = useHand((s) => s.open);
   if (input === "touch") return null;
-  const glyph = (action: "place" | "remove" | "paint") =>
+  const glyph = (action: "place" | "remove" | "paint" | "lift" | "cancelLift") =>
     input === "pad" ? <Prompt binding={BINDINGS[action]} input={input} /> : <ControlGlyph control={{ mouse: MOUSE[action] }} />;
   const painting = mode === "design" && tool === "paint";
+  const lifting = mode === "design" && tool === "lift";
+  const carrying = lifting && aim.carry !== "none";
   return (
     <div className={cn(PANEL, "flex items-center gap-4 px-3 py-1 text-sm")}>
-      {painting ? (
+      {lifting ? (
+        <>
+          <Hint control={glyph("lift")} active={carrying ? aim.carry === "lands" : aim.lift}>
+            <HandGrab className="size-4" aria-hidden />
+            {carrying ? "Set down" : "Lift"}
+          </Hint>
+          {carrying && (
+            <>
+              <button type="button" onClick={onTurn} aria-label="Turn the piece" title="Turn" className="pointer-events-auto flex items-center gap-1.5">
+                <Prompt binding={BINDINGS.turn} input={input} />
+                <RotateCw className="size-4" aria-hidden />
+              </button>
+              <Hint control={glyph("cancelLift")} active>
+                <X className="size-4" aria-label="Let it go where it was" />
+              </Hint>
+            </>
+          )}
+        </>
+      ) : painting ? (
         <>
           <Hint control={glyph("paint")} active={aim.brush}>
             <Paintbrush className="size-4" aria-label="Paint" />
@@ -230,7 +251,7 @@ export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mo
           Remove
         </Hint>
       )}
-      {!painting && (
+      {!painting && !lifting && (
         <button type="button" onClick={onTurn} aria-label={`Turn the brick (now ${turn * 90}°)`} title="Turn" className={cn("pointer-events-auto flex items-center gap-1.5", open && "opacity-40")}>
           <Prompt binding={BINDINGS.turn} input={input} />
           <RotateCw className="size-4" style={{ transform: `rotate(${-turn * 90}deg)` }} aria-hidden />
@@ -249,6 +270,11 @@ export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mo
           <Paintbrush className="size-4" aria-label={painting ? "Put the brush down" : "Take up the brush"} />
         </Hint>
       )}
+      {mode === "design" && (
+        <Hint control={<Prompt binding={BINDINGS.liftTool} input={input} />} active>
+          <HandGrab className="size-4" aria-label={lifting ? "Put the lift tool down" : "Take up the lift tool"} />
+        </Hint>
+      )}
     </div>
   );
 }
@@ -257,6 +283,7 @@ const TOOLS: { tool: Tool; label: string; icon: ReactNode }[] = [
   { tool: "place", label: "Place", icon: <Hammer className="size-5" /> },
   { tool: "remove", label: "Remove", icon: <Eraser className="size-5" /> },
   { tool: "paint", label: "Paint the ground", icon: <Paintbrush className="size-5" /> },
+  { tool: "lift", label: "Lift and move a piece", icon: <HandGrab className="size-5" /> },
 ];
 
 /** How big each brush size's square is drawn in its button, in px: growing with the size, as far as a button allows. */

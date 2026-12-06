@@ -4,7 +4,8 @@ import { BARE, colorCode, strokeRuns } from "./building/paint";
 import { isRecord, parseBrick, parseChunkPaint, parseSavedChange, parseWorldTally, type WorldSummary, type WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
 import { brickColumns } from "./building/shapes";
-import { brickBox, chunksReaching, columnKey, isPaintChange, type SavedChange } from "./world/world";
+import type { Brick } from "./building/types";
+import { brickBox, chunksReaching, columnKey, isMoveChange, isPaintChange, type SavedChange } from "./world/world";
 
 /** The world store on Supabase (`supabase/build-together.sql`), with the service role: server code only. */
 
@@ -37,6 +38,12 @@ function change(value: unknown): SavedChange {
 
 function tally(value: unknown): WorldTally {
   return parseWorldTally(value) ?? malformed("a world's tally", value);
+}
+
+/** What the database files a brick under, worked out here: its stud columns and height for overlaps, its chunk, and the chunks a brick overlapping it can be in. */
+function landing(brick: Brick) {
+  const box = brickBox(brick);
+  return { columns: brickColumns(brick).map((c) => columnKey(c.x, c.z)), plates: box.sy, chunk: chunkOf(brick), reach: chunksReaching(box) };
 }
 
 export function supabaseStore(db: Db): WorldStore {
@@ -89,14 +96,14 @@ export function supabaseStore(db: Db): WorldStore {
       return { head: data.head, changes: data.changes.map(change) };
     },
     async place(world, brick) {
-      const box = brickBox(brick);
+      const { columns, plates, chunk, reach } = landing(brick);
       const data = await rpc("build_together_place", {
         p_world: world,
         p_brick: brick,
-        p_columns: brickColumns(brick).map((c) => columnKey(c.x, c.z)),
-        p_plates: box.sy,
-        p_chunk: chunkOf(brick),
-        p_reach: chunksReaching(box),
+        p_columns: columns,
+        p_plates: plates,
+        p_chunk: chunk,
+        p_reach: reach,
       });
       if (data === null) return null;
       if (!isRecord(data)) return malformed("a placing", data);
@@ -123,6 +130,18 @@ export function supabaseStore(db: Db): WorldStore {
       if (!isRecord(data)) return malformed("a stroke of paint", data);
       const saved = change(data.change);
       return { change: isPaintChange(saved) ? saved : malformed("a stroke of paint", data), tally: tally(data.tally) };
+    },
+    async move(world, bricks) {
+      const data = await rpc("build_together_move", {
+        p_world: world,
+        p_moved: bricks,
+        p_landing: bricks.map((brick) => ({ id: brick.id, ...landing(brick) })),
+      });
+      if (data === null) return null;
+      if (!isRecord(data)) return malformed("a move", data);
+      if (data.refused === "piece-changed") return "piece-changed";
+      const saved = change(data.change);
+      return { change: isMoveChange(saved) ? saved : malformed("a move", data), tally: tally(data.tally) };
     },
   };
 }

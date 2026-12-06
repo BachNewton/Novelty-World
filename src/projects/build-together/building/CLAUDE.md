@@ -33,6 +33,18 @@ The building rules, pure: the kit's shapes and the grid they sit on, how bricks 
 - **The ghost last shown holds its place until another candidate is better by 0.3 studs**, so a wobble of the aim near a boundary doesn't flip it between placements. A click places exactly the ghost shown.
 - The three numbers of the feel (where the push begins, where it is whole, and the hold) are named at the top of `building.ts`, for tuning by feel.
 
+## Lifting and moving a piece
+
+A build is often made in sections, one on another. Design's lift tool lifts everything above a brick as one piece, the way bricks are unclipped, so a section in the middle can be changed and the piece clipped back on; `piece.ts` holds the rules.
+
+- **A piece is a brick grabbed and everything resting on it**: every brick sitting on it by a stud, every brick sitting on those, and so on up. A brick resting on the piece and on bricks outside it comes too, since it sits above the brick grabbed. So does every brick the piece's going would cut off from the ground, found as a removal finds them (a brick hanging under the piece's edge, and what hangs from that), with everything resting on those, until lifting cuts nothing off. So what is left behind is connected as it was, and a lift is never refused for what it would cut off: what would be cut off joins the piece.
+- **A lift is refused** when the piece would be more than `MAX_PIECE` bricks (1,000, sent whole in one change), or reaches past what is loaded, where what rests on it can't be seen; the grabbed brick flashes red.
+- **A piece is moved, never carried off.** It stays in the world while it is carried, and dropping it moves every brick of it in one change, each under its own id; setting it down back where it was changes nothing.
+- **It lands as a single brick's ghost does**, the piece's box standing in for the brick: every place where a brick of the piece fills the stud cell aimed at is a candidate, ranked by how near the box's middle is to where the aim wants it, the same push toward an edge and the same hold on the last place shown. It lands only where it is never below plate 0, never into a brick outside it (into where it stands now is fine), and connected to the ground with it gone from where it stands, as a single brick must be; its own bricks hold together as before, so one holding on is the whole piece holding on. A click checks the place again as it lands.
+- **It turns about its own middle in quarter turns**: each brick turns about a stud corner, so the piece keeps to the grid, and the landing centres the turned box where the aim is.
+- **A landing tries at most the 64 best places** (`LANDINGS_TRIED`, as many as a single brick has), so a pointer with nowhere to land costs a bounded search however big the piece; what each place allowed is remembered until the world changes.
+- **A carry is a few numbers**: the grabbed brick, the turn, and the offset, each brick turned about the grabbed brick's corner and then moved, so every player works the piece out from the grabbed brick in their own copy of the world.
+
 ## Colours and materials
 
 - **A fixed palette of 24 toy colours in seven families** (neutrals, earth, reds, yellows, greens, blues, purples), each family from light to dark, so a builder can shade within a family and see every choice at once, even on a phone. A brick's colour is its index. `color-grid.ts` lays the palette out as the HUD's grid, three columns by eight rows, a family's colours together; its reading order is the order the colour steps in, and every move wraps (past a row's end to the next row's start, past the last colour to the first, past the bottom row to the top).

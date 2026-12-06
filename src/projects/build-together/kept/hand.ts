@@ -65,6 +65,8 @@ interface HandState {
   setTool(tool: Tool): void;
   /** Takes up the brush, or puts it down for the place tool. */
   toggleBrush(): void;
+  /** Takes up the lift tool, or puts it down for the place tool. */
+  toggleLift(): void;
   setBrush(size: BrushSize): void;
   /** Steps the brush a size larger or smaller, stopping at the ends. */
   stepBrush(by: 1 | -1): void;
@@ -115,6 +117,7 @@ export const useHand = create<HandState>()(
       turnHeld: () => set((s) => ({ turn: nextTurn(s.turn) })),
       setTool: (tool) => set({ tool }),
       toggleBrush: () => set((s) => ({ tool: s.tool === "paint" ? "place" : "paint" })),
+      toggleLift: () => set((s) => ({ tool: s.tool === "lift" ? "place" : "lift" })),
       setBrush: (brush) => set({ brush }),
       stepBrush: (by) =>
         set((s) => ({ brush: BRUSH_SIZES[Math.max(0, Math.min(BRUSH_SIZES.length - 1, BRUSH_SIZES.indexOf(s.brush) + by))] })),

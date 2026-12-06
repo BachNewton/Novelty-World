@@ -11,12 +11,18 @@ import { settled } from "../body/step-settle";
 import type { BrickKit } from "./brick-kit";
 import { Figure, FloatingHead, type CharacterLibrary } from "./figure";
 import { GhostBrick } from "./ghost";
+import { PieceGhost } from "./piece-meshes";
+import type { Layout } from "../building/piece";
+import type { CarriedPiece } from "../protocol";
+
+/** A carried piece laid out turned, worked out from the grabbed brick in this player's own copy of the world; null where it can't be. */
+export type LayoutFor = (carry: Pick<CarriedPiece, "grabbed" | "turn">) => Layout | null;
 
 /**
  * Everyone else in the world, drawn from their presence played back a moment behind (`presence-timeline.ts`). On
  * foot, their figure where they stand, playing the gait their own client saw them move at, its head turned to their
  * look, and a step eased as their own camera eases it. Designing, their head alone, floating at their camera and turned to look where it looks, with a line from
- * it to what they point at. Either way, their ghost brick.
+ * it to what they point at, and the ghost of a piece they carry. Either way, their ghost brick.
  */
 
 export function worldPoint(point: Point3): THREE.Vector3 {
@@ -37,6 +43,7 @@ class Remote {
   head: FloatingHead | null = null;
   character: string | null = null;
   readonly ghost: GhostBrick;
+  readonly pieceGhost: PieceGhost;
   readonly line: THREE.Line;
   private readonly timeline = new PresenceTimeline();
   /** Where the figure's feet, or the floating head's middle, are drawn. */
@@ -52,6 +59,8 @@ class Remote {
   ) {
     this.ghost = new GhostBrick(kit);
     parent.add(this.ghost.mesh);
+    this.pieceGhost = new PieceGhost(kit);
+    parent.add(this.pieceGhost.object);
     this.line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), lineMaterial);
     this.line.frustumCulled = false;
     this.line.visible = false;
@@ -63,7 +72,7 @@ class Remote {
   }
 
   /** Brings the figure or the head to its player as of `now` (ms, this page's clock). */
-  update(remote: RemotePlayer, characters: CharacterLibrary, dt: number, now: number): void {
+  update(remote: RemotePlayer, characters: CharacterLibrary, dt: number, now: number, layoutFor: LayoutFor): void {
     for (const heard of remote.heard) this.timeline.hear(heard.presence, heard.sentAt, heard.heardAt);
     const presence = this.timeline.sample(now);
     if (presence === null) return;
@@ -108,6 +117,9 @@ class Remote {
 
     if (presence.ghost === null) this.ghost.hide();
     else this.ghost.show(presence.ghost);
+    const layout = presence.carry === null ? null : layoutFor(presence.carry);
+    if (layout === null || presence.carry === null) this.pieceGhost.hide();
+    else this.pieceGhost.show(layout.bricks, presence.carry.offset);
     if (designing && presence.aim !== null) {
       this.line.geometry.setFromPoints([this.at, worldPoint(presence.aim)]);
       this.line.visible = true;
@@ -124,6 +136,7 @@ class Remote {
     this.figure?.dispose();
     this.head?.dispose();
     this.ghost.dispose();
+    this.pieceGhost.dispose();
     this.line.removeFromParent();
     this.line.geometry.dispose();
   }
@@ -140,7 +153,7 @@ export class RemotePlayers {
   ) {}
 
   /** Every frame: brings the figures and heads in line with who is here and what they last said. */
-  update(players: ReadonlyMap<string, RemotePlayer>, dt: number): void {
+  update(players: ReadonlyMap<string, RemotePlayer>, dt: number, layoutFor: LayoutFor): void {
     const now = performance.now();
     for (const [peerId, remote] of this.remotes) {
       if (players.has(peerId)) continue;
@@ -153,7 +166,7 @@ export class RemotePlayers {
         remote = new Remote(this.object, this.kit, this.lineMaterial);
         this.remotes.set(peerId, remote);
       }
-      remote.update(player, this.characters, dt, now);
+      remote.update(player, this.characters, dt, now, layoutFor);
     }
   }
 

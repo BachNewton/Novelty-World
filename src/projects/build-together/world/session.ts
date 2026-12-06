@@ -4,6 +4,7 @@ import { changesSince, fetchApi, findWorld, isNoWorld, loadChunks, sendChange, t
 import { CHUNK_STUDS, chunksAround, type ChunkKey } from "./chunks";
 import { DROP_MARGIN } from "./view";
 import { strokeChunks, type BrushSize, type GroundCell, type Stroke } from "../building/paint";
+import type { Brick } from "../building/types";
 import {
   GAME,
   MAX_LOAD_CHUNKS,
@@ -76,7 +77,7 @@ export type Rejection =
       id: string;
       reason: string;
     }
-  | { kind: "paint"; reason: string };
+  | { kind: "paint" | "move"; reason: string };
 
 export interface SessionSnapshot {
   room: RoomState;
@@ -112,6 +113,8 @@ export interface WorldSession {
    * a request a round trip, not one a frame.
    */
   paint(color: number, size: BrushSize, stamps: readonly GroundCell[]): void;
+  /** Moves a piece: `bricks` where it lands, each under its own id, shown at once, saved in order with this player's other changes as one change. */
+  move(bricks: Brick[]): void;
   /** The player's presence, every frame; `now` is the frame's time in ms. Sent, stamped with `now`, when it changes, at most every `PRESENCE_INTERVAL_MS`. */
   setPresence(presence: Presence, now: number): void;
   /** After an error: carry on loading and catching up. */
@@ -136,7 +139,9 @@ export interface WorldSessionOptions {
   api?: WorldApi;
 }
 
-type OwnRequest = Extract<Request, { op: "place" | "remove" | "paint" }>;
+type OwnRequest = Extract<Request, { op: "place" | "remove" | "paint" | "move" }>;
+
+const REFUSALS = { duplicate: "That brick was placed before", "piece-changed": "Someone changed the piece first" } as const;
 
 /** One request to the route of this player's own, and the changes it saves, shown while they wait. */
 interface Queued {
@@ -368,14 +373,14 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     const { request, pendings } = next;
     const reject = (reason: string) => {
       for (const pending of pendings) show(world.settlePending(pending, null));
-      if (request.op === "paint") rejectedListeners.emit({ kind: "paint", reason });
+      if (request.op === "paint" || request.op === "move") rejectedListeners.emit({ kind: request.op, reason });
       else rejectedListeners.emit({ kind: request.op, id: request.op === "place" ? request.brick.id : request.id, reason });
     };
     sendChange(api, request).then(
       (reply) => {
         sending = false;
         if ("refused" in reply) {
-          reject("That brick was placed before");
+          reject(REFUSALS[reply.refused]);
         } else {
           if (reply.change !== null) {
             show(world.receive(reply.change));
@@ -528,6 +533,10 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     remove(id) {
       if (gone !== null || world.brick(id) === undefined) return;
       enqueue({ op: "remove", world: worldId, id }, { kind: "remove", id });
+    },
+    move(bricks) {
+      if (gone !== null) return;
+      enqueue({ op: "move", world: worldId, bricks }, { kind: "move", bricks });
     },
     paint(color, size, stamps) {
       if (gone !== null) return;

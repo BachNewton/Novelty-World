@@ -51,6 +51,10 @@ export type Action =
   | "brush"
   /** Play mode's hand is emptied, holding no brick, so no ghost follows the look. */
   | "open-hand"
+  /** Design mode's lift tool picks up the piece clicked, or sets down the piece it carries. */
+  | "lift"
+  /** Design mode's lift tool is taken up, or put down for the place tool. */
+  | "lift-tool"
   | "smaller-brush"
   | "larger-brush";
 
@@ -63,7 +67,7 @@ export const COLOR_MOVES = {
 } as const satisfies Partial<Record<Action, ColorMove>>;
 
 /** What Design mode's left click does: a builder on a trackpad picks it, without a right or middle button. */
-export type Tool = "place" | "remove" | "paint";
+export type Tool = "place" | "remove" | "paint" | "lift";
 
 /** Each action's control on the keyboard and the pad, for its prompt. */
 export const BINDINGS = {
@@ -85,11 +89,15 @@ export const BINDINGS = {
   largerBrush: { pad: null, key: "]", fills: false },
   brushSize: { pad: "DpadLeftRight", key: null, fills: false },
   view: { pad: "R3", key: "V", fills: false },
+  lift: { pad: "RB", key: null, fills: false },
+  liftTool: { pad: "A", key: "G", fills: false },
+  /** Setting a carried piece back down nowhere: the eraser's button, or the menu's key. */
+  cancelLift: { pad: "LB", key: "Esc", fills: false },
   openHand: { pad: null, key: "X", fills: false },
 } as const satisfies Record<string, Binding>;
 
 /** The mouse button each of the hand's actions is on, for its prompt. */
-export const MOUSE = { place: "left", remove: "right", paint: "left" } as const;
+export const MOUSE = { place: "left", remove: "right", paint: "left", lift: "left", cancelLift: "right" } as const;
 
 /** The keys that act, the same in both modes. The number keys pick a hotbar slot, read apart. */
 const KEY_ACTIONS: Partial<Record<string, Action>> = {
@@ -100,6 +108,7 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   KeyF: "eyedropper",
   KeyE: "picker",
   KeyB: "brush",
+  KeyG: "lift-tool",
   KeyV: "view",
   KeyX: "open-hand",
   BracketLeft: "smaller-brush",
@@ -164,12 +173,15 @@ const PAD_ACTIONS: Partial<Record<string, Action>> = {
 
 /**
  * What a pad button does as it goes down. In Play mode the right stick's click switches the view. In Design mode
- * the right stick's click takes up the brush and puts it down; while it is in hand RB paints, and the d-pad's left
- * and right size it, the shape held meaning nothing to it.
+ * the right stick's click takes up the brush and puts it down, and A, which jumps on foot, the lift tool; while the
+ * brush is in hand RB paints, and the d-pad's left and right size it, the shape held meaning nothing to it; while the
+ * lift tool is, RB lifts and sets down.
  */
 export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
   if (mode === "design") {
     if (button === "RS") return "brush";
+    if (button === "A") return "lift-tool";
+    if (tool === "lift" && button === "RB") return "lift";
     if (tool === "paint") {
       if (button === "RB") return "paint";
       if (button === "DpadRight") return "larger-brush";

@@ -26,6 +26,10 @@ What each key, mouse button, pad button and touch does in each mode, read once a
 | Take up or put down the brush (Design) | B | R3 | |
 | Paint (Design, brush in hand) | left button held | RB held | |
 | Brush size (Design, brush in hand) | [ and ] | d-pad left and right | |
+| Take up or put down the lift tool (Design) | G | A | |
+| Lift a piece, or set the one carried down (Design, lift tool in hand) | left click | RB | |
+| Let a carried piece go where it stands | right click, or Esc | LB | |
+| Turn a carried piece | Q | B | |
 | Debug menu | \` (the key left of 1, by its place on the keyboard) | | |
 
 - **The hotbar's keys go by the keys' places**, whatever the layout.
@@ -38,7 +42,8 @@ What each key, mouse button, pad button and touch does in each mode, read once a
 - **Play mode plays under pointer lock**, as a block game does: a click on the world takes the lock, and while it is held the mouse looks and its buttons place and remove. Losing it mid-play (Esc, another window) opens the menu; an overlay (the picker, the menu) takes the controls and lets the pointer go, and closing it takes the lock again.
 - **Design mode keeps the pointer free**, as an editor does: it points at where a click builds, and the right and middle buttons held and dragged move the camera, so only a right click that barely moved removes, and only a middle click that barely moved takes a brick's shape and colour.
 - **A click acts where it lands.** In Design mode the aim is taken again from the pointer as the click arrives, rather than from the last frame drawn.
-- **Design's left click uses its tool** (place, remove, or paint), chosen from the tools at the left, for a builder on a trackpad, who reaches removing without a right button. Taking a brick's shape and colour is F wherever the pointer is, so it needs no tool. B and R3 take up the brush and put it down for placing, so a keyboard and a pad reach it without the panel.
+- **Design's left click uses its tool** (place, remove, paint, or lift), chosen from the tools at the left, for a builder on a trackpad, who reaches removing without a right button. Taking a brick's shape and colour is F wherever the pointer is, so it needs no tool. B and R3 take up the brush and put it down for placing, and G and A the lift tool (G for grab, as in an editor; A, which jumps on foot, is free in Design), so a keyboard and a pad reach them without the panel.
+- **While a piece is carried, removing and the menu let it go** where it stands, nothing moved: the right click, Esc and LB. The menu opens on the next Esc.
 
 ## The third-person view acts on nothing
 

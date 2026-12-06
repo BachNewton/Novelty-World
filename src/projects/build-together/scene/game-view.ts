@@ -1,7 +1,7 @@
 import * as THREE from "three/webgpu";
 import type { InputKind } from "@/shared/lib/input";
 import { forceWebGL } from "@/shared/lib/three/backend";
-import { DESIGN_REACH, PLAY_REACH, fits, ghostAt, groundHit, nearer, type Aimed } from "../building/building";
+import { DESIGN_REACH, PLAY_REACH, fits, ghostAt, groundHit, nearer, nextTurn, type Aimed } from "../building/building";
 import { CHASE_DISTANCE, chaseEye, chaseFollow, chaseLine, chaseRoom, chaseZoomed } from "../body/chase";
 import { COLOR_MOVES, actsIn, type Action, type Mode, type View } from "../input/controls";
 import { PLATE, STUD, cellAt, type Vec3 } from "../building/grid";
@@ -14,14 +14,15 @@ import { forgetPlace, keepPlace, readPlace } from "../kept/kept";
 import { bodyFacing, headTurn, levelMove, lookDirection, steer, walkFacing, type Look } from "../body/look";
 import { designStart, orbitAt, orbitEye, panned, slid, turned, zoomed, type Orbit } from "../body/orbit";
 import { BODY_HEIGHT, BODY_WIDTH, EYE_HEIGHT, RUN_SPEED, WALK_SPEED, fillsOf, freeBody, stepBody, stepped, type Body, type FillOf } from "../body/physics";
-import type { GhostBrick as Ghost, Point3 } from "../protocol";
+import type { CarriedPiece, GhostBrick as Ghost, Point3 } from "../protocol";
 import type { WorldSession } from "../world/session";
 import { settled } from "../body/step-settle";
 import { cutOffWithout, type Shown } from "../building/studs";
-import type { Brick } from "../building/types";
+import { isStill, landing, landsAt, layoutOf, liftPiece, shifted, type Layout, type Lift } from "../building/piece";
+import type { Brick, Cell } from "../building/types";
 import { fixedMoment, momentAt, type Moment } from "./time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../world/view";
-import { isPaintChange } from "../world/world";
+import { isMoveChange, isPaintChange } from "../world/world";
 import { MATERIALS } from "../building/material";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
@@ -32,6 +33,7 @@ import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
 import { BrickFlash, BrickGlow } from "./glow";
+import { PieceGhost, PieceGlow } from "./piece-meshes";
 import { RemotePlayers, type RemoteView } from "./players";
 import { Stage, type Backend, type Drawn } from "./stage";
 import { SEE_THROUGH_LAYER } from "./cascades";
@@ -92,6 +94,10 @@ export interface GameProbe {
   flashing(): string[];
   /** Where the world was last held round, in studs, how far out, and the chunks held. */
   loading(): { focus: { x: number; z: number } | null; viewDistance: number; chunks: string[] };
+  /** The piece Design's lift tool carries: the brick grabbed, the piece's bricks, and where it would land (null where it can't). */
+  carry(): { grabbed: string; piece: string[]; at: Omit<CarriedPiece, "grabbed"> | null } | null;
+  /** Where a point in grid units is on the page, in CSS pixels from the view's top left, or null behind the camera. For tools to point at. */
+  project(point: Point3): { x: number; y: number } | null;
 }
 
 export interface GameViewEvents {
@@ -127,12 +133,32 @@ export interface GameView {
   dispose(): void;
 }
 
-/** What is aimed at: a brick, or the ground; whether the held brick can go there; whether Design's brush is over the ground. */
+/**
+ * What is aimed at: a brick, or the ground; whether the held brick can go there; whether Design's brush is over the
+ * ground; whether the lift tool would lift the brick aimed at; and the piece it carries, if any, and whether it
+ * would land there.
+ */
 export interface Aim {
   brick: boolean;
   ghost: boolean;
   ground: boolean;
   brush: boolean;
+  lift: boolean;
+  carry: "none" | "lands" | "nowhere";
+}
+
+const NO_AIM: Aim = { brick: false, ghost: false, ground: false, brush: false, lift: false, carry: "none" };
+
+/** A piece Design's lift tool carries: lifted from where it still stands, turned and landing where its ghost shows. */
+interface Carrying {
+  grabbed: Brick;
+  piece: Brick[];
+  ids: Set<string>;
+  layout: Layout;
+  /** Whether it may land at each offset tried, while the world stays as it is. */
+  allowed: Map<string, boolean>;
+  /** Where it would land; null where it can't. */
+  at: Omit<CarriedPiece, "grabbed"> | null;
 }
 
 function toGrid(point: Vec3): Point3 {
@@ -189,6 +215,8 @@ async function build(
   const ghost = new GhostBrick(kit);
   const glow = new BrickGlow(kit);
   const flash = new BrickFlash(kit);
+  const pieceGhost = new PieceGhost(kit);
+  const pieceGlow = new PieceGlow(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
   const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection);
@@ -203,16 +231,56 @@ async function build(
   // First person wants a wider view than the orbiting views' 45°.
   stage.camera.fov = FIELD_OF_VIEW;
   stage.camera.updateProjectionMatrix();
-  stage.scene.add(baseplate.object, layer.object, ghost.mesh, glow.mesh, flash.object, brushOutline.object, chunkOutlines.object, players.object);
+  stage.scene.add(
+    baseplate.object,
+    layer.object,
+    ghost.mesh,
+    glow.mesh,
+    flash.object,
+    pieceGhost.object,
+    pieceGlow.object,
+    brushOutline.object,
+    chunkOutlines.object,
+    players.object,
+  );
+
+  // What grabbing a brick lifts, and a piece laid out turned, worked out once while the bricks stay as they are: for
+  // the lift tool's pointer, the piece carried, and the pieces the others carry.
+  const lifts = new Map<string, Lift>();
+  const layouts = new Map<string, Layout>();
+  function liftOf(grabbed: Brick): Lift {
+    let lift = lifts.get(grabbed.id);
+    if (lift === undefined) {
+      lift = liftPiece(grabbed, shown);
+      lifts.set(grabbed.id, lift);
+    }
+    return lift;
+  }
+  function layoutFor(carry: Pick<CarriedPiece, "grabbed" | "turn">): Layout | null {
+    const key = `${carry.grabbed},${carry.turn}`;
+    let layout = layouts.get(key);
+    if (layout === undefined) {
+      const grabbed = session.world.brick(carry.grabbed);
+      const lift = grabbed === undefined ? null : liftOf(grabbed);
+      if (grabbed === undefined || lift === null || !("piece" in lift)) return null;
+      layout = layoutOf(lift.piece, grabbed, carry.turn);
+      layouts.set(key, layout);
+    }
+    return layout;
+  }
 
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
     for (const key of diff.painted) groundPaint.setChunk(key, session.world.groundOf(key));
     for (const brick of diff.removed) layer.remove(brick.id);
     for (const brick of diff.added) layer.set(brick);
+    if (diff.added.length === 0 && diff.removed.length === 0) return;
+    lifts.clear();
+    layouts.clear();
+    if (carrying !== null) recarry(carrying);
   });
   const unsubscribeActions = session.onAction(({ by, change }) => {
-    if (!isPaintChange(change)) players.acted(by, change.placed !== null);
+    if (!isPaintChange(change)) players.acted(by, isMoveChange(change) || change.placed !== null);
   });
 
   // ---- The player --------------------------------------------------------------
@@ -244,7 +312,9 @@ async function build(
   let placing: Ghost | null = null;
   /** The ghost shown, to this player and the others: none while Design mode's eraser or brush is in hand. */
   let shownGhost: Ghost | null = null;
-  let aimState: Aim = { brick: false, ghost: false, ground: false, brush: false };
+  let aimState: Aim = NO_AIM;
+  /** The piece Design's lift tool carries, while it does. */
+  let carrying: Carrying | null = null;
   /** The square Design mode's brush is over, and where on the ground its ray lands; null while it is out of hand or over nothing. */
   let brushAt: { square: Square; point: Vec3 } | null = null;
   /** The middle of the stroke's last square, while its button is held. */
@@ -322,13 +392,20 @@ async function build(
    */
   function aim(pointer: { x: number; y: number } | null, loaded: boolean): void {
     const reach = mode === "play" ? PLAY_REACH : DESIGN_REACH;
+    // Design mode's eraser, brush and lift tool show what they would act on, and no ghost.
+    const tool = mode === "design" ? useHand.getState().tool : "place";
+    // A piece being carried is in the world but in hand: the pointer passes through it.
+    if (carrying !== null && tool !== "lift") endCarry();
     // The third-person view builds nothing, so it aims at nothing.
-    aimed = loaded && view === "first-person" ? pointedAt(pointer, reach) : null;
+    aimed = loaded && view === "first-person" ? pointedAt(pointer, reach, carrying?.ids ?? null) : null;
     const ray = raycaster.ray;
     const held = heldBrick();
-    placing = aimed === null || held === null ? null : ghostAt(aimed, held, mode === "play" ? body : null, shown, placing);
-    // Design mode's eraser and brush show what they would act on, and no ghost.
-    const tool = mode === "design" ? useHand.getState().tool : "place";
+    placing = aimed === null || held === null || tool === "lift" ? null : ghostAt(aimed, held, mode === "play" ? body : null, shown, placing);
+    const lifting = tool === "lift" && aimLift();
+    if (tool !== "lift") {
+      pieceGhost.hide();
+      pieceGlow.hide();
+    }
     // The brush paints the ground, under any brick in the way.
     const floor = tool === "paint" && loaded ? groundHit(ray.origin, ray.direction, reach) : null;
     brushAt = floor === null ? null : { square: brushSquare(groundCell(floor.point), useHand.getState().brush), point: floor.point };
@@ -340,19 +417,104 @@ async function build(
     const target = tool !== "remove" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
     if (target === undefined) glow.hide();
     else glow.show(target);
-    const nextAim: Aim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null, ground: aimed !== null && aimed.brick === null, brush: brushAt !== null };
-    if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost || nextAim.ground !== aimState.ground || nextAim.brush !== aimState.brush) {
+    const nextAim: Aim = {
+      brick: aimed !== null && aimed.brick !== null,
+      ghost: placing !== null,
+      ground: aimed !== null && aimed.brick === null,
+      brush: brushAt !== null,
+      lift: lifting,
+      carry: carrying === null ? "none" : carrying.at === null ? "nowhere" : "lands",
+    };
+    if ((Object.keys(nextAim) as (keyof Aim)[]).some((key) => nextAim[key] !== aimState[key])) {
       aimState = nextAim;
       events.onAim(nextAim);
     }
   }
 
-  /** What the camera's ray through `pointer` (the middle of the view when null) meets first within `reach`: a brick or the ground. */
-  function pointedAt(pointer: { x: number; y: number } | null, reach: number): Aimed | null {
+  /**
+   * The lift tool's pointer: carrying, where the piece would land, its ghost there and its bricks lit where they
+   * stand; else the piece the brick aimed at would lift, lit. Returns whether a click would lift it.
+   */
+  function aimLift(): boolean {
+    if (carrying !== null) {
+      const held = carrying;
+      held.at = aimed === null ? null : landing(aimed, held.layout, shown, (offset) => allowed(held, offset), held.at);
+      if (held.at === null) pieceGhost.hide();
+      else pieceGhost.show(held.layout.bricks, held.at.offset);
+      pieceGlow.show(held.piece);
+      return false;
+    }
+    pieceGhost.hide();
+    const target = aimed?.brick == null ? undefined : session.world.brick(aimed.brick);
+    const lift = target === undefined ? null : liftOf(target);
+    if (lift === null || !("piece" in lift)) {
+      pieceGlow.hide();
+      return false;
+    }
+    pieceGlow.show(lift.piece);
+    return true;
+  }
+
+  /** Whether the carried piece may land moved by `offset` as it is turned, remembered while the world stays as it is. */
+  function allowed(held: Carrying, offset: Cell): boolean {
+    const key = `${offset.x},${offset.y},${offset.z}`;
+    let fits = held.allowed.get(key);
+    if (fits === undefined) {
+      fits = landsAt(shifted(held.layout.bricks, offset), held.ids, shown);
+      held.allowed.set(key, fits);
+    }
+    return fits;
+  }
+
+  /** Takes up the piece grabbing `grabbed` lifts, turned as it stands; a refused lift flashes what it names instead. */
+  function lift(grabbed: Brick): void {
+    const lifted = liftOf(grabbed);
+    if (!("piece" in lifted)) {
+      flash.show(lifted.flash);
+      return;
+    }
+    carrying = { grabbed, piece: lifted.piece, ids: new Set(lifted.piece.map((brick) => brick.id)), layout: layoutOf(lifted.piece, grabbed, 0), allowed: new Map(), at: null };
+  }
+
+  /** The world changed under a carried piece: it is worked out again from the brick grabbed, and set down nowhere if that brick went or it can no longer be lifted. */
+  function recarry(held: Carrying): void {
+    held.allowed.clear();
+    const grabbed = session.world.brick(held.grabbed.id);
+    const lifted = grabbed === undefined ? null : liftOf(grabbed);
+    if (grabbed === undefined || lifted === null || !("piece" in lifted)) {
+      endCarry();
+      return;
+    }
+    if (grabbed === held.grabbed && lifted.piece.length === held.piece.length && lifted.piece.every((brick) => held.ids.has(brick.id) && session.world.brick(brick.id) === brick)) return;
+    held.grabbed = grabbed;
+    held.piece = lifted.piece;
+    held.ids = new Set(lifted.piece.map((brick) => brick.id));
+    held.layout = layoutOf(lifted.piece, grabbed, held.layout.turn);
+  }
+
+  /** The piece carried is let go where it stands, nothing moved. */
+  function endCarry(): void {
+    carrying = null;
+    pieceGhost.hide();
+    pieceGlow.hide();
+  }
+
+  /** Sets the carried piece down where its ghost is, as one change, when the world still lets it land there. */
+  function drop(held: Carrying): void {
+    const at = held.at;
+    if (at === null) return;
+    const moved = shifted(held.layout.bricks, at.offset);
+    if (!isStill(at) && !landsAt(moved, held.ids, shown)) return;
+    endCarry();
+    if (!isStill(at)) session.move(moved);
+  }
+
+  /** What the camera's ray through `pointer` (the middle of the view when null) meets first within `reach`: a brick or the ground. It passes through the bricks `passes` names. */
+  function pointedAt(pointer: { x: number; y: number } | null, reach: number, passes: ReadonlySet<string> | null = null): Aimed | null {
     raycaster.setFromCamera(pointer === null ? pointerAt.set(0, 0) : pointerAt.set(pointer.x, pointer.y), stage.camera);
     raycaster.far = reach;
     const ray = raycaster.ray;
-    const hit = layer.pick(raycaster);
+    const hit = layer.pick(raycaster, passes);
     return nearer(hit === null ? null : { brick: hit.id, point: hit.point, normal: hit.normal, distance: hit.distance }, groundHit(ray.origin, ray.direction, reach));
   }
 
@@ -374,7 +536,14 @@ async function build(
     if (!actsIn(action, view)) return;
     const hand = useHand.getState();
     // A click acts where the pointer is as it lands, not where it was when the last frame was drawn.
-    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint")) aim(input.pointer(), session.snapshot().loaded);
+    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint" || action === "lift")) {
+      aim(input.pointer(), session.snapshot().loaded);
+    }
+    // While a piece is carried, the eraser's button and the menu's key set it down nowhere.
+    if (carrying !== null && (action === "remove" || action === "menu")) {
+      endCarry();
+      return;
+    }
     switch (action) {
       case "place":
         // The world may have changed since the ghost was shown: a brick placed into it would remove what it overlaps.
@@ -418,12 +587,31 @@ async function build(
       case "brush":
         if (mode === "design") hand.toggleBrush();
         return;
+      case "lift-tool":
+        if (mode === "design") hand.toggleLift();
+        return;
+      case "lift": {
+        if (mode !== "design" || hand.tool !== "lift") return;
+        if (carrying !== null) {
+          drop(carrying);
+          return;
+        }
+        const grabbed = aimed?.brick == null ? undefined : session.world.brick(aimed.brick);
+        if (grabbed !== undefined) lift(grabbed);
+        return;
+      }
       case "smaller-brush":
       case "larger-brush":
         if (mode === "design") hand.stepBrush(action === "larger-brush" ? 1 : -1);
         return;
       case "turn":
-        hand.turnHeld();
+        // A carried piece turns about its own middle: the landing centres it again where the pointer is.
+        if (carrying !== null) {
+          carrying.layout = layoutOf(carrying.piece, carrying.grabbed, nextTurn(carrying.layout.turn));
+          carrying.allowed.clear();
+        } else {
+          hand.turnHeld();
+        }
         return;
       case "material":
         hand.stepMaterial();
@@ -577,7 +765,7 @@ async function build(
     layer.sortSeeThrough(camera.position);
     stage.colouredShadows = useGraphics.getState().colouredShadows;
     stage.seeThrough = layer.seeThroughBounds();
-    players.update(session.remotes, dt);
+    players.update(session.remotes, dt, layoutFor);
     groundPaint.upload();
 
     session.setPresence(
@@ -591,6 +779,7 @@ async function build(
         look,
         aim: mode !== "design" ? null : brushAt !== null ? toGrid(brushAt.point) : aimed !== null ? toGrid(aimed.point) : null,
         ghost: shownGhost,
+        carry: carrying?.at == null ? null : { grabbed: carrying.grabbed.id, ...carrying.at },
       },
       now,
     );
@@ -607,6 +796,9 @@ async function build(
   ghost.show(standIn);
   glow.show(standIn);
   flash.show([standIn]);
+  const standInPiece = [{ ...standIn, x: 4 }, { ...seeThroughStandIn, x: 6 }];
+  pieceGhost.show(standInPiece);
+  pieceGlow.show(standInPiece);
   brushOutline.show({ x: 0, z: -4, size: 1 });
   const figure = new Figure(ownCharacter, "");
   figure.object.position.set(0, 0, -6);
@@ -629,6 +821,8 @@ async function build(
   ghost.hide();
   glow.hide();
   flash.hide();
+  pieceGhost.hide();
+  pieceGlow.hide();
   brushOutline.hide();
   figure.dispose();
   otherGhost.dispose();
@@ -683,6 +877,13 @@ async function build(
     groundColor: (cell) => session.world.groundColor(cell),
     flashing: () => flash.flashing(),
     loading: () => ({ focus: focusedAt, viewDistance: heldOut, chunks: session.world.heldChunks() }),
+    carry: () => (carrying === null ? null : { grabbed: carrying.grabbed.id, piece: [...carrying.ids], at: carrying.at }),
+    project(point) {
+      const at = new THREE.Vector3(point.x * STUD, point.y * PLATE, point.z * STUD).project(stage.camera);
+      if (at.z > 1) return null;
+      const rect = container.getBoundingClientRect();
+      return { x: ((at.x + 1) / 2) * rect.width, y: ((1 - at.y) / 2) * rect.height };
+    },
   };
 
   return {
@@ -703,6 +904,8 @@ async function build(
       ghost.dispose();
       glow.dispose();
       flash.dispose();
+      pieceGhost.dispose();
+      pieceGlow.dispose();
       brushOutline.dispose();
       chunkOutlines.dispose();
       baseplate.dispose();

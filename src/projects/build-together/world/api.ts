@@ -125,10 +125,13 @@ export async function changesSince(api: WorldApi, world: string, seq: number): P
   return { head: body.head, changes: body.changes.map((c) => changeOf(request, c)) };
 }
 
-/** Places or removes a brick, or paints the ground. A refusal (409) is an answer, not an error. */
-export async function sendChange(api: WorldApi, request: Extract<Request, { op: "place" | "remove" | "paint" }>): Promise<ChangeResponse> {
+/** Places or removes a brick, paints the ground or moves a piece. A refusal (409) is an answer, not an error. */
+export async function sendChange(api: WorldApi, request: Extract<Request, { op: "place" | "remove" | "paint" | "move" }>): Promise<ChangeResponse> {
   const { status, body } = await call(api, request, (s) => s === 200 || s === 409);
-  if (status === 409) return { refused: "duplicate" };
+  if (status === 409) {
+    const refused = isRecord(body) ? body.refused : null;
+    return refused === "duplicate" || refused === "piece-changed" ? { refused } : malformed(request, body);
+  }
   const tally = isRecord(body) ? parseWorldTally(body.tally) : null;
   if (!isRecord(body) || tally === null) return malformed(request, body);
   return { change: body.change === null ? null : changeOf(request, body.change), tally };
