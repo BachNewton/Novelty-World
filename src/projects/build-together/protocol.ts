@@ -3,8 +3,8 @@ import { brushSquare, decodeCells, isBrushSize, strokeChunks, type ChunkPaint, t
 import { parseMaterial } from "./building/material";
 import { isPaletteIndex } from "./building/palette";
 import { isShapeId } from "./building/shapes";
-import type { Brick, Turn } from "./building/types";
-import type { SavedChange, Style } from "./world/world";
+import type { Brick, Cell, Turn } from "./building/types";
+import { SpatialIndex, type SavedChange, type Style } from "./world/world";
 
 /**
  * What travels between a client and the game's route (`/api/build-together`),
@@ -31,6 +31,8 @@ export const WORLD_LIST_LIMIT = 200;
 export const MAX_STAMPS = 256;
 /** Most chunks one stroke of paint reaches: the biggest brush dragged far is sent as several. */
 export const MAX_STROKE_CHUNKS = 64;
+/** Most bricks one piece may be lifted and moved with: a big section of a build, sent whole in one change. */
+export const MAX_PIECE = 1000;
 /** Longest character id a message may name. */
 const MAX_CHARACTER = 64;
 
@@ -130,6 +132,25 @@ export function parseStroke(value: unknown): Stroke | null {
   return strokeChunks(stroke).size > MAX_STROKE_CHUNKS ? null : stroke;
 }
 
+/**
+ * A piece's bricks where it lands, rebuilt from their known fields, or null unless there are between one and
+ * `MAX_PIECE` of them, each a well-formed brick, with no id twice and no two sharing a cell.
+ */
+export function parseMoved(value: unknown): Brick[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_PIECE) return null;
+  const bricks: Brick[] = [];
+  const ids = new Set<string>();
+  const index = new SpatialIndex();
+  for (const raw of value) {
+    const brick = parseBrick(raw);
+    if (brick === null || ids.has(brick.id) || index.overlapping(brick).length > 0) return null;
+    ids.add(brick.id);
+    index.add(brick);
+    bricks.push(brick);
+  }
+  return bricks;
+}
+
 /** A colour and material a brick is restyled to, rebuilt from its known fields, or null if either is wrong. One without a material is solid. */
 export function parseStyle(value: unknown): Style | null {
   if (!isRecord(value)) return null;
@@ -151,6 +172,12 @@ export function parseSavedChange(value: unknown): SavedChange | null {
     const style = parseStyle(value.restyle);
     if (style === null || !isRecord(value.restyle) || !isId(value.restyle.id)) return null;
     return { seq, restyle: { id: value.restyle.id, ...style } };
+  }
+  if ("moved" in value) {
+    const moved = parseMoved(value.moved);
+    if (moved === null || !Array.isArray(value.removed) || !value.removed.every(isId)) return null;
+    const pieceIds = new Set(moved.map((brick) => brick.id));
+    return value.removed.some((id) => pieceIds.has(id)) ? null : { seq, moved, removed: value.removed };
   }
   if (!Array.isArray(value.removed) || !value.removed.every(isId)) return null;
   const placed = value.placed === null ? null : parseBrick(value.placed);
@@ -182,6 +209,8 @@ export type Request =
   | { op: "since"; world: string; seq: number }
   | { op: "place"; world: string; brick: Brick }
   | { op: "remove"; world: string; id: string }
+  /** Moves a piece: every brick of it, under its own id, where it lands. The last change wins where it lands, as a placed brick's does. */
+  | { op: "move"; world: string; bricks: Brick[] }
   /** Gives a placed brick a new colour and material where it stands. */
   | { op: "restyle"; world: string; id: string; style: Style }
   /** Paints the ground: the last stroke the server takes wins each cell. */
@@ -200,10 +229,12 @@ export type SinceResponse = { head: number; changes: SavedChange[] } | { head: n
  * A change saved, or nothing to change (the brick was already gone, or already
  * in the style a restyle gives it): either way the world shows the result once
  * it has applied `tally.seq`, the world's last change after it. A placed brick
- * whose id was placed before is refused.
- * A stroke of paint is always saved.
+ * whose id was placed before is refused. A move is refused unless every brick of
+ * its piece is still in the world, of the shape, colour and material it is sent
+ * with. A stroke of paint is always saved.
  */
-export type ChangeResponse = { change: SavedChange | null; tally: WorldTally } | { refused: "duplicate" };
+export type ChangeResponse = { change: SavedChange | null; tally: WorldTally } | { refused: Refusal };
+export type Refusal = "duplicate" | "piece-changed";
 export type ErrorResponse = { error: string };
 
 /** A request from a browser, or null when it isn't a well-formed one. */
@@ -242,6 +273,10 @@ export function parseRequest(value: unknown): Request | null {
     case "paint": {
       const stroke = parseStroke(value.stroke);
       return isId(value.world) && stroke !== null ? { op: "paint", world: value.world, stroke } : null;
+    }
+    case "move": {
+      const bricks = parseMoved(value.bricks);
+      return isId(value.world) && bricks !== null ? { op: "move", world: value.world, bricks } : null;
     }
     default:
       return null;
@@ -346,6 +381,19 @@ export interface Presence {
   aim: Point3 | null;
   /** The brick they are about to place, if any. */
   ghost: GhostBrick | null;
+  /**
+   * The piece they carry, if any: the brick they grabbed, and how the piece would move to where its ghost is. Each
+   * player works the piece out from the grabbed brick in their own copy of the world, so it travels small however
+   * big the piece.
+   */
+  carry: CarriedPiece | null;
+}
+
+/** A piece carried: the brick grabbed, and the move to where it would land (`building/piece.ts`). */
+export interface CarriedPiece {
+  grabbed: string;
+  turn: Turn;
+  offset: Cell;
 }
 
 /** A presence and when its player was so: the time of their frame, in ms on their own clock. */
@@ -380,6 +428,13 @@ function parseGhost(value: unknown): GhostBrick | null {
   return { shape, x, y, z, turn, color, material };
 }
 
+function parseCarried(value: unknown): CarriedPiece | null {
+  if (!isRecord(value) || !isId(value.grabbed) || !isTurn(value.turn) || !isRecord(value.offset)) return null;
+  const { x, y, z } = value.offset;
+  if (!isCoord(x) || !isCoord(y) || !isCoord(z)) return null;
+  return { grabbed: value.grabbed, turn: value.turn, offset: { x, y, z } };
+}
+
 function isGait(value: unknown): value is Gait {
   return value === "idle" || value === "walk" || value === "sprint";
 }
@@ -397,7 +452,10 @@ export function parsePresence(value: unknown): Presence | null {
   if (aim === null && value.aim !== null) return null;
   const ghost = value.ghost === null ? null : parseGhost(value.ghost);
   if (ghost === null && value.ghost !== null) return null;
-  return { mode, character, position, facing, gait, grounded: value.grounded, look: { yaw: look.yaw, pitch: look.pitch }, aim, ghost };
+  // The live site's older clients carry nothing, and say nothing of it.
+  const carry = value.carry === undefined || value.carry === null ? null : parseCarried(value.carry);
+  if (carry === null && value.carry !== undefined && value.carry !== null) return null;
+  return { mode, character, position, facing, gait, grounded: value.grounded, look: { yaw: look.yaw, pitch: look.pitch }, aim, ghost, carry };
 }
 
 export function parseGuestMessage(value: unknown): GuestMessage | null {

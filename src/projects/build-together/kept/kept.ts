@@ -44,7 +44,7 @@ export interface Place {
 /** Every value of each kind, so a kind gaining one fails to type-check here until it is kept. */
 const MODES: Record<Mode, true> = { play: true, design: true };
 const VIEWS: Record<View, true> = { "first-person": true, "third-person": true };
-const TOOLS: Record<Tool, true> = { place: true, remove: true, paint: true };
+const TOOLS: Record<Tool, true> = { place: true, remove: true, paint: true, lift: true };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);

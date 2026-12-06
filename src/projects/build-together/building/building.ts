@@ -1,4 +1,4 @@
-import { cellAt, cellBeside, facing, placementsAgainst, PLATE, STUD, type Vec3 } from "./grid";
+import { cellAt, cellBeside, cornersAgainst, facing, PLATE, STUD, type Vec3 } from "./grid";
 import { bodyOverlapsCells, type Body } from "../body/physics";
 import type { GhostBrick } from "../protocol";
 import { brickCells, brickColumns, SHAPES, turnedSize } from "./shapes";
@@ -87,28 +87,57 @@ export function ghostAt(
   shown: Shown,
   last: GhostBrick | null = null,
 ): GhostBrick | null {
+  const size = turnedSize(held);
+  const ranked = rankedAgainst(aimed, { x: size.x, y: SHAPES[held.shape].plates, z: size.z }, shown.bricksIn, (corner, grabbed) =>
+    brickColumns({ ...held, ...corner }).some((column) => column.x === grabbed.x && column.z === grabbed.z),
+  );
+  const chosen = chooseRanked(
+    ranked,
+    (corner) => fits({ ...held, ...corner }, body, shown),
+    (corner) => last !== null && sameGhost({ ...held, ...corner }, last),
+  );
+  return chosen === null ? null : { ...held, ...chosen };
+}
+
+/** A corner a box could be laid at against the aimed face, and how far its middle is from where the aim wants it, in studs. */
+export interface Ranked {
+  corner: Cell;
+  distance: number;
+}
+
+/**
+ * Every corner at which a box `size` long (studs across, plates up) laid against the aimed face `grabs` the stud cell
+ * just outside the face under the aim point, nearest first to where the aim wants the box's middle: what a single
+ * brick's ghost and a carried piece both land by.
+ */
+export function rankedAgainst(aimed: Aimed, size: Vec3, bricksIn: BricksIn, grabs: (corner: Cell, grabbed: Cell) => boolean): Ranked[] {
   const { point } = aimed;
-  const target = aimedBrick(aimed, shown.bricksIn);
+  const target = aimedBrick(aimed, bricksIn);
   // Any face of a stud, its side as much as its top, is the brick's top at that stud.
   const onStud = target !== null && point.y > (target.y + SHAPES[target.shape].plates) * PLATE;
   const normal = onStud ? UP : aimed.normal;
   const grabbed = cellBeside(point, normal);
-  const size = turnedSize(held);
   const across = (["x", "z"] as const).filter((axis) => axis !== facing(normal));
   const wanted = across.map((axis) => {
     const face = target === null ? null : ([target[axis], target[axis] + turnedSize(target)[axis]] as const);
     return wantedMiddle(point[axis] / STUD, size[axis], face);
   });
   const distance = (cell: Cell) => Math.hypot(...across.map((axis, i) => cell[axis] + size[axis] / 2 - wanted[i]));
-  const candidates = placementsAgainst(point, normal, held.shape, held.turn)
-    .map((cell): GhostBrick => ({ ...held, ...cell }))
-    .filter((ghost) => brickColumns(ghost).some((column) => column.x === grabbed.x && column.z === grabbed.z))
-    .map((ghost) => ({ ghost, distance: distance(ghost) }))
+  return cornersAgainst(point, normal, size)
+    .filter((corner) => grabs(corner, grabbed))
+    .map((corner) => ({ corner, distance: distance(corner) }))
     .sort((a, b) => a.distance - b.distance);
-  const best = candidates.find(({ ghost }) => fits(ghost, body, shown));
+}
+
+/**
+ * The best of the ranked corners that `fits`, checked lazily in rank order; the one last shown (`isLast`) stays while
+ * it fits and is within `STICKINESS` of the best. Null when none fits.
+ */
+export function chooseRanked(ranked: readonly Ranked[], fits: (corner: Cell) => boolean, isLast: (corner: Cell) => boolean): Cell | null {
+  const best = ranked.find(({ corner }) => fits(corner));
   if (best === undefined) return null;
-  const kept = last === null ? undefined : candidates.find(({ ghost }) => sameGhost(ghost, last));
-  return kept !== undefined && kept.distance <= best.distance + STICKINESS && fits(kept.ghost, body, shown) ? kept.ghost : best.ghost;
+  const kept = ranked.find(({ corner }) => isLast(corner));
+  return kept !== undefined && kept.distance <= best.distance + STICKINESS && fits(kept.corner) ? kept.corner : best.corner;
 }
 
 /**

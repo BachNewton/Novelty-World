@@ -65,6 +65,10 @@ interface HandState {
   setTool(tool: Tool): void;
   /** Takes up the brush, or puts it down for the place tool. */
   toggleBrush(): void;
+  /** Takes up the lift tool, or puts it down for the place tool. */
+  toggleLift(): void;
+  /** Steps through the tools a pad builds with: place, the brush, the lift tool, and round again. */
+  stepTool(): void;
   setBrush(size: BrushSize): void;
   /** Steps the brush a size larger or smaller, stopping at the ends. */
   stepBrush(by: 1 | -1): void;
@@ -74,6 +78,9 @@ interface HandState {
 function fullHotbar(kept: readonly ShapeId[]): ShapeId[] {
   return [...kept, ...FIRST_SLOTS.filter((shape) => !kept.includes(shape))].slice(0, SLOTS);
 }
+
+/** The tools a pad steps through, in order: it removes on LB whatever the tool, so the eraser isn't among them (from it, a step takes up the place tool's next). */
+const PAD_TOOLS: readonly Tool[] = ["place", "paint", "lift"];
 
 const wrap = (value: number, length: number) => ((value % length) + length) % length;
 
@@ -115,6 +122,8 @@ export const useHand = create<HandState>()(
       turnHeld: () => set((s) => ({ turn: nextTurn(s.turn) })),
       setTool: (tool) => set({ tool }),
       toggleBrush: () => set((s) => ({ tool: s.tool === "paint" ? "place" : "paint" })),
+      toggleLift: () => set((s) => ({ tool: s.tool === "lift" ? "place" : "lift" })),
+      stepTool: () => set((s) => ({ tool: PAD_TOOLS[(PAD_TOOLS.indexOf(s.tool) + 1) % PAD_TOOLS.length] })),
       setBrush: (brush) => set({ brush }),
       stepBrush: (by) =>
         set((s) => ({ brush: BRUSH_SIZES[Math.max(0, Math.min(BRUSH_SIZES.length - 1, BRUSH_SIZES.indexOf(s.brush) + by))] })),

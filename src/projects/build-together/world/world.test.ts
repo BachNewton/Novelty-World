@@ -7,7 +7,7 @@ import { colorIndex } from "../building/palette";
 import { brickCells, brickColumns, SHAPES, type ShapeId } from "../building/shapes";
 import type { Brick, Turn } from "../building/types";
 import { chunkOf, CHUNK_STUDS } from "./chunks";
-import { brickBox, bricksOverlap, BrickWorld, chunksReaching, SpatialIndex, type PaintChange, type SavedChange } from "./world";
+import { brickBox, bricksOverlap, BrickWorld, chunksReaching, SpatialIndex, type MoveChange, type PaintChange, type SavedChange } from "./world";
 
 let next = 0;
 function brick(x: number, y: number, z: number, shape: ShapeId = "brick-2x4", turn: Turn = 0): Brick {
@@ -276,6 +276,91 @@ describe("this player's own changes", () => {
     world.addPending({ kind: "place", brick: first });
     world.addPending({ kind: "place", brick: second });
     expect(ids(world.bricks())).toEqual([second.id]);
+  });
+});
+
+describe("moving a piece", () => {
+  const EAST = chunkOf({ x: CHUNK_STUDS, z: 0 });
+  const moveTo = (b: Brick, x: number, y: number, z: number): Brick => ({ ...b, x, y, z });
+
+  it("is one change the store numbers and applies whole, removing what it lands on outside the piece", async () => {
+    const store = createMemoryStore();
+    const world = await store.create("Moves");
+    if (world === "taken") throw new Error("unreachable");
+    const base = brick(0, 0, 0);
+    const top = brick(0, 3, 0);
+    const there = brick(10, 0, 0, "brick-1x1");
+    for (const b of [base, top, there]) await store.place(world.id, b);
+    // Set beside itself, the piece lands over `there` and through its own old place.
+    const piece = [moveTo(base, 9, 0, 0), moveTo(top, 9, 3, 0)];
+    const saved = await store.move(world.id, piece);
+    expect(saved).toMatchObject({ change: { seq: 4, moved: piece, removed: [there.id] }, tally: { seq: 4, bricks: 2 } });
+    expect(ids((await store.load(world.id, [HOME]))?.bricks ?? [])).toEqual(ids(piece));
+    expect(await store.since(world.id, 3, 10)).toMatchObject({ head: 4, changes: [{ seq: 4, moved: piece }] });
+    // A piece one of whose bricks has gone, or is no longer as sent, is refused whole.
+    await store.remove(world.id, top.id);
+    expect(await store.move(world.id, [moveTo(base, 0, 0, 0), moveTo(top, 0, 3, 0)])).toBe("piece-changed");
+    expect(await store.move(world.id, [{ ...base, color: 5 }])).toBe("piece-changed");
+  });
+
+  it("brings bricks across chunks, to a client holding either end or both", () => {
+    const a = brick(30, 0, 0);
+    const b = brick(30, 3, 0);
+    const move: MoveChange = { seq: 1, moved: [moveTo(a, CHUNK_STUDS + 2, 0, 0), moveTo(b, CHUNK_STUDS + 2, 3, 0)], removed: [] };
+    const both = new BrickWorld();
+    both.requestChunks([HOME, EAST]);
+    both.receiveLoad([HOME, EAST], 0, [a, b]);
+    const diff = both.receive(move);
+    expect(ids(diff.removed)).toEqual(ids([a, b]));
+    expect(diff.added).toEqual(move.moved);
+    expect([...both.bricks()]).toEqual(move.moved);
+    // Holding only where it came from, it leaves; holding only where it lands, it arrives.
+    const from = loaded(0, [a, b]);
+    from.receive(move);
+    expect([...from.bricks()]).toEqual([]);
+    const to = new BrickWorld();
+    to.requestChunks([EAST]);
+    to.receiveLoad([EAST], 0, []);
+    to.receive(move);
+    expect([...to.bricks()]).toEqual(move.moved);
+  });
+
+  it("keeps the place a brick was known at later, whichever of a load and the move arrives first", () => {
+    const a = brick(30, 0, 0);
+    const moved = moveTo(a, CHUNK_STUDS + 2, 0, 0);
+    const move: MoveChange = { seq: 2, moved: [moved], removed: [] };
+    // EAST was read at 3, after the move, while HOME, read at 0, still holds the brick where it was.
+    const ahead = loaded(0, [a]);
+    ahead.requestChunks([EAST]);
+    ahead.receiveLoad([EAST], 3, [moved]);
+    expect([...ahead.bricks()]).toEqual([moved]);
+    ahead.receive(place(1, brick(0, 6, 0)));
+    ahead.receive(move);
+    expect(ahead.brick(a.id)).toEqual(moved);
+    // The move applied first, and then a load of HOME read before it still holding the brick where it was.
+    const behind = new BrickWorld();
+    behind.requestChunks([EAST]);
+    behind.receiveLoad([EAST], 0, []);
+    behind.receive(place(1, brick(CHUNK_STUDS + 10, 0, 0)));
+    behind.requestChunks([HOME]);
+    behind.receive(move);
+    behind.receiveLoad([HOME], 1, [a]);
+    expect(behind.brick(a.id)).toEqual(moved);
+    expect([...behind.bricks()].filter((b) => b.id === a.id)).toHaveLength(1);
+  });
+
+  it("shows this player's move at once, over what it lands on, and undoes a refused one", () => {
+    const a = brick(0, 0, 0);
+    const there = brick(10, 0, 0, "brick-1x1");
+    const world = loaded(0, [a, there]);
+    const moved = moveTo(a, 9, 0, 0);
+    const { pending, diff } = world.addPending({ kind: "move", bricks: [moved] });
+    expect(ids(diff.removed)).toEqual(ids([a, there]));
+    expect(diff.added).toEqual([moved]);
+    expect(world.isPending(a.id)).toBe(true);
+    expect(ids(world.bricks())).toEqual([a.id]);
+    expect(world.settlePending(pending, null).added).toEqual(expect.arrayContaining([a, there]));
+    expect(ids(world.bricks())).toEqual(ids([a, there]));
   });
 });
 

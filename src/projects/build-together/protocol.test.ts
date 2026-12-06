@@ -15,6 +15,7 @@ const PRESENCE = {
   look: { yaw: 0, pitch: 0 },
   aim: null,
   ghost: { shape: "plate-1x1", x: 0, y: 0, z: 0, turn: 0, color: 0, material: 1 },
+  carry: null,
 };
 
 describe("a placed brick from a browser", () => {
@@ -126,5 +127,13 @@ describe("presence", () => {
     expect(parsePresence({ ...presence, look: { yaw: Infinity, pitch: 0 } })).toBeNull();
     expect(parsePresence({ ...presence, aim: { x: 0, y: Number.NaN, z: 0 } })).toBeNull();
     expect(parsePresence({ ...presence, gait: "fly" })).toBeNull();
+  });
+
+  it("carries nothing from the live site's older clients, which send no carry", () => {
+    const { carry: _, ...older } = PRESENCE;
+    expect(parsePresence(older)?.carry).toBeNull();
+    const carry = { grabbed: "00000000-0000-0000-0000-000000000001", turn: 1, offset: { x: 3, y: -6, z: 0 } };
+    expect(parsePresence({ ...PRESENCE, carry })?.carry).toEqual(carry);
+    expect(parsePresence({ ...PRESENCE, carry: { ...carry, offset: { x: 0.5, y: 0, z: 0 } } })).toBeNull();
   });
 });

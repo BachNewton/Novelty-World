@@ -5,8 +5,26 @@ import type { Brick } from "../building/types";
 import type { BrickKit } from "./brick-kit";
 
 /** How much of the glow's colour is added to the brick's, as a share of its own colour under the same light. */
-const STRENGTH = 0.6;
+export const GLOW_STRENGTH = 0.6;
 
+/** The material a glow is drawn in: the kit's lit plastic in `color`, added over the brick at its own depth. */
+export function glowMaterial(kit: BrickKit, color: THREE.Color, strength: number): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    map: kit.material.map,
+    color,
+    roughness: 1,
+    metalness: 0,
+    transparent: true,
+    opacity: strength,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthFunc: THREE.LessEqualDepth,
+    // Pulled a hair toward the camera, so it never fights the brick's own faces for depth.
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+}
 
 /**
  * A brick lit up: the brick a Design tool would act on, or one a refused removal flashes (`BrickFlash`), drawn again
@@ -22,25 +40,12 @@ export class BrickGlow {
   constructor(private readonly kit: BrickKit) {
     // The site's colour for taking away.
     this.color = themeColor("--color-brand-pink");
-    this.material = new THREE.MeshStandardMaterial({
-      map: kit.material.map,
-      roughness: 1,
-      metalness: 0,
-      transparent: true,
-      opacity: STRENGTH,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      depthFunc: THREE.LessEqualDepth,
-      // Pulled a hair toward the camera, so it never fights the brick's own faces for depth.
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+    this.material = glowMaterial(kit, this.color, GLOW_STRENGTH);
     this.mesh = new THREE.Mesh(kit.geometry("brick-1x1"), this.material);
     this.mesh.visible = false;
   }
 
-  show(brick: Brick, strength = STRENGTH): void {
+  show(brick: Brick, strength = GLOW_STRENGTH): void {
     const { position, rotationY } = brickPlacement(brick);
     this.mesh.geometry = this.kit.geometry(brick.shape);
     this.mesh.position.set(position.x, position.y, position.z);

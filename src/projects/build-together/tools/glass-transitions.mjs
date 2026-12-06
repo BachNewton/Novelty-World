@@ -73,7 +73,8 @@ async function house(glass) {
       }
     }
   }
-  if (glass) brick(3, 0, 3, 0, 2, 11, "brick-1x1");
+  // The lamp stands clear of where the player stands, so they stand on the floor, their eyes level with the window.
+  if (glass) brick(5, 0, 3, 0, 2, 11, "brick-1x1");
   for (const b of bricks) await api({ op: "place", world: world.id, brick: b });
   return world.id;
 }

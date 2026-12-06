@@ -16,14 +16,16 @@ import {
 import type { ChunkKey } from "./world/chunks";
 import type { Stroke } from "./building/paint";
 import type { Brick } from "./building/types";
-import type { PaintChange, RestyleChange, SavedChange, Style } from "./world/world";
+import type { MoveChange, PaintChange, RestyleChange, SavedChange, Style } from "./world/world";
 
 /**
  * Where worlds are kept, as the route sees it: Supabase in production
  * (`supabase-store.ts`), memory in e2e runs (`memory-store.ts`). Every change
  * to one world is taken one at a time and given the world's next sequence
  * number, with no number skipped; a placed brick removes every brick it
- * overlaps, a restyle gives a brick its colour and material where it stands, and a stroke of paint sets every cell of the ground it covers. Every
+ * overlaps, a moved piece every brick outside it that it overlaps where it
+ * lands, a restyle gives a brick its colour and material where it stands, and a
+ * stroke of paint sets every cell of the ground it covers. Every
  * load and change comes with the world's tally read at the same moment.
  */
 export interface WorldStore {
@@ -44,6 +46,11 @@ export interface WorldStore {
   /** The change, or null when the brick was not there or already had the style, beside the world's tally after it. */
   restyle(world: string, id: string, style: Style): Promise<{ change: RestyleChange | null; tally: WorldTally } | null>;
   paint(world: string, stroke: Stroke): Promise<{ change: PaintChange; tally: WorldTally } | null>;
+  /**
+   * Moves a piece, every brick at once: `bricks` are where they land, under their own ids. "piece-changed" when any
+   * of them isn't in the world, or is there in another shape, colour or material.
+   */
+  move(world: string, bricks: Brick[]): Promise<{ change: MoveChange; tally: WorldTally } | "piece-changed" | null>;
 }
 
 export type Reply =
@@ -101,6 +108,12 @@ export async function handle(store: WorldStore, request: Request): Promise<{ sta
     case "paint": {
       const painted = await store.paint(request.world, request.stroke);
       return painted === null ? NO_WORLD : { status: 200, body: painted };
+    }
+    case "move": {
+      const moved = await store.move(request.world, request.bricks);
+      if (moved === null) return NO_WORLD;
+      if (moved === "piece-changed") return { status: 409, body: { refused: "piece-changed" } };
+      return { status: 200, body: moved };
     }
   }
 }

@@ -180,6 +180,17 @@ export interface PaintChange {
   paint: Stroke;
 }
 
+/**
+ * A piece of bricks moved as the server saved it: the world's `seq`-th change. Every brick of the piece is given
+ * whole where it landed, under its own id, so a client that held none of it before can show it; `removed` are the ids
+ * the piece overlapped where it landed.
+ */
+export interface MoveChange {
+  seq: number;
+  moved: Brick[];
+  removed: string[];
+}
+
 /** A brick's colour and material: what a restyle gives it. */
 export interface Style {
   color: number;
@@ -192,7 +203,7 @@ export interface RestyleChange {
   restyle: Style & { id: string };
 }
 
-export type SavedChange = BrickChange | PaintChange | RestyleChange;
+export type SavedChange = BrickChange | PaintChange | RestyleChange | MoveChange;
 
 export function isPaintChange(change: SavedChange): change is PaintChange {
   return "paint" in change;
@@ -205,6 +216,26 @@ export function isRestyleChange(change: SavedChange): change is RestyleChange {
 /** Whether a brick already has a style, so restyling it to that changes nothing. */
 export function hasStyle(brick: Style, style: Style): boolean {
   return brick.color === style.color && brick.material === style.material;
+}
+
+export function isMoveChange(change: SavedChange): change is MoveChange {
+  return "moved" in change;
+}
+
+/** The bounds of a group of bricks: the box holding every one. */
+export function boundsOf(bricks: readonly Placed[]): Box {
+  if (bricks.length === 0) throw new Error("build together: no bricks to bound");
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const brick of bricks) {
+    const box = brickBox(brick);
+    x0 = Math.min(x0, box.x);
+    y0 = Math.min(y0, box.y);
+    z0 = Math.min(z0, box.z);
+    x1 = Math.max(x1, box.x + box.sx);
+    y1 = Math.max(y1, box.y + box.sy);
+    z1 = Math.max(z1, box.z + box.sz);
+  }
+  return { x: x0, y: y0, z: z0, sx: x1 - x0, sy: y1 - y0, sz: z1 - z0 };
 }
 
 /** What a step changed in the bricks and the ground shown. */
@@ -220,23 +251,26 @@ export interface BrickDiff {
   dropped: ChunkKey[];
 }
 
-/** One of this player's own changes, shown before it is saved. */
+/** One of this player's own changes, shown before it is saved. A move gives every brick of its piece where it lands. */
 export type PendingChange =
   | { kind: "place"; brick: Brick }
   | { kind: "remove"; id: string }
   | { kind: "restyle"; id: string; style: Style }
-  | { kind: "paint"; stroke: Stroke };
+  | { kind: "paint"; stroke: Stroke }
+  | { kind: "move"; bricks: Brick[] };
 
-/** The brick a pending change to bricks is about: placed, removed or restyled. */
-function pendingBrick(change: PendingChange): string | null {
+/** The bricks a pending change to bricks is about: placed, removed, restyled or moved. */
+function pendingBricks(change: PendingChange): string[] {
   switch (change.kind) {
     case "place":
-      return change.brick.id;
+      return [change.brick.id];
     case "remove":
     case "restyle":
-      return change.id;
+      return [change.id];
+    case "move":
+      return change.bricks.map((brick) => brick.id);
     case "paint":
-      return null;
+      return [];
   }
 }
 
@@ -248,6 +282,38 @@ export interface Pending {
 }
 
 type ChunkState = { loading: true } | { loading: false; at: number };
+
+/** A pending move's bricks by id, and their bounds, worked out once each: they are looked up for every brick shown. */
+const movedOf = new WeakMap<readonly Brick[], { byId: Map<string, Brick>; bounds: Box }>();
+function movedBricks(bricks: readonly Brick[]): { byId: Map<string, Brick>; bounds: Box } {
+  let found = movedOf.get(bricks);
+  if (found === undefined) {
+    found = { byId: new Map(bricks.map((brick) => [brick.id, brick])), bounds: boundsOf(bricks) };
+    movedOf.set(bricks, found);
+  }
+  return found;
+}
+
+/** The brick a pending change puts in the world under `id`: the brick placed, or a moved brick where it lands. */
+function placedUnder(change: PendingChange, id: string): Brick | undefined {
+  if (change.kind === "place") return change.brick.id === id ? change.brick : undefined;
+  if (change.kind === "move") return movedBricks(change.bricks).byId.get(id);
+  return undefined;
+}
+
+/** Every brick a pending change puts in the world. */
+function placedBy(change: PendingChange): readonly Brick[] {
+  return change.kind === "place" ? [change.brick] : change.kind === "move" ? change.bricks : [];
+}
+
+/** Whether a pending change puts a brick other than `brick` itself into a cell `brick` fills: the last change wins. */
+function coversOther(change: PendingChange, brick: Brick): boolean {
+  if (change.kind === "place") return change.brick.id !== brick.id && bricksOverlap(change.brick, brick);
+  if (change.kind !== "move") return false;
+  const { byId, bounds } = movedBricks(change.bricks);
+  if (byId.has(brick.id) || !boxesOverlap(bounds, brickBox(brick))) return false;
+  return change.bricks.some((moved) => bricksOverlap(moved, brick));
+}
 
 function sameBrick(a: Brick, b: Brick): boolean {
   return (
@@ -276,6 +342,8 @@ function cachedRuns(stroke: Stroke): Map<ChunkKey, Run[]> {
 export class BrickWorld {
   /** The saved bricks of the chunks held. */
   private readonly saved = new Map<string, Brick>();
+  /** The sequence number each saved brick is known as of: a brick moves under its id, and of two places known for it, the later is where it is. */
+  private readonly savedAt = new Map<string, number>();
   private readonly index = new SpatialIndex();
   private readonly byChunk = new Map<ChunkKey, Set<string>>();
   /** The saved colours of the ground of the chunks held that have any paint; a chunk held without is bare. */
@@ -384,7 +452,7 @@ export class BrickWorld {
       for (const brick of bricks) {
         const key = chunkOf(brick);
         if (!keys.includes(key)) throw new Error(`build together: loaded brick ${brick.id} is outside the chunks asked for`);
-        if (accepted.has(key)) this.addSaved(brick);
+        if (accepted.has(key)) this.addSaved(brick, at);
       }
       for (const { chunk, cells } of paint) {
         if (!keys.includes(chunk)) throw new Error(`build together: loaded paint for chunk ${chunk} is outside the chunks asked for`);
@@ -432,20 +500,33 @@ export class BrickWorld {
     return state?.loading === false && state.at < seq;
   }
 
-  /** The next change in order. A placed brick or a stroke goes in only where its chunk was loaded before it. */
+  /**
+   * The next change in order. A placed brick or a stroke goes in only where its chunk was loaded before it. A moved
+   * brick leaves wherever it was held from before the move, and lands where its new chunk was loaded before it.
+   */
   private apply(change: SavedChange): void {
     if (isPaintChange(change)) {
       for (const [key, runs] of cachedRuns(change.paint)) {
         if (this.loadedBefore(key, change.seq)) this.paintSaved(key, runs, change.paint.color);
       }
     } else if (isRestyleChange(change)) {
-      this.restyleSaved(change.restyle.id, change.restyle);
+      if (this.knownBefore(change.restyle.id, change.seq)) this.restyleSaved(change.restyle.id, change.restyle, change.seq);
+    } else if (isMoveChange(change)) {
+      for (const brick of change.moved) if (this.knownBefore(brick.id, change.seq)) this.removeSaved(brick.id);
+      for (const id of change.removed) this.removeSaved(id);
+      for (const brick of change.moved) if (this.loadedBefore(chunkOf(brick), change.seq)) this.addSaved(brick, change.seq);
     } else {
       for (const id of change.removed) this.removeSaved(id);
-      if (change.placed !== null && this.loadedBefore(chunkOf(change.placed), change.seq)) this.addSaved(change.placed);
+      if (change.placed !== null && this.loadedBefore(chunkOf(change.placed), change.seq)) this.addSaved(change.placed, change.seq);
     }
     this.seq = change.seq;
     if (this.isLoading()) this.replay.push(change);
+  }
+
+  /** Whether the saved brick `id` is held as it was known before change `seq`. */
+  private knownBefore(id: string, seq: number): boolean {
+    const at = this.savedAt.get(id);
+    return at !== undefined && at < seq;
   }
 
   /** A change newer than a freshly loaded chunk, for that chunk only. */
@@ -456,14 +537,18 @@ export class BrickWorld {
     }
     if (isRestyleChange(change)) {
       const brick = this.saved.get(change.restyle.id);
-      if (brick !== undefined && keys.has(chunkOf(brick))) this.restyleSaved(brick.id, change.restyle);
+      if (brick !== undefined && keys.has(chunkOf(brick)) && this.knownBefore(brick.id, change.seq)) this.restyleSaved(brick.id, change.restyle, change.seq);
       return;
     }
-    for (const id of change.removed) {
+    const inKeys = (id: string) => {
       const brick = this.saved.get(id);
-      if (brick !== undefined && keys.has(chunkOf(brick))) this.removeSaved(id);
-    }
-    if (change.placed !== null && keys.has(chunkOf(change.placed))) this.addSaved(change.placed);
+      return brick !== undefined && keys.has(chunkOf(brick));
+    };
+    const moved = isMoveChange(change) ? change.moved : [];
+    for (const brick of moved) if (inKeys(brick.id) && this.knownBefore(brick.id, change.seq)) this.removeSaved(brick.id);
+    for (const id of change.removed) if (inKeys(id)) this.removeSaved(id);
+    const placed = isMoveChange(change) ? change.moved : change.placed === null ? [] : [change.placed];
+    for (const brick of placed) if (keys.has(chunkOf(brick))) this.addSaved(brick, change.seq);
   }
 
   // ---- This player's own changes -----------------------------------------
@@ -502,8 +587,7 @@ export class BrickWorld {
   private dropPending(pending: Pending): void {
     this.touchPending(pending.change);
     this.pending = this.pending.filter((p) => p !== pending);
-    const id = pendingBrick(pending.change);
-    if (id !== null) this.settled.push(id);
+    this.settled.push(...pendingBricks(pending.change));
   }
 
   private touchPending(change: PendingChange): void {
@@ -515,10 +599,12 @@ export class BrickWorld {
       this.touch(change.id);
       return;
     }
-    this.touch(change.brick.id);
-    for (const brick of this.index.overlapping(change.brick)) this.touch(brick.id);
-    for (const p of this.pending) {
-      if (p.change.kind === "place" && bricksOverlap(p.change.brick, change.brick)) this.touch(p.change.brick.id);
+    for (const placed of placedBy(change)) {
+      this.touch(placed.id);
+      for (const brick of this.index.overlapping(placed)) this.touch(brick.id);
+      for (const p of this.pending) {
+        for (const brick of placedBy(p.change)) if (bricksOverlap(brick, placed)) this.touch(brick.id);
+      }
     }
   }
 
@@ -542,17 +628,15 @@ export class BrickWorld {
     for (let i = this.pending.length - 1; i >= 0 && found === undefined; i--) {
       const change = this.pending[i].change;
       if (change.kind === "remove" && change.id === id) return undefined;
-      if (change.kind === "place" && change.brick.id === id) {
-        found = change.brick;
-        from = i;
-      }
+      found = placedUnder(change, id);
+      from = i;
     }
-    found ??= this.saved.get(id);
+    if (found === undefined) {
+      found = this.saved.get(id);
+      from = -1;
+    }
     if (found === undefined) return undefined;
-    for (let i = from + 1; i < this.pending.length; i++) {
-      const change = this.pending[i].change;
-      if (change.kind === "place" && change.brick.id !== id && bricksOverlap(change.brick, found)) return undefined;
-    }
+    for (let i = from + 1; i < this.pending.length; i++) if (coversOther(this.pending[i].change, found)) return undefined;
     return found;
   }
 
@@ -566,15 +650,13 @@ export class BrickWorld {
   }
 
   isPending(id: string): boolean {
-    return this.pending.some((p) => pendingBrick(p.change) === id);
+    return this.pending.some((p) => pendingBricks(p.change).includes(id));
   }
 
   /** Every brick shown. */
   *bricks(): IterableIterator<Brick> {
     for (const brick of this.saved.values()) if (this.unstyled(brick.id) === brick) yield this.styled(brick);
-    for (const p of this.pending) {
-      if (p.change.kind === "place" && this.unstyled(p.change.brick.id) === p.change.brick) yield this.styled(p.change.brick);
-    }
+    for (const p of this.pending) for (const brick of placedBy(p.change)) if (this.unstyled(brick.id) === brick) yield this.styled(brick);
   }
 
   /** The bricks shown filling any cell of `box`. */
@@ -584,7 +666,10 @@ export class BrickWorld {
       if (this.unstyled(brick.id) === brick && brickInBox(brick, box)) found.set(brick.id, this.styled(brick));
     };
     for (const brick of this.index.inBox(box)) consider(brick);
-    for (const p of this.pending) if (p.change.kind === "place") consider(p.change.brick);
+    for (const { change } of this.pending) {
+      if (change.kind === "place") consider(change.brick);
+      else if (change.kind === "move" && boxesOverlap(movedBricks(change.bricks).bounds, box)) change.bricks.forEach(consider);
+    }
     return [...found.values()];
   }
 
@@ -618,14 +703,22 @@ export class BrickWorld {
 
   // ---- Bookkeeping ------------------------------------------------------
 
-  private addSaved(brick: Brick): void {
+  /** A saved brick as known at sequence number `at`. A brick held already in another place keeps the place known later. */
+  private addSaved(brick: Brick, at: number): void {
     const existing = this.saved.get(brick.id);
     if (existing !== undefined) {
-      if (!sameBrick(existing, brick)) throw new Error(`build together: brick ${brick.id} saved twice, differently`);
-      return;
+      const known = this.savedAt.get(brick.id) ?? at;
+      if (sameBrick(existing, brick)) {
+        this.savedAt.set(brick.id, Math.max(known, at));
+        return;
+      }
+      if (known === at) throw new Error(`build together: brick ${brick.id} saved twice, differently, as of one change`);
+      if (known > at) return;
+      this.removeSaved(brick.id);
     }
     this.touch(brick.id);
     this.saved.set(brick.id, brick);
+    this.savedAt.set(brick.id, at);
     this.index.add(brick);
     const key = chunkOf(brick);
     let ids = this.byChunk.get(key);
@@ -641,17 +734,19 @@ export class BrickWorld {
     if (brick === undefined) return;
     this.touch(id);
     this.saved.delete(id);
+    this.savedAt.delete(id);
     this.index.remove(brick);
     this.byChunk.get(chunkOf(brick))?.delete(id);
   }
 
   /** Gives a saved brick a new style where it stands; one not held is no concern of this client's. */
-  private restyleSaved(id: string, style: Style): void {
+  private restyleSaved(id: string, style: Style, seq: number): void {
     const brick = this.saved.get(id);
     if (brick === undefined) return;
     this.touch(id);
     const restyled: Brick = { ...brick, color: style.color, material: style.material };
     this.saved.set(id, restyled);
+    this.savedAt.set(id, seq);
     this.index.remove(brick);
     this.index.add(restyled);
   }

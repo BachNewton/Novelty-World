@@ -287,12 +287,17 @@ export class BrickLayer {
     this.placed.clear();
   }
 
-  /** The nearest brick a ray meets, with the face it meets, or null. */
-  pick(raycaster: THREE.Raycaster): BrickHit | null {
+  /** The nearest brick a ray meets, with the face it meets, or null. The ray passes through the bricks `passes` names: a piece being carried. */
+  pick(raycaster: THREE.Raycaster, passes: ReadonlySet<string> | null = null): BrickHit | null {
     this.raycastHits.length = 0;
     const meshes = [...this.buckets.values()].map((bucket) => bucket.mesh);
     raycaster.intersectObjects(meshes, false, this.raycastHits);
-    const hit = this.raycastHits.at(0);
+    const idOf = (found: THREE.Intersection) =>
+      found.instanceId === undefined ? undefined : (found.object.userData as { bucket: Bucket }).bucket.ids[found.instanceId];
+    const hit = this.raycastHits.find((found) => {
+      const id = idOf(found);
+      return id === undefined || passes === null || !passes.has(id);
+    });
     if (hit?.instanceId === undefined || hit.face === null || hit.face === undefined) return null;
     const bucket = (hit.object.userData as { bucket: Bucket }).bucket;
     const id = bucket.ids[hit.instanceId];

@@ -55,8 +55,22 @@ describe("the light worker fed from the world's diffs", () => {
         if (shown.length === 0) continue;
         seq += 1;
         feed(world.receive({ seq, placed: null, removed: [pick(shown).id] }));
-      } else if (roll < 0.7) {
+      } else if (roll < 0.68) {
         feed(world.addPending({ kind: "place", brick: somewhere(pick(materials)) }).diff);
+      } else if (roll < 0.78) {
+        // A piece of one brick moved, often into another chunk: its light leaves the one place and lights the other.
+        const saved = [...world.bricks()].filter((b) => !world.isPending(b.id));
+        if (saved.length === 0) continue;
+        const from = pick(saved);
+        const to = somewhere(from.material);
+        const moved = { ...from, x: to.x, z: to.z };
+        const pending = random() < 0.5;
+        if (pending) {
+          feed(world.addPending({ kind: "move", bricks: [moved] }).diff);
+        } else {
+          seq += 1;
+          feed(world.receive({ seq, moved: [moved], removed: world.inBox(brickBox(moved)).filter((b) => b.id !== from.id).map((b) => b.id) }));
+        }
       } else if (roll < 0.85) {
         const key = pick(keys);
         const saved = [...world.bricks()].filter((b) => chunkOf(b) === key && !world.isPending(b.id));

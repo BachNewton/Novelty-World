@@ -42,6 +42,7 @@ const REFUSED: Record<Rejection["kind"], string> = {
   remove: "Removing a brick",
   restyle: "Restyling a brick",
   paint: "Painting the ground",
+  move: "Moving a piece",
 };
 /** How long the palette's grid stays after the colour's last step. */
 const COLOR_GRID_MS = 1000;
@@ -79,7 +80,7 @@ export function Game({ world, onLeave }: { world: WorldSummary; onLeave: () => v
   const [chosenOverlay, setOverlay] = useState<Overlay>("none");
   // A deleted world takes over the screen, whatever was open.
   const overlay: Overlay = snapshot.gone === null ? chosenOverlay : "gone";
-  const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false, restyle: false });
+  const [aim, setAim] = useState<Aim>({ brick: false, ghost: false, ground: false, brush: false, restyle: false, lift: false, carry: "none" });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [colorStepping, setColorStepping] = useState(false);
   const [colorHeld, setColorHeld] = useState(false);

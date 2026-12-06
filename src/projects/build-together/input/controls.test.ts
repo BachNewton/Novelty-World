@@ -26,9 +26,9 @@ describe("Design mode's camera controls", () => {
 });
 
 describe("Play mode's third-person view", () => {
-  it("is switched by the right stick's click in Play, which takes up the brush in Design", () => {
+  it("is switched by the right stick's click in Play, which steps through the pad's tools in Design", () => {
     expect(padAction("RS", "play", "place")).toBe("view");
-    expect(padAction("RS", "design", "place")).toBe("brush");
+    expect(padAction("RS", "design", "place")).toBe("next-tool");
   });
 
   it("zooms on the wheel and builds nothing, leaving the view, the mode and the menu", () => {

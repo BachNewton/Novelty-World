@@ -12,6 +12,7 @@ const STANDING: Presence = {
   look: { yaw: 0, pitch: 0 },
   aim: null,
   ghost: null,
+  carry: null,
 };
 
 const at = (z: number, gait: Presence["gait"] = "walk"): Presence => ({ ...STANDING, position: { x: 0, y: 0, z }, gait });

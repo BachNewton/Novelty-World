@@ -6,7 +6,7 @@ import type { Brick } from "../building/types";
 import type { BrickKit } from "./brick-kit";
 
 /** How strongly a ghost is drawn, as a share of the brick it shows: a solid brick at half, a see-through one at half its own. */
-const GHOST_OPACITY = 0.5;
+export const GHOST_OPACITY = 0.5;
 
 /**
  * A ghost brick: where a player is about to place one, in its shape, turn, colour and material, drawn as that brick

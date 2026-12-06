@@ -72,9 +72,13 @@ export function facing(normal: Vec3): Axis {
  * bottom face it slides both ways across it.
  */
 export function placementsAgainst(point: Vec3, normal: Vec3, shape: ShapeId, turn: Turn): Cell[] {
-  const beside = cellBeside(point, normal);
   const size = turnedSize({ shape, turn });
-  const lengths = { x: size.x, y: SHAPES[shape].plates, z: size.z };
+  return cornersAgainst(point, normal, { x: size.x, y: SHAPES[shape].plates, z: size.z });
+}
+
+/** The same for any box of cells `lengths` long along each axis: a whole piece of bricks laid against the face. */
+export function cornersAgainst(point: Vec3, normal: Vec3, lengths: Vec3): Cell[] {
+  const beside = cellBeside(point, normal);
   const axis = facing(normal);
   const corner = (along: Axis): number[] => {
     if (along === axis) return [normal[axis] > 0 ? beside[axis] : beside[axis] - (lengths[axis] - 1)];

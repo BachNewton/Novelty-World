@@ -70,7 +70,8 @@ export function heldBy(brick: Placed, bricksIn: BricksIn): Brick[] {
   return [...holdersAbove(brick, bricksIn), ...holdersBelow(brick, bricksIn)];
 }
 
-function holdersAbove(brick: Placed, bricksIn: BricksIn): Brick[] {
+/** The bricks sitting on a brick's top by a stud: what rests on it. */
+export function holdersAbove(brick: Placed, bricksIn: BricksIn): Brick[] {
   return bricksIn(besideBoxes(brick).above).filter((other) => snapsOnto(other, brick));
 }
 
@@ -90,16 +91,16 @@ interface Reached {
 }
 
 /**
- * Searches outward from `from` through stud holds, both ways, never through the brick `without`, until it reaches a
+ * Searches outward from `from` through stud holds, both ways, never through the bricks `without`, until it reaches a
  * brick on the ground or one whose neighbours lie past what is loaded. It goes down first, depth first, so in an
  * ordinary build it walks straight down to the ground; a group that never gets there it walks whole. On reaching the
  * ground the bricks it reached are all connected to it; otherwise they are every brick connected to `from`.
  */
-function searchGround(from: readonly Brick[], shown: Shown, without: string | null): Reached {
+function searchGround(from: readonly Brick[], shown: Shown, without: ReadonlySet<string>): Reached {
   const reached = new Map<string, Brick>();
   const stack: Brick[] = [];
   const visit = (brick: Brick) => {
-    if (brick.id === without || reached.has(brick.id)) return;
+    if (without.has(brick.id) || reached.has(brick.id)) return;
     reached.set(brick.id, brick);
     stack.push(brick);
   };
@@ -114,11 +115,21 @@ function searchGround(from: readonly Brick[], shown: Shown, without: string | nu
   return { grounded: false, bricks: [...reached.values()] };
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** Whether a brick placed as `brick` would be connected to the ground: on it, or holding on to a brick that is. */
 export function connected(brick: Placed, shown: Shown): boolean {
-  if (onGround(brick)) return true;
-  const holders = heldBy(brick, shown.bricksIn);
-  return holders.length > 0 && searchGround(holders, shown, null).grounded;
+  return connectedWithout([brick], shown, NONE);
+}
+
+/**
+ * Whether bricks placed as `bricks`, holding together as one group, would be connected to the ground with the bricks
+ * `without` gone: one of them on it, or holding on to a brick that is.
+ */
+export function connectedWithout(bricks: readonly Placed[], shown: Shown, without: ReadonlySet<string>): boolean {
+  if (bricks.some(onGround)) return true;
+  const holders = bricks.flatMap((brick) => heldBy(brick, shown.bricksIn)).filter((holder) => !without.has(holder.id));
+  return holders.length > 0 && searchGround(holders, shown, without).grounded;
 }
 
 /**
@@ -128,15 +139,21 @@ export function connected(brick: Placed, shown: Shown): boolean {
  * group can always be taken apart.
  */
 export function cutOffWithout(brick: Brick, shown: Shown): Brick[] {
+  return cutOffWithoutAll([brick], shown);
+}
+
+/** The bricks that removing every brick of `bricks` at once would cut off from the ground, as `cutOffWithout` finds them. */
+export function cutOffWithoutAll(bricks: readonly Brick[], shown: Shown): Brick[] {
+  const gone = new Set(bricks.map((brick) => brick.id));
   const decided = new Set<string>();
   const cut: Brick[] = [];
-  for (const start of heldBy(brick, shown.bricksIn)) {
-    if (decided.has(start.id)) continue;
-    const { grounded, bricks } = searchGround([start], shown, brick.id);
-    for (const b of bricks) decided.add(b.id);
-    if (!grounded) cut.push(...bricks);
+  for (const start of bricks.flatMap((brick) => heldBy(brick, shown.bricksIn))) {
+    if (gone.has(start.id) || decided.has(start.id)) continue;
+    const { grounded, bricks: group } = searchGround([start], shown, gone);
+    for (const b of group) decided.add(b.id);
+    if (!grounded) cut.push(...group);
   }
-  if (cut.length === 0 || !searchGround([brick], shown, null).grounded) return [];
+  if (cut.length === 0 || !searchGround(bricks, shown, NONE).grounded) return [];
   return cut;
 }
 
@@ -147,7 +164,7 @@ export function floating(bricks: readonly Brick[], bricksIn: BricksIn): Brick[] 
   const found: Brick[] = [];
   for (const start of bricks) {
     if (decided.has(start.id)) continue;
-    const { grounded, bricks: group } = searchGround([start], shown, null);
+    const { grounded, bricks: group } = searchGround([start], shown, NONE);
     for (const b of group) decided.add(b.id);
     if (!grounded) found.push(...group);
   }
