@@ -21,7 +21,7 @@ import { cutOffWithout, type Shown } from "../building/studs";
 import type { Brick } from "../building/types";
 import { fixedMoment, momentAt, type Moment } from "./time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../world/view";
-import { isPaintChange } from "../world/world";
+import { hasStyle, isPaintChange, isRestyleChange } from "../world/world";
 import { MATERIALS } from "../building/material";
 import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
@@ -81,6 +81,8 @@ export interface GameProbe {
   /** What Design mode's camera orbits, in grid units, or null in Play mode. */
   target(): Point3 | null;
   ghost(): Ghost | null;
+  /** The brick aimed at, as shown, or null when the aim is on the ground or nothing. */
+  aimed(): Brick | null;
   remotes(): RemoteView[];
   /** Puts the player's feet (Play) or camera (Design) at a world point, looking along `look` (Design's orbiting what that view meets). For tools. */
   pose(at: Vec3, look: Look): void;
@@ -127,12 +129,16 @@ export interface GameView {
   dispose(): void;
 }
 
-/** What is aimed at: a brick, or the ground; whether the held brick can go there; whether Design's brush is over the ground. */
+/**
+ * What is aimed at: a brick, or the ground; whether the held brick can go there; whether Design's brush is over the
+ * ground; whether the brick aimed at would take a new style from the hand.
+ */
 export interface Aim {
   brick: boolean;
   ghost: boolean;
   ground: boolean;
   brush: boolean;
+  restyle: boolean;
 }
 
 function toGrid(point: Vec3): Point3 {
@@ -208,11 +214,13 @@ async function build(
   for (const brick of session.world.bricks()) layer.set(brick);
   const unsubscribeBricks = session.onBricks((diff) => {
     for (const key of diff.painted) groundPaint.setChunk(key, session.world.groundOf(key));
-    for (const brick of diff.removed) layer.remove(brick.id);
+    // A brick both removed and added changed where it stands: it is redrawn there, never gone for a moment.
+    const redrawn = new Set(diff.added.map((brick) => brick.id));
+    for (const brick of diff.removed) if (!redrawn.has(brick.id)) layer.remove(brick.id);
     for (const brick of diff.added) layer.set(brick);
   });
   const unsubscribeActions = session.onAction(({ by, change }) => {
-    if (!isPaintChange(change)) players.acted(by, change.placed !== null);
+    if (!isPaintChange(change)) players.acted(by, isRestyleChange(change) || change.placed !== null);
   });
 
   // ---- The player --------------------------------------------------------------
@@ -244,7 +252,7 @@ async function build(
   let placing: Ghost | null = null;
   /** The ghost shown, to this player and the others: none while Design mode's eraser or brush is in hand. */
   let shownGhost: Ghost | null = null;
-  let aimState: Aim = { brick: false, ghost: false, ground: false, brush: false };
+  let aimState: Aim = { brick: false, ghost: false, ground: false, brush: false, restyle: false };
   /** The square Design mode's brush is over, and where on the ground its ray lands; null while it is out of hand or over nothing. */
   let brushAt: { square: Square; point: Vec3 } | null = null;
   /** The middle of the stroke's last square, while its button is held. */
@@ -340,11 +348,31 @@ async function build(
     const target = tool !== "remove" || aimed === null || aimed.brick === null ? undefined : session.world.brick(aimed.brick);
     if (target === undefined) glow.hide();
     else glow.show(target);
-    const nextAim: Aim = { brick: aimed !== null && aimed.brick !== null, ghost: placing !== null, ground: aimed !== null && aimed.brick === null, brush: brushAt !== null };
-    if (nextAim.brick !== aimState.brick || nextAim.ghost !== aimState.ghost || nextAim.ground !== aimState.ground || nextAim.brush !== aimState.brush) {
+    const nextAim: Aim = {
+      brick: aimed !== null && aimed.brick !== null,
+      ghost: placing !== null,
+      ground: aimed !== null && aimed.brick === null,
+      brush: brushAt !== null,
+      restyle: restyleTarget() !== null,
+    };
+    if (
+      nextAim.brick !== aimState.brick ||
+      nextAim.ghost !== aimState.ghost ||
+      nextAim.ground !== aimState.ground ||
+      nextAim.brush !== aimState.brush ||
+      nextAim.restyle !== aimState.restyle
+    ) {
       aimState = nextAim;
       events.onAim(nextAim);
     }
+  }
+
+  /** The brick aimed at, when the hand holds a brick whose colour or material it lacks: what a restyle would change. */
+  function restyleTarget(): Brick | null {
+    if (aimed === null || aimed.brick === null) return null;
+    const { open, color, material } = useHand.getState();
+    const brick = session.world.brick(aimed.brick);
+    return open || brick === undefined || hasStyle(brick, { color, material }) ? null : brick;
   }
 
   /** What the camera's ray through `pointer` (the middle of the view when null) meets first within `reach`: a brick or the ground. */
@@ -374,7 +402,9 @@ async function build(
     if (!actsIn(action, view)) return;
     const hand = useHand.getState();
     // A click acts where the pointer is as it lands, not where it was when the last frame was drawn.
-    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "paint")) aim(input.pointer(), session.snapshot().loaded);
+    if (mode === "design" && (action === "place" || action === "remove" || action === "eyedropper" || action === "restyle" || action === "paint")) {
+      aim(input.pointer(), session.snapshot().loaded);
+    }
     switch (action) {
       case "place":
         // The world may have changed since the ghost was shown: a brick placed into it would remove what it overlaps.
@@ -408,6 +438,13 @@ async function build(
         hand.holdShape(brick.shape);
         hand.setColor(brick.color);
         hand.setMaterial(brick.material);
+        return;
+      }
+      case "restyle": {
+        const brick = restyleTarget();
+        if (brick === null) return;
+        session.restyle(brick.id, { color: hand.color, material: hand.material });
+        if (mode === "play") self.once("interact-right");
         return;
       }
       case "paint":
@@ -671,6 +708,7 @@ async function build(
     look: () => look,
     target: () => (mode === "design" ? toGrid(orbit.target) : null),
     ghost: () => placing,
+    aimed: () => (aimed === null || aimed.brick === null ? null : (session.world.brick(aimed.brick) ?? null)),
     remotes: () => players.views(session.remotes),
     pose(at, next) {
       look = next;

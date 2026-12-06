@@ -15,6 +15,7 @@ What each key, mouse button, pad button and touch does in each mode, read once a
 | Place | left click | RB | place button |
 | Remove | right click | LB | remove button |
 | Take a brick's shape and colour, or the ground's colour | middle click or F | X | |
+| Give the brick aimed at the colour and material in hand | R | RT (Play), A (Design) | restyle button, above place |
 | Turn the brick | Q | B | turn button |
 | Material: solid or see-through | T, in play or in the picker; the picker's switch | the picker's switch | the picker's switch |
 | Shape | 1–9, 0, - and = (the keyboard's top row, a slot each), the wheel in Play's first person | d-pad left and right | tap the hotbar |
@@ -29,6 +30,7 @@ What each key, mouse button, pad button and touch does in each mode, read once a
 | Debug menu | \` (the key left of 1, by its place on the keyboard) | | |
 
 - **The hotbar's keys go by the keys' places**, whatever the layout.
+- **Restyling is the eyedropper's opposite**, and does nothing where the brick already has the hand's colour and material. A pad has no button free in both modes for it: Play's first person has no zoom, so it takes RT there (the third-person view, zooming on it, builds nothing), and Design has no jump, so it takes A.
 - **A pad places and removes on its bumpers in both modes**, which leaves the triggers free to zoom Design's camera and Play's third-person view; the d-pad steps the hotbar along its row with left and right, and the colour with up and down, a press a step. With the brush in hand, the d-pad's left and right size it rather than step the shape, which means nothing to the brush.
 - **The colour moves round the palette's grid.** The arrow keys move a press a step: left and right along its reading order, as the d-pad's up and down do, and up and down a row in the same column. The d-pad's left and right are the hotbar's, so a pad walks the grid in reading order alone. WASD with Alt held do the same as the arrows, so the left hand picks a colour without leaving them; while Alt is held WASD neither walk nor slide the camera, and a key still held when Alt is let go moves again. **The game takes Alt's own presses from the browser while it has the keyboard**, so Alt+D doesn't jump to the address bar, nor Alt let go to the browser's menu.
 - **The debug menu's key** works never while typing, or while another overlay is open; \` or Esc closes it.
@@ -46,4 +48,4 @@ In Play's third-person view nothing builds: no aim, ghost or aim line, and placi
 
 ## Touch
 
-Touch plays Play mode only, upright on a phone: a thumb low on the left is a move stick from where it lands (pushed to its rim, it runs), a drag anywhere else looks round, and the right thumb's buttons jump, place, remove and turn the brick at the crosshair; the hotbar is along the bottom. A button under the menu button, lit while it is on, switches the third-person view, which keeps only the stick, the look and the jump, the jump where it was. Design mode, being for a desktop, has no touch controls, and its switch is hidden while touch is the input in use.
+Touch plays Play mode only, upright on a phone: a thumb low on the left is a move stick from where it lands (pushed to its rim, it runs), a drag anywhere else looks round, and the right thumb's buttons jump, place, remove, turn and restyle the brick at the crosshair; the hotbar is along the bottom. A button under the menu button, lit while it is on, switches the third-person view, which keeps only the stick, the look and the jump, the jump where it was. Design mode, being for a desktop, has no touch controls, and its switch is hidden while touch is the input in use.

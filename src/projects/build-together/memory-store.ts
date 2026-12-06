@@ -3,7 +3,7 @@ import type { WorldStore } from "./server";
 import { chunkOf, type ChunkKey } from "./world/chunks";
 import { bareChunk, encodeCells, isBare, paintRuns, strokeRuns } from "./building/paint";
 import type { Brick } from "./building/types";
-import { SpatialIndex, type PaintChange, type SavedChange } from "./world/world";
+import { hasStyle, SpatialIndex, type PaintChange, type RestyleChange, type SavedChange } from "./world/world";
 
 /**
  * The world store's local stand-in: worlds kept in the route's own memory, so
@@ -104,6 +104,19 @@ export function createMemoryStore(): WorldStore {
       world.bricks.delete(brickId);
       world.index.remove(brick);
       const change: SavedChange = { seq: head(world) + 1, placed: null, removed: [brickId] };
+      changed(world, change);
+      return Promise.resolve({ change, tally: tally(world) });
+    },
+    restyle(id, brickId, style) {
+      const world = worlds.get(id);
+      if (world === undefined) return Promise.resolve(null);
+      const brick = world.bricks.get(brickId);
+      if (brick === undefined || hasStyle(brick, style)) return Promise.resolve({ change: null, tally: tally(world) });
+      const restyled: Brick = { ...brick, ...style };
+      world.bricks.set(brickId, restyled);
+      world.index.remove(brick);
+      world.index.add(restyled);
+      const change: RestyleChange = { seq: head(world) + 1, restyle: { id: brickId, ...style } };
       changed(world, change);
       return Promise.resolve({ change, tally: tally(world) });
     },

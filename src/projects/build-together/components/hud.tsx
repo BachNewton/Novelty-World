@@ -1,6 +1,6 @@
 "use client";
 
-import { Eraser, Hammer, Hand, LayoutGrid, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
+import { Eraser, Hammer, Hand, LayoutGrid, PaintBucket, Paintbrush, PersonStanding, Pipette, RotateCw, Users } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ControlGlyph, Prompt } from "@/shared/components/prompts";
@@ -185,10 +185,11 @@ function Hint({ control, active, children }: { control: ReactNode; active: boole
 }
 
 /**
- * Placing (or, with Design's brush in hand, painting) on the input in use, in Play mode removing, and turning the
- * brick held, its arrow turned as the brick is (a click turns it too), each dimmed while there is nothing for it to
- * do, and the way into Play's third-person view. Design mode shows neither its remove nor its camera: its tools show
- * the one, and an editor's camera is known by hand. Touch has buttons of its own for all of them.
+ * Placing (or, with Design's brush in hand, painting) on the input in use, in Play mode removing, turning the brick
+ * held, its arrow turned as the brick is (a click turns it too), taking a brick's shape and colour, and giving the
+ * brick aimed at the hand's colour and material, each dimmed while there is nothing for it to do, and the way into
+ * Play's third-person view. Design mode shows neither its remove nor its camera: its tools show the one, and an
+ * editor's camera is known by hand. Touch has buttons of its own for all of them.
  */
 export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mode: Mode; aim: Aim; onTurn: () => void }) {
   const tool = useHand((s) => s.tool);
@@ -238,6 +239,9 @@ export function HandPrompts({ input, mode, aim, onTurn }: { input: InputKind; mo
       )}
       <Hint control={<Prompt binding={BINDINGS.eyedropper} input={input} />} active={aim.brick || aim.ground}>
         <Pipette className="size-4" aria-label="Take its brick" />
+      </Hint>
+      <Hint control={<Prompt binding={mode === "play" ? BINDINGS.restyle : BINDINGS.restyleDesign} input={input} />} active={aim.restyle}>
+        <PaintBucket className="size-4" aria-label="Give it the colour and material in hand" />
       </Hint>
       {mode === "play" && (
         <Hint control={<Prompt binding={BINDINGS.view} input={input} />} active>

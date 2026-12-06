@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createMemoryStore } from "../memory-store";
+import { parseRequest, parseSavedChange } from "../protocol";
+import { handle } from "../server";
 import { BARE, decodeCells, encodeCells, type BrushSize, type GroundCell, type Stroke } from "../building/paint";
 import { colorIndex } from "../building/palette";
 import { brickCells, brickColumns, SHAPES, type ShapeId } from "../building/shapes";
@@ -274,6 +276,49 @@ describe("this player's own changes", () => {
     world.addPending({ kind: "place", brick: first });
     world.addPending({ kind: "place", brick: second });
     expect(ids(world.bricks())).toEqual([second.id]);
+  });
+});
+
+describe("restyling a brick", () => {
+  const GLASS = { color: 5, material: 1 } as const;
+
+  it("travels from a request through the route and the store to every client, the brick changing where it stands", async () => {
+    const store = createMemoryStore();
+    const saved = await store.create("Restyle");
+    if (saved === "taken") throw new Error("unreachable");
+    const base = brick(0, 0, 0);
+    const top = brick(0, 3, 0);
+    for (const b of [base, top]) await store.place(saved.id, b);
+    const world = loaded(2, [base, top]);
+    const request = parseRequest(JSON.parse(JSON.stringify({ op: "restyle", world: saved.id, id: base.id, style: GLASS })));
+    if (request === null) throw new Error("the restyle didn't parse");
+
+    const reply = await handle(store, request);
+    expect(reply.body).toMatchObject({ change: { seq: 3, restyle: { id: base.id, ...GLASS } }, tally: { seq: 3, bricks: 2 } });
+    // Already in that style, or gone, it changes nothing and takes no number.
+    expect((await handle(store, request)).body).toMatchObject({ change: null, tally: { seq: 3 } });
+    expect((await store.restyle(saved.id, brick(9, 0, 9).id, GLASS))?.change).toBeNull();
+
+    const sent = (await store.since(saved.id, 2, 10))?.changes[0];
+    const change = parseSavedChange(JSON.parse(JSON.stringify(sent)));
+    if (change === null) throw new Error("the saved restyle didn't parse");
+    const restyled = { ...base, ...GLASS };
+    expect(world.receive(change)).toEqual({ added: [restyled], removed: [base], settled: [], painted: [] });
+    expect(world.inBox({ x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1 })).toEqual([restyled]);
+    expect(ids(world.bricks())).toEqual(ids([base, top]));
+    expect((await store.load(saved.id, [HOME]))?.bricks).toEqual(expect.arrayContaining([restyled, top]));
+  });
+
+  it("shows this player's restyle at once, and the saved one changes nothing", () => {
+    const a = brick(0, 0, 0);
+    const world = loaded(0, [a]);
+    const restyled = { ...a, ...GLASS };
+    const { pending, diff } = world.addPending({ kind: "restyle", id: a.id, style: GLASS });
+    expect(diff).toEqual({ added: [restyled], removed: [a], settled: [], painted: [] });
+    expect([...world.bricks()]).toEqual([restyled]);
+    expect(world.receive({ seq: 1, restyle: { id: a.id, ...GLASS } })).toEqual({ added: [], removed: [], settled: [], painted: [] });
+    expect(world.settlePending(pending, 1)).toEqual({ added: [], removed: [], settled: [a.id], painted: [] });
+    expect(world.brick(a.id)).toEqual(restyled);
   });
 });
 

@@ -22,10 +22,12 @@ import {
 } from "../protocol";
 import {
   BrickWorld,
+  hasStyle,
   type BrickDiff,
   type Pending,
   type PendingChange,
   type SavedChange,
+  type Style,
 } from "./world";
 
 /**
@@ -71,8 +73,8 @@ export interface PlayerAction {
 /** One of this player's changes the route refused or couldn't take: it has been undone. */
 export type Rejection =
   | {
-      kind: "place" | "remove";
-      /** The brick placed or removed. */
+      kind: "place" | "remove" | "restyle";
+      /** The brick placed, removed or restyled. */
       id: string;
       reason: string;
     }
@@ -106,6 +108,8 @@ export interface WorldSession {
   place(brick: GhostBrick): string | null;
   /** Removes the brick shown under `id`, if there is one. */
   remove(id: string): void;
+  /** Gives the brick shown under `id` a colour and material where it stands, if there is one and it isn't in that style already. */
+  restyle(id: string, style: Style): void;
   /**
    * Paints the ground: squares of `size` at `stamps`, shown at once. A stroke's stamps arrive frame by frame; those
    * made while an earlier change is on its way to the route gather into the next request, so a stroke is sent as
@@ -136,7 +140,7 @@ export interface WorldSessionOptions {
   api?: WorldApi;
 }
 
-type OwnRequest = Extract<Request, { op: "place" | "remove" | "paint" }>;
+type OwnRequest = Extract<Request, { op: "place" | "remove" | "restyle" | "paint" }>;
 
 /** One request to the route of this player's own, and the changes it saves, shown while they wait. */
 interface Queued {
@@ -528,6 +532,11 @@ export function createWorldSession(options: WorldSessionOptions): WorldSession {
     remove(id) {
       if (gone !== null || world.brick(id) === undefined) return;
       enqueue({ op: "remove", world: worldId, id }, { kind: "remove", id });
+    },
+    restyle(id, style) {
+      const brick = world.brick(id);
+      if (gone !== null || brick === undefined || hasStyle(brick, style)) return;
+      enqueue({ op: "restyle", world: worldId, id, style }, { kind: "restyle", id, style });
     },
     paint(color, size, stamps) {
       if (gone !== null) return;

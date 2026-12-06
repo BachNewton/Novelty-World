@@ -9,6 +9,8 @@ import type { ColorMove } from "../building/color-grid";
  * wheel and triggers zooming the camera.
  * Design mode follows editors: the left button uses the tool, the right dragged orbits the camera and the middle
  * dragged slides it, a click of either acting as Play's; its pad's triggers zoom.
+ * R gives the brick aimed at the colour and material in hand, in both modes: on a pad RT in Play, whose first person
+ * has no zoom for it, and A in Design, which has no jump.
  * On a pad, in both modes, the bumpers place and remove, the d-pad's left and right step the hotbar and its up and
  * down the colour, a step at a time along the palette's grid in reading order. On the keyboard the arrows move round
  * that grid, a press a step: left and right along it in reading order, as the d-pad's up and down do, and up and down
@@ -29,6 +31,8 @@ export type Action =
   | "place"
   | "remove"
   | "eyedropper"
+  /** The brick aimed at takes the colour and material in hand, where it stands. */
+  | "restyle"
   | "turn"
   /** The material held steps to the next: solid, see-through. */
   | "material"
@@ -70,6 +74,8 @@ export const BINDINGS = {
   place: { pad: "RB", key: null, fills: false },
   remove: { pad: "LB", key: null, fills: false },
   eyedropper: { pad: "X", key: "F", fills: false },
+  restyle: { pad: "RT", key: "R", fills: false },
+  restyleDesign: { pad: "A", key: "R", fills: false },
   turn: { pad: "B", key: "Q", fills: false },
   material: { pad: null, key: "T", fills: false },
   mode: { pad: "View", key: "Tab", fills: false },
@@ -98,6 +104,7 @@ const KEY_ACTIONS: Partial<Record<string, Action>> = {
   Tab: "mode",
   Escape: "menu",
   KeyF: "eyedropper",
+  KeyR: "restyle",
   KeyE: "picker",
   KeyB: "brush",
   KeyV: "view",
@@ -163,12 +170,15 @@ const PAD_ACTIONS: Partial<Record<string, Action>> = {
 };
 
 /**
- * What a pad button does as it goes down. In Play mode the right stick's click switches the view. In Design mode
- * the right stick's click takes up the brush and puts it down; while it is in hand RB paints, and the d-pad's left
- * and right size it, the shape held meaning nothing to it.
+ * What a pad button does as it goes down. In Play mode the right stick's click switches the view, and RT restyles
+ * (its third-person view zooms on it and builds nothing). In Design mode the triggers zoom and A restyles; the right
+ * stick's click takes up the brush and puts it down; while it is in hand RB paints, and the d-pad's left and right
+ * size it, the shape held meaning nothing to it.
  */
 export function padAction(button: string, mode: Mode, tool: Tool): Action | null {
+  if (mode === "play" && button === "RT") return "restyle";
   if (mode === "design") {
+    if (button === "A") return "restyle";
     if (button === "RS") return "brush";
     if (tool === "paint") {
       if (button === "RB") return "paint";

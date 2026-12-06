@@ -13,6 +13,7 @@ import {
   type Run,
   type Stroke,
 } from "../building/paint";
+import type { Material } from "../building/material";
 import type { Brick, Cell } from "../building/types";
 
 /**
@@ -179,10 +180,31 @@ export interface PaintChange {
   paint: Stroke;
 }
 
-export type SavedChange = BrickChange | PaintChange;
+/** A brick's colour and material: what a restyle gives it. */
+export interface Style {
+  color: number;
+  material: Material;
+}
+
+/** A placed brick given a new colour and material where it stands, as the server saved it: the world's `seq`-th change. */
+export interface RestyleChange {
+  seq: number;
+  restyle: Style & { id: string };
+}
+
+export type SavedChange = BrickChange | PaintChange | RestyleChange;
 
 export function isPaintChange(change: SavedChange): change is PaintChange {
   return "paint" in change;
+}
+
+export function isRestyleChange(change: SavedChange): change is RestyleChange {
+  return "restyle" in change;
+}
+
+/** Whether a brick already has a style, so restyling it to that changes nothing. */
+export function hasStyle(brick: Style, style: Style): boolean {
+  return brick.color === style.color && brick.material === style.material;
 }
 
 /** What a step changed in the bricks and the ground shown. */
@@ -196,7 +218,24 @@ export interface BrickDiff {
 }
 
 /** One of this player's own changes, shown before it is saved. */
-export type PendingChange = { kind: "place"; brick: Brick } | { kind: "remove"; id: string } | { kind: "paint"; stroke: Stroke };
+export type PendingChange =
+  | { kind: "place"; brick: Brick }
+  | { kind: "remove"; id: string }
+  | { kind: "restyle"; id: string; style: Style }
+  | { kind: "paint"; stroke: Stroke };
+
+/** The brick a pending change to bricks is about: placed, removed or restyled. */
+function pendingBrick(change: PendingChange): string | null {
+  switch (change.kind) {
+    case "place":
+      return change.brick.id;
+    case "remove":
+    case "restyle":
+      return change.id;
+    case "paint":
+      return null;
+  }
+}
 
 /** A pending change as the world holds it: handed back to `settlePending`. */
 export interface Pending {
@@ -209,7 +248,14 @@ type ChunkState = { loading: true } | { loading: false; at: number };
 
 function sameBrick(a: Brick, b: Brick): boolean {
   return (
-    a.id === b.id && a.shape === b.shape && a.x === b.x && a.y === b.y && a.z === b.z && a.turn === b.turn && a.color === b.color
+    a.id === b.id &&
+    a.shape === b.shape &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.z === b.z &&
+    a.turn === b.turn &&
+    a.color === b.color &&
+    a.material === b.material
   );
 }
 
@@ -385,6 +431,8 @@ export class BrickWorld {
       for (const [key, runs] of cachedRuns(change.paint)) {
         if (this.loadedBefore(key, change.seq)) this.paintSaved(key, runs, change.paint.color);
       }
+    } else if (isRestyleChange(change)) {
+      this.restyleSaved(change.restyle.id, change.restyle);
     } else {
       for (const id of change.removed) this.removeSaved(id);
       if (change.placed !== null && this.loadedBefore(chunkOf(change.placed), change.seq)) this.addSaved(change.placed);
@@ -397,6 +445,11 @@ export class BrickWorld {
   private applyTo(change: SavedChange, keys: ReadonlySet<ChunkKey>): void {
     if (isPaintChange(change)) {
       for (const [key, runs] of cachedRuns(change.paint)) if (keys.has(key)) this.paintSaved(key, runs, change.paint.color);
+      return;
+    }
+    if (isRestyleChange(change)) {
+      const brick = this.saved.get(change.restyle.id);
+      if (brick !== undefined && keys.has(chunkOf(brick))) this.restyleSaved(brick.id, change.restyle);
       return;
     }
     for (const id of change.removed) {
@@ -442,8 +495,8 @@ export class BrickWorld {
   private dropPending(pending: Pending): void {
     this.touchPending(pending.change);
     this.pending = this.pending.filter((p) => p !== pending);
-    const { change } = pending;
-    if (change.kind !== "paint") this.settled.push(change.kind === "place" ? change.brick.id : change.id);
+    const id = pendingBrick(pending.change);
+    if (id !== null) this.settled.push(id);
   }
 
   private touchPending(change: PendingChange): void {
@@ -451,7 +504,7 @@ export class BrickWorld {
       for (const key of cachedRuns(change.stroke).keys()) this.painted.add(key);
       return;
     }
-    if (change.kind === "remove") {
+    if (change.kind === "remove" || change.kind === "restyle") {
       this.touch(change.id);
       return;
     }
@@ -467,9 +520,16 @@ export class BrickWorld {
   /**
    * The brick shown under `id`: this player's newest pending change to it, else
    * the saved one, unless a newer pending brick overlaps it or a pending
-   * removal takes it.
+   * removal takes it; in the style of this player's newest pending restyle of
+   * it, if any.
    */
   brick(id: string): Brick | undefined {
+    const found = this.unstyled(id);
+    return found === undefined ? undefined : this.styled(found);
+  }
+
+  /** The brick object shown under `id`, as placed or saved, before any pending restyle. */
+  private unstyled(id: string): Brick | undefined {
     let found: Brick | undefined;
     let from = -1;
     for (let i = this.pending.length - 1; i >= 0 && found === undefined; i--) {
@@ -489,15 +549,24 @@ export class BrickWorld {
     return found;
   }
 
+  /** `brick` in the style of this player's newest pending restyle of it, or as it is when there is none. */
+  private styled(brick: Brick): Brick {
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const change = this.pending[i].change;
+      if (change.kind === "restyle" && change.id === brick.id) return { ...brick, ...change.style };
+    }
+    return brick;
+  }
+
   isPending(id: string): boolean {
-    return this.pending.some((p) => (p.change.kind === "place" ? p.change.brick.id : p.change.kind === "remove" ? p.change.id : null) === id);
+    return this.pending.some((p) => pendingBrick(p.change) === id);
   }
 
   /** Every brick shown. */
   *bricks(): IterableIterator<Brick> {
-    for (const brick of this.saved.values()) if (this.brick(brick.id) === brick) yield brick;
+    for (const brick of this.saved.values()) if (this.unstyled(brick.id) === brick) yield this.styled(brick);
     for (const p of this.pending) {
-      if (p.change.kind === "place" && this.brick(p.change.brick.id) === p.change.brick) yield p.change.brick;
+      if (p.change.kind === "place" && this.unstyled(p.change.brick.id) === p.change.brick) yield this.styled(p.change.brick);
     }
   }
 
@@ -505,7 +574,7 @@ export class BrickWorld {
   inBox(box: Box): Brick[] {
     const found = new Map<string, Brick>();
     const consider = (brick: Brick) => {
-      if (this.brick(brick.id) === brick && brickInBox(brick, box)) found.set(brick.id, brick);
+      if (this.unstyled(brick.id) === brick && brickInBox(brick, box)) found.set(brick.id, this.styled(brick));
     };
     for (const brick of this.index.inBox(box)) consider(brick);
     for (const p of this.pending) if (p.change.kind === "place") consider(p.change.brick);
@@ -567,6 +636,17 @@ export class BrickWorld {
     this.saved.delete(id);
     this.index.remove(brick);
     this.byChunk.get(chunkOf(brick))?.delete(id);
+  }
+
+  /** Gives a saved brick a new style where it stands; one not held is no concern of this client's. */
+  private restyleSaved(id: string, style: Style): void {
+    const brick = this.saved.get(id);
+    if (brick === undefined) return;
+    this.touch(id);
+    const restyled: Brick = { ...brick, color: style.color, material: style.material };
+    this.saved.set(id, restyled);
+    this.index.remove(brick);
+    this.index.add(restyled);
   }
 
   private paintSaved(key: ChunkKey, runs: readonly Run[], color: number): void {

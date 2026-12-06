@@ -4,7 +4,7 @@ import { BARE, colorCode, strokeRuns } from "./building/paint";
 import { isRecord, parseBrick, parseChunkPaint, parseSavedChange, parseWorldTally, type WorldSummary, type WorldTally } from "./protocol";
 import type { WorldStore } from "./server";
 import { brickColumns } from "./building/shapes";
-import { brickBox, chunksReaching, columnKey, isPaintChange, type SavedChange } from "./world/world";
+import { brickBox, chunksReaching, columnKey, isPaintChange, isRestyleChange, type SavedChange } from "./world/world";
 
 /** The world store on Supabase (`supabase/build-together.sql`), with the service role: server code only. */
 
@@ -108,6 +108,14 @@ export function supabaseStore(db: Db): WorldStore {
       if (data === null) return null;
       if (!isRecord(data)) return malformed("a removal", data);
       return { change: data.change === null ? null : change(data.change), tally: tally(data.tally) };
+    },
+    async restyle(world, id, style) {
+      const data = await rpc("build_together_restyle", { p_world: world, p_id: id, p_color: style.color, p_material: style.material });
+      if (data === null) return null;
+      if (!isRecord(data)) return malformed("a restyle", data);
+      if (data.change === null) return { change: null, tally: tally(data.tally) };
+      const saved = change(data.change);
+      return { change: isRestyleChange(saved) ? saved : malformed("a restyle", data), tally: tally(data.tally) };
     },
     async paint(world, stroke) {
       // The database paints the very cells the client does: each chunk's runs, worked out here.
