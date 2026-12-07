@@ -31,6 +31,7 @@ import {
   mix,
   modelPosition,
   modelWorldMatrix,
+  normalGeometry,
   normalize,
   positionLocal,
   positionWorld,
@@ -56,6 +57,8 @@ import { GROUND_REACH } from "../world/view";
 import type { BrickKit } from "./brick-kit";
 import { RING, type GroundPaint } from "./ground-paint";
 import type { LampLight } from "./lamp-light";
+import { StudTiles } from "./ground-tiles";
+import { SunOverCell, heightMap, normalsTracer, parallaxTracer } from "./ground-relief";
 
 /**
  * The ground: one endless baseplate, its studs on the grid's cells, the top of the plate at y = 0, so a brick on
@@ -132,7 +135,7 @@ const TABLE_CELLS = 48;
 const SPREAD = new THREE.Vector2(0.7548776662466927, 0.5698402909980532);
 const NONE = 1e9;
 /** How far above the studs' tops a ray's walk through them starts. */
-const ABOVE_TOPS = 1e-3;
+export const ABOVE_TOPS = 1e-3;
 /** The debug overlay's colours for the hand-overs, apart from the shadow boxes': the real studs' sinking, and the drawn studs' fade into their average. */
 const SINKING_COLOR = "#3ddc84";
 const FADING_COLOR = "#c084fc";
@@ -193,10 +196,10 @@ function cellsWithin(reach: number): { x: number; z: number; distance: number }[
   return cells.sort((a, b) => a.distance - b.distance);
 }
 
-/** How a pixel's footprint lies on the ground's plane, from its own derivatives: its longer side, its shorter, and how many studs it covers, by area. */
-function footprint() {
-  const acrossX = dFdx(positionLocal.xz).toVar();
-  const acrossY = dFdy(positionLocal.xz).toVar();
+/** How a pixel's footprint lies on the ground's plane, from the derivatives of where it meets it (`at`): its longer side, its shorter, and how many studs it covers, by area. */
+function footprint(at: THREE.Node<"vec2"> = positionLocal.xz) {
+  const acrossX = dFdx(at).toVar();
+  const acrossY = dFdy(at).toVar();
   const longer = length(acrossX).greaterThan(length(acrossY));
   return {
     stretch: select(longer, acrossX, acrossY).toVar(),
@@ -205,8 +208,8 @@ function footprint() {
   };
 }
 
-type Vec3Node = THREE.Node<"vec3">;
-type FloatNode = THREE.Node<"float">;
+export type Vec3Node = THREE.Node<"vec3">;
+export type FloatNode = THREE.Node<"float">;
 
 /** A plane bounding the stud: its outward normal, its offset along it, and the face it is (`enterStud`'s `face`). */
 interface StudPlane {
@@ -262,7 +265,7 @@ function rayAlong(d: Vec3Node): Ray {
  * The light's ray, the same for every pixel: everything `enterStud` works out from its direction alone is worked out
  * once each time the light turns (`update`), not by every pixel for every stud it tests.
  */
-class LightRay {
+export class LightRay {
   readonly direction = uniform(new THREE.Vector3(0, 1, 0));
   /** Its rise's reciprocal, how far across it goes for each unit up, and which way across. */
   readonly perUp = uniform(1);
@@ -313,9 +316,8 @@ class LightRay {
  * model's are, and the shade.
  */
 function enterStud(profile: StudProfile, planes: StudPlane[], o: Vec3Node, ray: Ray, after: number) {
-  const { sides, corner, radius, shoulder, top, topRadius } = profile;
+  const { radius, top } = profile;
   const { d } = ray;
-  const half = Math.PI / sides;
   const enter = float(-NONE).toVar();
   const leave = float(NONE).toVar();
   // Which plane the ray enters by: the top (-1), a side (0 to sides - 1) or a face of the bevel (sides on).
@@ -355,23 +357,32 @@ function enterStud(profile: StudProfile, planes: StudPlane[], o: Vec3Node, ray: 
   If(enter.lessThanEqual(leave).and(enter.greaterThanEqual(after)).and(face.greaterThan(-2)), () => {
     best.assign(enter);
     If(face.greaterThanEqual(0), () => {
-      const p = o.add(d.mul(enter)).toVar();
-      const bevel = face.greaterThanEqual(sides);
-      // Up the side from its base to the shoulder, or up the bevel from the shoulder to the top.
-      const f = clamp(select(bevel, p.y.sub(shoulder).div(top - shoulder), p.y.div(shoulder)), 0, 1).toVar();
-      const facing = select(bevel, face.sub(sides), face).mul(2).add(1).mul(half).add(corner).toVar();
-      // Across the face from one corner to the next, on this height's ring.
-      const ring = select(bevel, mix(float(radius), float(topRadius), f), float(radius));
-      const across = dot(p.xz, vec2(sin(facing).negate(), cos(facing))).div(ring.mul(2 * Math.sin(half))).add(0.5);
-      const from = facing.sub(half).toVar();
-      const flat = mix(vec2(cos(from), sin(from)), vec2(cos(from.add(2 * half)), sin(from.add(2 * half))), clamp(across, 0, 1));
-      const blend = (low: RingNormal, high: RingNormal) => vec2(mix(float(low.out), float(high.out), f), mix(float(low.up), float(high.up), f));
-      const ringNormal = select(bevel, blend(profile.shoulderNormal, profile.edgeNormal), blend(profile.baseNormal, profile.shoulderNormal));
-      normal.assign(normalize(vec3(flat.x.mul(ringNormal.x), ringNormal.y, flat.y.mul(ringNormal.x))));
-      shade.assign(select(bevel, mix(float(profile.shoulderShade), float(profile.topShade), f), mix(float(profile.baseShade), float(profile.shoulderShade), f)));
+      studFace(profile, o.add(d.mul(enter)).toVar(), face, normal, shade);
     });
   });
   return { t: best, normal, shade };
+}
+
+/**
+ * The normal and shade (into `normal` and `shade`) at a point `p` of a stud's side or bevel, face `face` as
+ * `enterStud` numbers them: smoothed across the face from its corners, as the model's are.
+ */
+export function studFace(profile: StudProfile, p: Vec3Node, face: FloatNode, normal: Vec3Node, shade: FloatNode): void {
+  const { sides, corner, radius, shoulder, top, topRadius } = profile;
+  const half = Math.PI / sides;
+  const bevel = face.greaterThanEqual(sides);
+  // Up the side from its base to the shoulder, or up the bevel from the shoulder to the top.
+  const f = clamp(select(bevel, p.y.sub(shoulder).div(top - shoulder), p.y.div(shoulder)), 0, 1).toVar();
+  const facing = select(bevel, face.sub(sides), face).mul(2).add(1).mul(half).add(corner).toVar();
+  // Across the face from one corner to the next, on this height's ring.
+  const ring = select(bevel, mix(float(radius), float(topRadius), f), float(radius));
+  const across = dot(p.xz, vec2(sin(facing).negate(), cos(facing))).div(ring.mul(2 * Math.sin(half))).add(0.5);
+  const from = facing.sub(half).toVar();
+  const flat = mix(vec2(cos(from), sin(from)), vec2(cos(from.add(2 * half)), sin(from.add(2 * half))), clamp(across, 0, 1));
+  const blend = (low: RingNormal, high: RingNormal) => vec2(mix(float(low.out), float(high.out), f), mix(float(low.up), float(high.up), f));
+  const ringNormal = select(bevel, blend(profile.shoulderNormal, profile.edgeNormal), blend(profile.baseNormal, profile.shoulderNormal));
+  normal.assign(normalize(vec3(flat.x.mul(ringNormal.x), ringNormal.y, flat.y.mul(ringNormal.x))));
+  shade.assign(select(bevel, mix(float(profile.shoulderShade), float(profile.topShade), f), mix(float(profile.baseShade), float(profile.shoulderShade), f)));
 }
 
 /**
@@ -396,11 +407,27 @@ function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">, held: THREE.N
 }
 
 /** The stud, its planes, the light's ray across them, and where the plate between studs samples the colour map. */
-interface Field {
+export interface Field {
   profile: StudProfile;
   planes: StudPlane[];
   light: LightRay;
   groundShade: number;
+}
+
+/**
+ * With `?groundcount` in the address, each ground pixel outputs the work it did instead of its colour, for a tool to
+ * read back: the steps of its rays' walks through the studs and its tests toward the sun, each plus 1,000, and its
+ * rays. The tally is the one for the material being built: a material's walks and tests are built while its own
+ * colour is, after the tally is set, and a material that counts nothing sets none.
+ */
+const COUNTING = typeof location !== "undefined" && new URLSearchParams(location.search).has("groundcount");
+let tally: { steps: FloatNode; sun: FloatNode } | null = null;
+export function counted(kind: "steps" | "sun"): void {
+  tally?.[kind].addAssign(1);
+}
+/** Counts nothing while a material that isn't the ground's look is built. */
+export function uncounted(): void {
+  tally = null;
 }
 
 /** A stud's middle on cell `cell`, its base on the ground. */
@@ -411,13 +438,14 @@ const studAt = (cell: THREE.Node<"vec2">) => vec3(cell.x.add(0.5).mul(STUD), 0, 
  * own, and where its ray climbs out of the studs' height in another, that one and the two beside both (the sun is
  * never so low that the ray crosses more, `shadowsReachTheNextCellAtMost`).
  */
-function sunlitNode(field: Field, point: Vec3Node) {
+export function sunlitNode(field: Field, point: Vec3Node) {
   const { profile, planes, light } = field;
   const lit = float(1).toVar();
   const from = floor(point.xz.div(STUD)).toVar();
   const reach = max(float(0), float(profile.top).sub(point.y)).mul(light.perUp);
   const to = vec2(floor(point.xz.add(light.direction.xz.mul(reach)).div(STUD))).toVar();
   const hides = (cell: THREE.Node<"vec2">) => {
+    counted("sun");
     If(enterStud(profile, planes, point.sub(studAt(cell)), light.ray, 1e-4).t.lessThan(NONE), () => {
       lit.assign(0);
     });
@@ -466,6 +494,7 @@ function firstStud(field: Field, ground: Vec3Node, d: Vec3Node, cells: number) {
   const seenShade = float(groundShade).toVar();
   const point = ground.toVar();
   Loop({ start: int(0), end: cellLimit(cells), type: "int", condition: "<" }, () => {
+    counted("steps");
     const hit = enterStud(profile, planes, from.sub(studAt(at)), rayAlong(d), 0);
     If(hit.t.lessThanEqual(span), () => {
       entered.assign(1);
@@ -583,6 +612,128 @@ function depthsOf(ground: Vec3Node, at: Vec3Node) {
   return { eye, of, pixel: of(at).toVar(), plane, planeSpan: abs(dFdx(plane)).add(abs(dFdy(plane))).mul(0.5).toVar() };
 }
 
+/**
+ * How the ground's studs past the real ones are drawn, chosen by `?ground=` in the address, for comparing cost and
+ * look: traced through their planes (the game's own), the same with the ring's depth worked out in a pass before its
+ * look (`split`), real geometry out to where they are averaged (`geometry`), a coarse parallax search of their height
+ * (`parallax`), a normal map on the flat plate (`normals`), or no ground at all (`none`).
+ */
+export type GroundMethod = "traced" | "split" | "geometry" | "parallax" | "normals" | "none";
+const METHODS: readonly GroundMethod[] = ["traced", "split", "geometry", "parallax", "normals", "none"];
+export function groundMethod(search: string): GroundMethod {
+  const asked = new URLSearchParams(search).get("ground");
+  return METHODS.find((method) => method === asked) ?? "traced";
+}
+
+/**
+ * How the studs past the real ones are drawn, ray by ray: what a ray (pointing down) that would meet the bare
+ * ground at `ground` sees, crossing up to `cells` cells (sky, sun, shade; the point it sees; whether it is a stud's);
+ * the first stud it enters, for a sinking real stud to know what stands before it, where anything stands up; and
+ * whether what it draws stands up from the plane, so the ground past the near disc writes the depth of it.
+ */
+export interface Tracer {
+  trace(ground: Vec3Node, d: Vec3Node, cells: number): { seen: Vec3Node; point: Vec3Node; entered: FloatNode };
+  first: ((ground: Vec3Node, d: Vec3Node) => { entered: FloatNode; point: Vec3Node }) | null;
+  standsUp: boolean;
+}
+
+/** The ground's own tracer: the stud's planes, cell by cell. */
+function tracedTracer(field: Field): Tracer {
+  return {
+    standsUp: true,
+    first: (ground, d) => firstStud(field, ground, d, MOST_CELLS),
+    trace: (ground, d, cells) => traceNode(field, ground, d, cells),
+  };
+}
+
+/** The bare plate between real studs: what a ray sees is the plate where it meets it, in the studs' shadows as the traced test baked them. */
+function plateTracer(field: Field, sun: SunOverCell): Tracer {
+  return {
+    standsUp: false,
+    first: null,
+    trace: (ground) => {
+      const lit = float(0).toVar();
+      If(field.light.direction.y.greaterThan(0), () => {
+        lit.assign(sun.at(ground.xz).mul(field.light.direction.y));
+      });
+      return { seen: vec3(1, lit, field.groundShade), point: ground, entered: float(0) };
+    },
+  };
+}
+
+/** A real stud's own surface where the pixel is, lit as the field is, with no shadow of its neighbours, as the near real studs have none. */
+function surfaceTracer(field: Field): Tracer {
+  return {
+    standsUp: false,
+    first: null,
+    trace: () => {
+      const point = positionWorld.sub(modelPosition).toVar();
+      // The tiles only move their studs, never turn them: the model's own normal is the world's.
+      const n = normalize(normalGeometry).toVar();
+      const lit = max(dot(n, field.light.direction), 0);
+      return { seen: vec3(n.y.mul(0.5).add(0.5), lit, uv().y), point, entered: float(1) };
+    },
+  };
+}
+
+/** The stencil's mark on the samples where the ring's depth pass won, for its look to be worked out on (`split`). */
+const DRAWN_HERE = 1;
+
+/**
+ * With `split`, the ring's depth, and only that: the studs it draws stand where the real ones have sunk, so it gives
+ * each pixel the depth of what it draws. A pixel that writes its depth is worked out even where something drawn
+ * before it hides it, so this pass works out no more than the depth (the rays' way through the studs, never their
+ * light), and marks the samples it wins in the stencil for the look to be worked out on.
+ */
+function ringDepth(tracer: Tracer, table: () => THREE.Texture): THREE.MeshBasicNodeMaterial {
+  const first = tracer.first;
+  if (first === null) throw new Error("build together: a split ground needs studs that stand up");
+  const material = new THREE.MeshBasicNodeMaterial({ colorWrite: false });
+  Object.assign(material, {
+    stencilWrite: true,
+    stencilRef: DRAWN_HERE,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilFail: THREE.KeepStencilOp,
+    stencilZFail: THREE.KeepStencilOp,
+    stencilZPass: THREE.ReplaceStencilOp,
+  });
+  material.colorNode = Fn(() => {
+    tally = null;
+    const ground = vec3(positionLocal.x, 0, positionLocal.z).toVar();
+    const toGround = normalize(ground.sub(cameraPosition.sub(modelPosition))).toVar();
+    const { stretch, perPixel } = footprint();
+    const averaged = smoothstep(1 / DRAWN_PIXELS, 1 / AVERAGE_PIXELS, perPixel).toVar();
+    const sine = clamp(toGround.y.negate(), LOWEST_SINE, 1);
+    const across = fract(atan(toGround.z, toGround.x).div(2 * Math.PI)).add(0.5 / TABLE_ACROSS);
+    const down = sqrt(sine.sub(LOWEST_SINE).div(1 - LOWEST_SINE)).mul(TABLE_DOWN - 1).add(0.5).div(TABLE_DOWN);
+    const average = texture(table(), vec2(across, down)).level(float(TABLE_LEVEL));
+    const rise = average.a.div(toGround.y.negate().max(LOWEST_SINE));
+    const depths = depthsOf(ground, ground.sub(toGround.mul(rise)));
+    const taps = clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS).toVar();
+    If(averaged.lessThan(1), () => {
+      const drawnDepth = float(0).toVar();
+      Loop({ start: int(0), end: int(taps), type: "int", condition: "<" }, ({ i }: { i: THREE.Node<"int"> }) => {
+        const met = first(ground.add(vec3(stretch.x, 0, stretch.y).mul(float(i).add(0.5).div(taps).sub(0.5))), toGround);
+        const cell = floor(met.point.xz.div(STUD)).toVar();
+        const standing = studAt(cell).sub(depths.eye).length().lessThanEqual(SINK_FROM);
+        const plane = select(standing, depths.plane.add(depths.planeSpan), depths.plane);
+        drawnDepth.addAssign(select(met.entered.greaterThan(0.5).and(standing.not()), depths.of(met.point), plane));
+      });
+      depths.pixel.assign(mix(drawnDepth.div(taps), depths.pixel, averaged));
+    });
+    depth.assign(depths.pixel).toStack();
+    return vec3(0);
+  })();
+  return material;
+}
+
+const drawingSize = new THREE.Vector2();
+
+function need<T>(value: T | null): T {
+  if (value === null) throw new Error("build together: the ground's method is missing a part it needs");
+  return value;
+}
+
 /** A material made in each of its variants: plain or lamp-lit, and taking light through see-through bricks or not. */
 function variants<M>(made: (lamplit: boolean, tinted: boolean) => M): Record<"plain" | "lamplit", Record<"tinted" | "untinted", M>> {
   const both = (lamplit: boolean) => ({ tinted: made(lamplit, true), untinted: made(lamplit, false) });
@@ -594,7 +745,15 @@ export class Baseplate {
   private readonly studs: THREE.InstancedMesh;
   /** The ground round the camera where every stud it draws stands real over it, and the rest of the ground. */
   private readonly near: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
-  private readonly ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
+  private readonly ground: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
+  /** With `split`, the ring's depth pass, drawn before its look. */
+  private readonly groundDepth: THREE.MeshBasicNodeMaterial | null = null;
+  /** With `geometry`, the studs as real geometry, their materials, and the height of what is drawn into, in pixels. */
+  private readonly tiles: StudTiles | null = null;
+  private readonly tileMaterials: Record<"plain" | "lamplit", Record<"tinted" | "untinted", THREE.MeshStandardNodeMaterial>> | null = null;
+  private drawnHeight = 1440;
+  /** With `geometry` and `normals`, where the sun reaches the field seen from above, baked each time the light turns. */
+  private readonly sunOverCell: SunOverCell | null = null;
   /**
    * Each piece's material, plain and lamp-lit, and taking light through see-through bricks or not: the ground is drawn
    * in the lamp-lit ones only while lamp light reaches any of it (`light`), and in the tinted ones only while a shadow
@@ -629,7 +788,13 @@ export class Baseplate {
    * `toSun`, where the sun (or the moon) shines from, read as it changes; the table of averages is worked out again
    * by `bake` whenever it does.
    */
-  constructor(kit: BrickKit, paint: GroundPaint, toSun: THREE.Vector3, lamps: LampLight) {
+  constructor(
+    kit: BrickKit,
+    paint: GroundPaint,
+    toSun: THREE.Vector3,
+    lamps: LampLight,
+    private readonly method: GroundMethod = "traced",
+  ) {
     const { stud, column, groundShade } = studOfPlate(kit.geometry("plate-1x1"));
     const colormap = kit.material.map;
     if (colormap === null) throw new Error("build together: the bricks have no colour map");
@@ -645,6 +810,13 @@ export class Baseplate {
     this.lightRay = new LightRay(planes);
     const field: Field = { profile, planes, light: this.lightRay, groundShade };
     const sun = this.lightRay.direction;
+    const traced = tracedTracer(field);
+    const heights = method === "parallax" || method === "normals" || method === "geometry" ? heightMap(profile) : null;
+    this.sunOverCell = heights !== null && method !== "parallax" ? new SunOverCell(field, heights) : null;
+    const sunOver = this.sunOverCell;
+    // What draws the studs past the real ones, and what works out their average (always the studs as they are drawn).
+    const tracer = heights === null || method === "geometry" ? traced : method === "parallax" ? parallaxTracer(field, heights) : normalsTracer(field, heights, need(sunOver));
+    const plane = method === "geometry" ? plateTracer(field, need(sunOver)) : tracer;
 
     // ---- The real studs ----------------------------------------------------------------
 
@@ -663,6 +835,7 @@ export class Baseplate {
       return material;
     };
     const studColor = Fn(() => {
+      tally = null;
       // In the ground's own space, the point drawn (sunk with its stud) and the camera.
       const at = positionWorld.sub(modelPosition).toVar();
       const eye = cameraPosition.sub(modelPosition).toVar();
@@ -674,10 +847,13 @@ export class Baseplate {
       // within the drawn one, its sides on the drawn one's own: there the two are at one depth, and either could be
       // seen, pixel by pixel as rounding fell. So only where the view meets no drawn stud first (an edge pixel's
       // middle, outside it) is the real one drawn, smoothing the edges as the real studs do, going down as it sinks.
-      If(sinking.and(d.y.lessThan(-1e-4)), () => {
-        const met = firstStud(field, eye.add(d.mul(eye.y.div(d.y.negate()))), d, MOST_CELLS);
-        Discard(met.entered.greaterThan(0.5).and(met.point.sub(eye).length().lessThan(at.sub(eye).length().add(SEAM))));
-      });
+      const first = plane.first;
+      if (first !== null) {
+        If(sinking.and(d.y.lessThan(-1e-4)), () => {
+          const met = first(eye.add(d.mul(eye.y.div(d.y.negate()))), d);
+          Discard(met.entered.greaterThan(0.5).and(met.point.sub(eye).length().lessThan(at.sub(eye).length().add(SEAM))));
+        });
+      }
       return texture(colormap, uv()).rgb.mul(painted.cell(cell));
     })();
     const studs = variants(studMaterial);
@@ -707,6 +883,7 @@ export class Baseplate {
       wrapT: THREE.ClampToEdgeWrapping,
     });
     this.bakingMaterial.fragmentNode = Fn(() => {
+      tally = null;
       const at = uv().mul(vec2(TABLE_ACROSS, TABLE_DOWN)).toVar();
       const entry = floor(at);
       const square = floor(fract(at).mul(side));
@@ -721,8 +898,8 @@ export class Baseplate {
       const d = vec3(level.mul(cos(turn)), sine.negate(), level.mul(sin(turn)));
       // Its alpha is the height the ray meets the field at, which, averaged, says where along the view the averaged
       // field's colours are read.
-      const traced = traceNode(field, vec3(ground.x, 0, ground.y), d, TABLE_CELLS);
-      return vec4(traced.seen, traced.point.y);
+      const seen = tracer.trace(vec3(ground.x, 0, ground.y), d, TABLE_CELLS);
+      return vec4(seen.seen, seen.point.y);
     })();
     this.baking = new THREE.QuadMesh(this.bakingMaterial);
 
@@ -735,7 +912,7 @@ export class Baseplate {
      * before it hides it, so the near disc, where every stud it draws has a real one standing over it, keeps the
      * plane's own depth.
      */
-    const groundMaterial = (writesDepth: boolean) => (lamplit: boolean, tinted: boolean) => {
+    const groundMaterial = (drawing: Tracer, writesDepth: boolean, onStuds = false, gated = false) => (lamplit: boolean, tinted: boolean) => {
       // What each pixel shows, as light adds it up: how far its normal faces the sky (as a normal's height), how much
       // of the sun it takes against what that normal would take, and its shade.
       const look = property("vec3", "studLook");
@@ -745,11 +922,32 @@ export class Baseplate {
       const seenAt = property("vec3", "studSeenAt");
       const material = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
       if (!tinted) takesNoTint(material);
+      if (gated) {
+        // Worked out only on the samples where the ring's depth pass won (`DRAWN_HERE` in the stencil).
+        Object.assign(material, {
+          depthTest: false,
+          depthWrite: false,
+          stencilWrite: true,
+          stencilRef: DRAWN_HERE,
+          stencilFunc: THREE.EqualStencilFunc,
+          stencilFail: THREE.KeepStencilOp,
+          stencilZFail: THREE.KeepStencilOp,
+          stencilZPass: THREE.KeepStencilOp,
+        });
+      }
+      const work = property("vec4", "groundWork");
       material.colorNode = Fn(() => {
+        if (COUNTING) tally = { steps: float(0).toVar(), sun: float(0).toVar() };
         // Everything in the ground's own space, which follows the camera: small numbers, exact anywhere in a world.
-        const ground = vec3(positionLocal.x, 0, positionLocal.z).toVar();
+        // On a real stud, the plane is where the pixel's view meets it beyond the stud: its fade and its average are
+        // read there, as the plane's own pixels read them, so a stud fades into what the plane shows.
+        const eye = cameraPosition.sub(modelPosition);
+        const surface = positionWorld.sub(modelPosition);
+        const ground = (
+          onStuds ? eye.add(normalize(surface.sub(eye)).mul(eye.y.div(max(normalize(surface.sub(eye)).y.negate(), 1e-6)))).mul(vec3(1, 0, 1)) : vec3(positionLocal.x, 0, positionLocal.z)
+        ).toVar();
         const toGround = normalize(ground.sub(cameraPosition.sub(modelPosition))).toVar();
-        const { stretch, short, perPixel } = footprint();
+        const { stretch, short, perPixel } = footprint(ground.xz);
         const averaged = smoothstep(1 / DRAWN_PIXELS, 1 / AVERAGE_PIXELS, perPixel).toVar();
 
         const sine = clamp(toGround.y.negate(), LOWEST_SINE, 1);
@@ -767,7 +965,7 @@ export class Baseplate {
 
         // Seen at a slant, a pixel stretches over several studs along the view: it takes several rays spread along
         // that stretch, as many as keep each a fraction of a stud from the next, so the rows don't shimmer.
-        const taps = clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS).toVar();
+        const taps = (onStuds ? float(1) : clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS)).toVar();
         const spread = (i: THREE.Node<"int">) => ground.add(vec3(stretch.x, 0, stretch.y).mul(float(i).add(0.5).div(taps).sub(0.5)));
         const color = vec3(0, 0, 0).toVar();
         If(averaged.greaterThan(0), () => {
@@ -786,7 +984,7 @@ export class Baseplate {
           const drawnColor = vec3(0, 0, 0).toVar();
           const drawnDepth = float(0).toVar();
           Loop({ start: int(0), end: int(taps), type: "int", condition: "<" }, ({ i }: { i: THREE.Node<"int"> }) => {
-            const traced = traceNode(field, spread(i), toGround, MOST_CELLS);
+            const traced = drawing.trace(spread(i), toGround, MOST_CELLS);
             drawn.addAssign(traced.seen);
             drawnAt.addAssign(traced.point);
             // The cell of what the ray met: a stud's own, or the plate's between them.
@@ -819,8 +1017,10 @@ export class Baseplate {
         const height = sky.mul(2).sub(1);
         const facingMost = height.mul(sun.y).add(sqrt(max(float(0), float(1).sub(height.mul(height)))).mul(sunLevel));
         look.assign(vec3(height, sunTaken.div(max(facingMost, 1e-3)), shade));
+        if (tally !== null) work.assign(vec4(tally.steps.add(1000), tally.sun.add(1000), select(averaged.lessThan(1), taps, float(0)), 1));
         return texture(colormap, vec2(column, shade)).rgb.mul(color);
       })();
+      if (COUNTING) material.outputNode = work;
       material.normalNode = Fn(() => {
         const height = look.x;
         const level = sqrt(max(float(0), float(1).sub(height.mul(height))));
@@ -830,18 +1030,28 @@ export class Baseplate {
       // Three calls this with the shadow, though its type declarations give it no parameter.
       Object.assign(material, { receivedShadowNode: Fn(([shadow]: [THREE.Node<"float">]) => shadow.mul(look.y)) });
       material.receivedShadowPositionNode = seenAt.add(modelPosition);
-      if (lamplit) material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionLocal.xz, this.ring, this.held));
+      // A stud tile's local position is its tile's; the ground's own space is the group's.
+      if (lamplit) material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(onStuds ? positionWorld.sub(modelPosition).xz : positionLocal.xz, this.ring, this.held));
       return material;
     };
     this.materials = {
-      near: variants(groundMaterial(false)),
-      ground: variants(groundMaterial(true)),
+      near: variants(groundMaterial(plane, false)),
+      ground: variants(groundMaterial(plane, plane.standsUp && method !== "split", false, method === "split")),
       studs,
     };
 
     this.near = new THREE.Mesh(discGeometry(), this.materials.near.plain.tinted);
     this.near.geometry.boundingSphere = this.nearBounds;
-    this.ground = new THREE.Mesh(ringGeometry(), this.materials.ground.plain.tinted);
+    if (method === "split") {
+      // The ring is drawn twice, its depth and then its look, as two groups over the same triangles, in that order.
+      const ring = ringGeometry();
+      ring.addGroup(0, Infinity, 0);
+      ring.addGroup(0, Infinity, 1);
+      this.groundDepth = ringDepth(tracer, () => this.table.texture);
+      this.ground = new THREE.Mesh(ring, [this.groundDepth, this.materials.ground.plain.tinted]);
+    } else {
+      this.ground = new THREE.Mesh(ringGeometry(), this.materials.ground.plain.tinted);
+    }
     for (const piece of [this.near, this.ground]) {
       piece.receiveShadow = true;
       // Drawn after everything solid, so its studs are worked out only where nothing stands in front of it (in the
@@ -849,7 +1059,13 @@ export class Baseplate {
       piece.renderOrder = 1;
     }
 
-    this.object.add(this.near, this.ground, this.studs);
+    if (method === "geometry") {
+      this.tileMaterials = variants(groundMaterial(surfaceTracer(field), false, true));
+      this.tiles = new StudTiles(stud, profile, column, this.tileMaterials.plain.tinted);
+      this.object.add(this.near, this.ground, this.tiles.object);
+    } else if (method !== "none") {
+      this.object.add(this.near, this.ground, this.studs);
+    }
   }
 
   /** Draws the ground lit by the lamps, while their light reaches any of it, or plain. */
@@ -868,13 +1084,16 @@ export class Baseplate {
     const lit = this.lamplit ? "lamplit" : "plain";
     const tint = this.tinted ? "tinted" : "untinted";
     this.near.material = this.materials.near[lit][tint];
-    this.ground.material = this.materials.ground[lit][tint];
+    this.ground.material = this.groundDepth === null ? this.materials.ground[lit][tint] : [this.groundDepth, this.materials.ground[lit][tint]];
     this.studs.material = this.materials.studs[lit][tint];
+    if (this.tiles !== null && this.tileMaterials !== null) this.tiles.material = this.tileMaterials[lit][tint];
   }
 
   /** Works out the field's average look from every direction: before the ground is first drawn, and whenever the sun turns. */
   bake(renderer: THREE.WebGPURenderer): void {
+    this.drawnHeight = renderer.getDrawingBufferSize(drawingSize).y;
     this.lightRay.update(this.toSun);
+    this.sunOverCell?.bake(renderer);
     renderer.setRenderTarget(this.table);
     this.baking.render(renderer);
     renderer.setRenderTarget(null);
@@ -949,6 +1168,8 @@ export class Baseplate {
     while (count < this.distances.length && this.distances[count] <= across) count += 1;
     this.studs.count = count;
     this.studs.visible = count > 0;
+    this.tiles?.place(x, z);
+    if (this.tiles !== null && camera instanceof THREE.PerspectiveCamera) this.tiles.update(camera, cellX, cellZ, this.drawnHeight, 1 / AVERAGE_PIXELS);
   }
 
   dispose(): void {
@@ -958,6 +1179,10 @@ export class Baseplate {
     this.studs.dispose();
     for (const piece of [this.near, this.ground]) piece.geometry.dispose();
     for (const piece of Object.values(this.materials)) for (const lit of Object.values(piece)) for (const material of Object.values(lit)) material.dispose();
+    if (this.tileMaterials !== null) for (const lit of Object.values(this.tileMaterials)) for (const material of Object.values(lit)) material.dispose();
+    this.tiles?.dispose();
+    this.groundDepth?.dispose();
+    this.sunOverCell?.dispose();
     this.table.dispose();
     this.bakingMaterial.dispose();
   }

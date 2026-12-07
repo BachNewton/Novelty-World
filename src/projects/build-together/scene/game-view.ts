@@ -24,7 +24,7 @@ import { fixedMoment, momentAt, type Moment } from "./time-of-day";
 import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../world/view";
 import { hasStyle, isMoveChange, isPaintChange, isRestyleChange } from "../world/world";
 import { MATERIALS } from "../building/material";
-import { Baseplate } from "./baseplate";
+import { Baseplate, groundMethod } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
 import { ChunkOutlines } from "./chunk-outlines";
 import { GroundPaint } from "./ground-paint";
@@ -235,7 +235,7 @@ async function build(
   const pieceGlow = new PieceGlow(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
-  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps);
+  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps, groundMethod(window.location.search));
   stage.onLightTurn(() => baseplate.bake(stage.renderer));
   stage.onTints((tinted) => baseplate.tint(tinted));
   const brushOutline = new BrushOutline();

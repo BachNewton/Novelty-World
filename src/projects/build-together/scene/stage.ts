@@ -3,6 +3,7 @@ import { CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { NOON_LIGHT, lightingAt, type Lighting, type Moment } from "./time-of-day";
 import { FAR } from "../world/view";
 import { CascadedShadow, SEE_THROUGH_LAYER } from "./cascades";
+import { groundMethod } from "./baseplate";
 import { Sky, setSrgb } from "./sky";
 
 /**
@@ -165,7 +166,9 @@ export class Stage {
     this.light(this.lit.lighting);
     this.turnLight(this.lit.lighting);
     this.shadows = new CascadedShadow(this.sun, this.lightDirection, this.shadowBoxes, SHADOW_BLEND);
-    this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: webgl });
+    // A ground drawn as a depth pass and then its look marks where its depth won in the stencil.
+    const stencil = groundMethod(window.location.search) === "split";
+    this.renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: webgl, stencil });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     // Hard shadows: one unfiltered depth comparison a pixel, crisp as the bricks are, where a filter blurs the edge.

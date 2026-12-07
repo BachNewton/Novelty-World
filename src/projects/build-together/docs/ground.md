@@ -41,3 +41,20 @@ What stands among the drawn studs meets them at their depth. Beyond a disc round
 - The ground's shader is the larger cost: a pixel in the drawn tier traces one to four rays of up to twelve cells each and a ray toward the sun; an averaged pixel reads one table entry. A sinking real stud's pixel traces one ray more, without the sun's, to know whether a drawn stud stands before it; a stud's planes are eighteen comparisons with no square root, tried only for a ray that comes within the upright cylinder round the stud's corners. In first person at noon, looking across the plate at 3440×1440, a drawn pixel steps 2.8 cells and makes 1.7 tests toward the sun; counted by 32-pixel wave, where a branch costs the wave if any of its pixels takes it, the cylinder spares the planes of a third of the cell steps and three fifths of the sun tests.
 - Light through see-through bricks is read only in the ground's tinted materials, drawn while a shadow box holds a tint map: without one, the ring's shader is 3,882 instructions and 11 texture reads in AMD's compiler (gfx1103), against 4,175 and 15 with it.
 - Paint adds one texture read for each ray a drawn pixel traces and each share of an averaged pixel's footprint (one to four of each, both in the hand-over between them), and one for each real stud's pixel; no draw and no triangle. The texture is four megabytes, a third more with its averages, sent to the GPU whole, averages and all, on a frame where any of it changed: every frame of a stroke, and once for each stroke or load that arrives.
+
+## Other ways, compared
+
+The studs past the real ones can be drawn four other ways (`?ground=`), each built well enough to judge and measured on the Radeon 780M at 3440×1440 through WebGPU: the frame's GPU time (every render pass's timestamps, each way's page alone, two rounds in opposite orders, against main and against no ground in the same sitting, where main against itself came out 0.93 to 1.02), the fragments each ground shader runs, AMD's offline counts of each shader, and stills from the same poses.
+
+| | Looking across open ground | Inside, facing a wall | Look |
+|---|---|---|---|
+| Traced (the game's) | 4.4 × no ground | 1.6 × | The reference |
+| Traced, ring's depth in a pass first (`split`) | 1.12 × traced | 0.88 × traced | Identical |
+| Real geometry (`geometry`) | 0.77 × traced | 0.69 × traced, 1.1 × no ground | Within a level and a half in every band of rows; studs stand round a brick's foot; no shadow of a neighbour on a stud's side, as the near real studs |
+| Parallax search (`parallax`) | 0.76 × traced | 0.80 × traced | Close to traced once its hits are refined; still writes its depth |
+| Normal map (`normals`) | 0.57 × traced | 0.64 × traced, 1.0 × no ground | Lighter and flatter at a grazing view, by up to a tenth of the brightness; nothing standing on it is hidden by its studs |
+
+- **Real geometry costs what is hidden nothing**: it writes no depth of its own, so behind walls nothing of it is shaded. In the open it saves a quarter, not more, because studs a few pixels across shade about two lanes for every pixel they cover (four from Design's high orbit, counted by rasterising the drawn tiles in software), and every lane still runs the lighting, the three shadow maps and the fade into the average. Its tiles are 8 studs square, in three levels by how wide a stud is on screen (the kit's stud from 12 pixels, a plain prism from 4, a box below), drawn only in view and where a stud is not yet averaged: about 410 thousand triangles from eye height, 1.6 million from the high orbit.
+- **Shadows seen from above are one baked read**: whether the sun reaches each point of one cell's plate, tops and bevels is worked out by the traced test each time the light turns, into a texture of one cell read nearest, which the geometry's plane and the normal map read instead of testing; it halved the plane's shader.
+- **The parallax search** steps a quarter of a stud at a time (up to twelve cells), halves the step it first passes under four times, and tests the sun by up to six steps starting just off the surface; coarser, its shadows speckle in the middle band.
+

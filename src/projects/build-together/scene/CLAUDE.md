@@ -49,6 +49,8 @@ The measurements and long reasoning behind the shadows and the ground are in `..
 - **The studs' shadows are the ground's own**, from each point's ray toward the sun, and every other shadow is looked up where the view's ray meets a drawn stud, never on the plate under it.
 - **Every stud takes its cell's paint the same way in all three**, from one texture round the camera that the world wraps round (`ground-paint.ts`), so nothing moves as the player does.
 
+**`?ground=` in the address draws the studs past the real ones another way, for comparing cost and look**: `split` (traced, the ring's depth in a pass before its look), `geometry` (real studs as instanced tiles out to where they are averaged, `ground-tiles.ts`), `parallax` and `normals` (a height map searched, or only its normals, `ground-relief.ts`), or `none`. What each costs and how each looks: `../docs/ground.md`.
+
 Each of these has traps that show as a ring, a speckle or a streak where the ways meet: `../docs/ground.md` has every one, with what the ground costs. The debug menu's ground hand-overs show where it hands over.
 
 ## The sky
