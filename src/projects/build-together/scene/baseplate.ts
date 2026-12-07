@@ -240,14 +240,27 @@ function enterStud(profile: StudProfile, o: Vec3Node, d: Vec3Node, after: number
       leave.assign(-NONE);
     });
   };
-  bound(new THREE.Vector3(0, 1, 0), top, -1);
-  bound(new THREE.Vector3(0, -1, 0), 0, -3);
-  for (let k = 0; k < sides; k++) {
-    const facing = corner + half * (2 * k + 1);
-    const out = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
-    bound(out, apothem, k);
-    bound(new THREE.Vector3(out.x, -lean, out.z), apothem - lean * shoulder, sides + k);
-  }
+  // The stud lies wholly inside the upright cylinder round its corners, from the plate to its top: a ray that passes
+  // that by enters by none of its planes, so they are tried only for a ray that comes near enough. The cylinder is a
+  // hair wider, so rounding never turns a ray that enters into one that passes by.
+  const dy = select(abs(d.y).lessThan(1e-9), float(1e-9), d.y);
+  const atPlate = o.y.negate().div(dy);
+  const atTop = float(top).sub(o.y).div(dy);
+  const from = max(min(atPlate, atTop), after).toVar();
+  const to = max(atPlate, atTop).toVar();
+  const closest = clamp(dot(o.xz, d.xz).negate().div(max(dot(d.xz, d.xz), 1e-12)), from, to);
+  const nearest = o.xz.add(d.xz.mul(closest));
+  const reach = radius * 1.01 + 1e-4;
+  If(from.lessThanEqual(to).and(dot(nearest, nearest).lessThanEqual(reach * reach)), () => {
+    bound(new THREE.Vector3(0, 1, 0), top, -1);
+    bound(new THREE.Vector3(0, -1, 0), 0, -3);
+    for (let k = 0; k < sides; k++) {
+      const facing = corner + half * (2 * k + 1);
+      const out = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
+      bound(out, apothem, k);
+      bound(new THREE.Vector3(out.x, -lean, out.z), apothem - lean * shoulder, sides + k);
+    }
+  });
 
   const best = float(NONE).toVar();
   const normal = vec3(0, 1, 0).toVar();
@@ -321,6 +334,21 @@ function sunlitNode(profile: StudProfile, point: Vec3Node, sun: Vec3Node) {
 }
 
 /**
+ * The most cells a ray's walk crosses, as a uniform. A limit the compiler can see lets it unroll the walk whole, and
+ * with each cell's planes tried only for a ray that comes near its stud, it does: a dozen copies of the stud's planes
+ * made the ground's shader three times its size in AMD's compiler.
+ */
+const cellLimits = new Map<number, THREE.Node<"int">>();
+function cellLimit(cells: number): THREE.Node<"int"> {
+  let limit = cellLimits.get(cells);
+  if (limit === undefined) {
+    limit = uniform(cells, "int");
+    cellLimits.set(cells, limit);
+  }
+  return limit;
+}
+
+/**
  * The first drawn stud a ray `d` (pointing down) that would meet the bare ground at `ground` enters, as
  * `stud-field.ts` measures it: whether it enters one, the normal and shade there, and the point it sees (the stud's,
  * or the plate's between them).
@@ -340,7 +368,7 @@ function firstStud(profile: StudProfile, ground: Vec3Node, d: Vec3Node, groundSh
   const seen = vec3(0, 1, 0).toVar();
   const seenShade = float(groundShade).toVar();
   const point = ground.toVar();
-  Loop(cells, () => {
+  Loop({ start: int(0), end: cellLimit(cells), type: "int", condition: "<" }, () => {
     const hit = enterStud(profile, from.sub(studAt(at)), d, 0);
     If(hit.t.lessThanEqual(span), () => {
       entered.assign(1);
