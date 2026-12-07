@@ -25,6 +25,7 @@ import { FIELD_OF_VIEW, REFOCUS, viewFocus } from "../world/view";
 import { hasStyle, isMoveChange, isPaintChange, isRestyleChange } from "../world/world";
 import { MATERIALS } from "../building/material";
 import { Baseplate, groundMethod } from "./baseplate";
+import { BuildField } from "./build-field";
 import { BrushOutline } from "./brush-outline";
 import { ChunkOutlines } from "./chunk-outlines";
 import { GroundPaint } from "./ground-paint";
@@ -235,7 +236,14 @@ async function build(
   const pieceGlow = new PieceGlow(kit);
   const groundPaint = new GroundPaint();
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
-  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps, groundMethod(window.location.search));
+  const method = groundMethod(window.location.search);
+  // With the fog ground, how far the land is from anything built: every brick and every stroke of paint.
+  const built = method === "fog" ? new BuildField() : null;
+  if (built !== null) {
+    for (const key of session.world.heldChunks()) built.paint(key, session.world.groundOf(key));
+    for (const brick of session.world.bricks()) built.set(brick);
+  }
+  const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps, method, built);
   stage.onLightTurn(() => baseplate.bake(stage.renderer));
   stage.onTints((tinted) => baseplate.tint(tinted));
   const brushOutline = new BrushOutline();
@@ -306,6 +314,11 @@ async function build(
   lightOn(useGraphics.getState().glowLight);
   const unsubscribeBricks = session.onBricks((diff) => {
     for (const key of diff.painted) groundPaint.setChunk(key, session.world.groundOf(key));
+    if (built !== null) {
+      for (const key of [...diff.painted, ...diff.dropped]) built.paint(key, session.world.groundOf(key));
+      for (const brick of diff.removed) built.remove(brick.id);
+      for (const brick of diff.added) built.set(brick);
+    }
     // A brick both removed and added changed where it stands: it is redrawn there, never gone for a moment.
     const redrawn = new Set(diff.added.map((brick) => brick.id));
     for (const brick of diff.removed) if (!redrawn.has(brick.id)) layer.remove(brick.id);
@@ -818,6 +831,8 @@ async function build(
       session.setFocus(studs, viewDistance);
       baseplate.hold(studs);
     }
+    built?.update(studs, dt);
+    baseplate.surround(focus, stage.lighting.lighting.horizon);
     baseplate.follow(camera);
     if (chunkOutlines.shown) {
       chunkOutlines.update({ held: session.world.heldChunks(), loading: new Set(session.world.loadingChunks()), focus: focusedAt, viewDistance: heldOut });
@@ -879,7 +894,9 @@ async function build(
   stage.camera.position.copy(eye);
   stage.camera.lookAt(0, 0.5, -5);
   stage.camera.updateMatrixWorld();
+  baseplate.surround({ x: 0, z: 0 }, stage.lighting.lighting.horizon);
   baseplate.follow(stage.camera);
+  baseplate.standIn();
   await stage.renderer.init();
   baseplate.bake(stage.renderer);
   // The lamp-lit materials are built too, as lamp light may reach the ground or any region's bricks at any moment.
@@ -1000,6 +1017,7 @@ async function build(
       chunkOutlines.dispose();
       baseplate.dispose();
       groundPaint.dispose();
+      built?.dispose();
       stage.dispose();
       kit.dispose();
     },

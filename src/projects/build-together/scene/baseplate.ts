@@ -7,6 +7,7 @@ import {
   Loop,
   abs,
   atan,
+  attribute,
   cameraFar,
   cameraNear,
   cameraPosition,
@@ -33,6 +34,7 @@ import {
   modelWorldMatrix,
   normalGeometry,
   normalize,
+  output,
   positionLocal,
   positionWorld,
   property,
@@ -57,7 +59,10 @@ import { GROUND_REACH } from "../world/view";
 import type { BrickKit } from "./brick-kit";
 import { RING, type GroundPaint } from "./ground-paint";
 import type { LampLight } from "./lamp-light";
-import { StudTiles } from "./ground-tiles";
+import { BOX_AT, BOX_FROM, FogTiles, PRISM_AT, PRISM_FROM, StudTiles, fogStudLevels } from "./ground-tiles";
+import { GroundFog, fogSettings } from "./ground-fog";
+import type { BuildField } from "./build-field";
+import type { Rgb } from "./time-of-day";
 import { SunOverCell, heightMap, normalsTracer, parallaxTracer } from "./ground-relief";
 
 /**
@@ -116,6 +121,11 @@ const OVERLAP = STUD / 4;
 /** A stud this many pixels across on screen (by its area) is drawn; this few, only its average. */
 const DRAWN_PIXELS = 8;
 const AVERAGE_PIXELS = 2;
+/**
+ * With the fog, a stud this many pixels across on screen (by its area) is drawn; this few, only its average. Real
+ * studs a few pixels across shade four lanes for every pixel they cover, so the fog's give way sooner than drawn ones.
+ */
+const FOG_PIXELS = [16, 6] as const;
 /** The most cells a pixel's ray crosses through the studs' height: enough for any view still drawn rather than averaged. */
 const MOST_CELLS = 12;
 /** Rays a pixel takes for each stud its footprint stretches over along the view, and the most it takes. */
@@ -616,10 +626,11 @@ function depthsOf(ground: Vec3Node, at: Vec3Node) {
  * How the ground's studs past the real ones are drawn, chosen by `?ground=` in the address, for comparing cost and
  * look: traced through their planes (the game's own), the same with the ring's depth worked out in a pass before its
  * look (`split`), real geometry out to where they are averaged (`geometry`), a coarse parallax search of their height
- * (`parallax`), a normal map on the flat plate (`normals`), or no ground at all (`none`).
+ * (`parallax`), a normal map on the flat plate (`normals`), real studs only near what is built and round the player
+ * and a flat plate hazing into the sky elsewhere (`fog`, `ground-fog.ts`), or no ground at all (`none`).
  */
-export type GroundMethod = "traced" | "split" | "geometry" | "parallax" | "normals" | "none";
-const METHODS: readonly GroundMethod[] = ["traced", "split", "geometry", "parallax", "normals", "none"];
+export type GroundMethod = "traced" | "split" | "geometry" | "parallax" | "normals" | "fog" | "none";
+const METHODS: readonly GroundMethod[] = ["traced", "split", "geometry", "parallax", "normals", "fog", "none"];
 export function groundMethod(search: string): GroundMethod {
   const asked = new URLSearchParams(search).get("ground");
   return METHODS.find((method) => method === asked) ?? "traced";
@@ -661,15 +672,18 @@ function plateTracer(field: Field, sun: SunOverCell): Tracer {
   };
 }
 
-/** A real stud's own surface where the pixel is, lit as the field is, with no shadow of its neighbours, as the near real studs have none. */
-function surfaceTracer(field: Field): Tracer {
+/**
+ * A real stud's own surface where the pixel is, lit as the field is, with no shadow of its neighbours, as the near
+ * real studs have none. Its normal is the model's (`normal`, the geometry's own unless given).
+ */
+function surfaceTracer(field: Field, normal: Vec3Node = normalGeometry): Tracer {
   return {
     standsUp: false,
     first: null,
     trace: () => {
       const point = positionWorld.sub(modelPosition).toVar();
       // The tiles only move their studs, never turn them: the model's own normal is the world's.
-      const n = normalize(normalGeometry).toVar();
+      const n = normalize(normal).toVar();
       const lit = max(dot(n, field.light.direction), 0);
       return { seen: vec3(n.y.mul(0.5).add(0.5), lit, uv().y), point, entered: float(1) };
     },
@@ -751,6 +765,11 @@ export class Baseplate {
   /** With `geometry`, the studs as real geometry, their materials, and the height of what is drawn into, in pixels. */
   private readonly tiles: StudTiles | null = null;
   private readonly tileMaterials: Record<"plain" | "lamplit", Record<"tinted" | "untinted", THREE.MeshStandardNodeMaterial>> | null = null;
+  /** With `fog`, how far the land is from what is built and the focus, its studs, and what it is fogged round. */
+  private readonly fog: GroundFog | null = null;
+  private readonly fogTiles: FogTiles | null = null;
+  private readonly focusAt = { x: 0, z: 0 };
+  private horizon: Rgb = { r: 1, g: 1, b: 1 };
   private drawnHeight = 1440;
   /** With `geometry` and `normals`, where the sun reaches the field seen from above, baked each time the light turns. */
   private readonly sunOverCell: SunOverCell | null = null;
@@ -794,6 +813,7 @@ export class Baseplate {
     toSun: THREE.Vector3,
     lamps: LampLight,
     private readonly method: GroundMethod = "traced",
+    built: BuildField | null = null,
   ) {
     const { stud, column, groundShade } = studOfPlate(kit.geometry("plate-1x1"));
     const colormap = kit.material.map;
@@ -811,12 +831,14 @@ export class Baseplate {
     const field: Field = { profile, planes, light: this.lightRay, groundShade };
     const sun = this.lightRay.direction;
     const traced = tracedTracer(field);
-    const heights = method === "parallax" || method === "normals" || method === "geometry" ? heightMap(profile) : null;
+    const heights = method === "parallax" || method === "normals" || method === "geometry" || method === "fog" ? heightMap(profile) : null;
     this.sunOverCell = heights !== null && method !== "parallax" ? new SunOverCell(field, heights) : null;
     const sunOver = this.sunOverCell;
     // What draws the studs past the real ones, and what works out their average (always the studs as they are drawn).
-    const tracer = heights === null || method === "geometry" ? traced : method === "parallax" ? parallaxTracer(field, heights) : normalsTracer(field, heights, need(sunOver));
-    const plane = method === "geometry" ? plateTracer(field, need(sunOver)) : tracer;
+    const tracer = heights === null || method === "geometry" || method === "fog" ? traced : method === "parallax" ? parallaxTracer(field, heights) : normalsTracer(field, heights, need(sunOver));
+    const plane = method === "geometry" || method === "fog" ? plateTracer(field, need(sunOver)) : tracer;
+    this.fog = method === "fog" ? new GroundFog(fogSettings(location.search), need(built), this.ring) : null;
+    const fog = this.fog;
 
     // ---- The real studs ----------------------------------------------------------------
 
@@ -912,7 +934,7 @@ export class Baseplate {
      * before it hides it, so the near disc, where every stud it draws has a real one standing over it, keeps the
      * plane's own depth.
      */
-    const groundMaterial = (drawing: Tracer, writesDepth: boolean, onStuds = false, gated = false) => (lamplit: boolean, tinted: boolean) => {
+    const groundMaterial = (drawing: Tracer, writesDepth: boolean, onStuds = false, gated = false, fogged: GroundFog | null = null) => (lamplit: boolean, tinted: boolean) => {
       // What each pixel shows, as light adds it up: how far its normal faces the sky (as a normal's height), how much
       // of the sun it takes against what that normal would take, and its shade.
       const look = property("vec3", "studLook");
@@ -936,6 +958,8 @@ export class Baseplate {
         });
       }
       const work = property("vec4", "groundWork");
+      // With the fog, how far the haze has taken the pixel.
+      const hazed = property("float", "groundHaze");
       material.colorNode = Fn(() => {
         if (COUNTING) tally = { steps: float(0).toVar(), sun: float(0).toVar() };
         // Everything in the ground's own space, which follows the camera: small numbers, exact anywhere in a world.
@@ -948,7 +972,14 @@ export class Baseplate {
         ).toVar();
         const toGround = normalize(ground.sub(cameraPosition.sub(modelPosition))).toVar();
         const { stretch, short, perPixel } = footprint(ground.xz);
-        const averaged = smoothstep(1 / DRAWN_PIXELS, 1 / AVERAGE_PIXELS, perPixel).toVar();
+        const [drawnPixels, averagePixels] = fogged === null ? [DRAWN_PIXELS, AVERAGE_PIXELS] : FOG_PIXELS;
+        const averaged = smoothstep(1 / drawnPixels, 1 / averagePixels, perPixel).toVar();
+        if (fogged !== null) {
+          // Where no stud stands, or one sinks, the land is the field's average, as it is where studs are too small to draw.
+          const here = fogged.at(ground.xz);
+          averaged.assign(max(averaged, float(1).sub(here.standing)));
+          hazed.assign(here.haze);
+        }
 
         const sine = clamp(toGround.y.negate(), LOWEST_SINE, 1);
         const across = fract(atan(toGround.z, toGround.x).div(2 * Math.PI)).add(0.5 / TABLE_ACROSS);
@@ -965,7 +996,8 @@ export class Baseplate {
 
         // Seen at a slant, a pixel stretches over several studs along the view: it takes several rays spread along
         // that stretch, as many as keep each a fraction of a stud from the next, so the rows don't shimmer.
-        const taps = (onStuds ? float(1) : clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS)).toVar();
+        // On a real stud, and on the plate between the fog's real studs, which casts no row of studs to shimmer, one.
+        const taps = (onStuds || fogged !== null ? float(1) : clamp(ceil(length(stretch).div(STUD).mul(TAPS_A_STUD)), 1, MOST_TAPS)).toVar();
         const spread = (i: THREE.Node<"int">) => ground.add(vec3(stretch.x, 0, stretch.y).mul(float(i).add(0.5).div(taps).sub(0.5)));
         const color = vec3(0, 0, 0).toVar();
         If(averaged.greaterThan(0), () => {
@@ -1021,6 +1053,8 @@ export class Baseplate {
         return texture(colormap, vec2(column, shade)).rgb.mul(color);
       })();
       if (COUNTING) material.outputNode = work;
+      // The haze over everything the ground's light makes of it, before the tone mapping, as the sky's colour is.
+      else if (fogged !== null) material.outputNode = vec4(mix(output.rgb, fogged.hazeColor, hazed), output.a);
       material.normalNode = Fn(() => {
         const height = look.x;
         const level = sqrt(max(float(0), float(1).sub(height.mul(height))));
@@ -1035,8 +1069,8 @@ export class Baseplate {
       return material;
     };
     this.materials = {
-      near: variants(groundMaterial(plane, false)),
-      ground: variants(groundMaterial(plane, plane.standsUp && method !== "split", false, method === "split")),
+      near: variants(groundMaterial(plane, false, false, false, fog)),
+      ground: variants(groundMaterial(plane, plane.standsUp && method !== "split", false, method === "split", fog)),
       studs,
     };
 
@@ -1063,6 +1097,49 @@ export class Baseplate {
       this.tileMaterials = variants(groundMaterial(surfaceTracer(field), false, true));
       this.tiles = new StudTiles(stud, profile, column, this.tileMaterials.plain.tinted);
       this.object.add(this.near, this.ground, this.tiles.object);
+    } else if (fog !== null) {
+      const tiles = new FogTiles(fogStudLevels(stud, profile, column), profile);
+      // Each stud reshapes from the kit's toward the box by its own width on screen, and sinks where it no longer stands.
+      const middleOf = (p: Vec3Node) => floor(p.xz.div(STUD)).add(0.5).mul(STUD);
+      const wideAt = (middle: THREE.Node<"vec2">) => tiles.focal.div(length(vec3(middle.x, 0, middle.y).sub(cameraPosition.sub(modelPosition))));
+      const toBox = (wide: FloatNode) => float(1).sub(smoothstep(BOX_AT, BOX_FROM, wide));
+      // A stud sinks where the land no longer stands studs, and where it is too small to draw, as the plane fades to
+      // the field's average: by a pixel's footprint on the ground at its middle, as the plane measures it there.
+      const smallness = (middle: THREE.Node<"vec2">) => {
+        const eye = cameraPosition.sub(modelPosition);
+        const toward = vec3(middle.x, 0, middle.y).sub(eye).toVar();
+        const distance = length(toward).toVar();
+        const along = max(dot(toward, tiles.forward).div(distance), 0.01);
+        const area = along.mul(along).mul(along).mul(distance.mul(distance).mul(distance)).div(tiles.pixels.mul(tiles.pixels).mul(max(eye.y, 0.05)));
+        return smoothstep(1 / FOG_PIXELS[0], 1 / FOG_PIXELS[1], sqrt(area).div(STUD));
+      };
+      const shape = Fn(() => {
+        const middle = middleOf(positionLocal).toVar();
+        const wide = wideAt(middle).toVar();
+        const toPrism = float(1).sub(smoothstep(PRISM_AT, PRISM_FROM, wide));
+        const sink = max(float(1).sub(fog.at(middle).standing), smallness(middle)).mul(SINK_DEPTH);
+        return positionLocal.add(attribute("studPrism", "vec3").mul(toPrism)).add(attribute("studBox", "vec3").mul(toBox(wide))).sub(vec3(0, sink, 0));
+      })();
+      const at = positionWorld.sub(modelPosition);
+      const normal = mix(normalGeometry, attribute("studBoxNormal", "vec3"), toBox(wideAt(middleOf(at))));
+      // Drawn as the kit's stud is, in the bricks' light, as the traced ground's near real studs are: its colour
+      // map times its cell's paint, under the haze of where it stands.
+      this.tileMaterials = variants((lamplit, tinted) => {
+        const material = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.FrontSide });
+        if (!tinted) takesNoTint(material);
+        material.positionNode = shape;
+        material.normalNode = transformNormalToView(normalize(normal));
+        material.colorNode = Fn(() => {
+          uncounted();
+          return texture(colormap, uv()).rgb.mul(painted.cell(floor(at.xz.div(STUD))));
+        })();
+        if (lamplit) material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(at.xz, this.ring, this.held));
+        if (!COUNTING) material.outputNode = vec4(mix(output.rgb, fog.hazeColor, fog.at(middleOf(at)).haze), output.a);
+        return material;
+      });
+      tiles.material = this.tileMaterials.plain.tinted;
+      this.fogTiles = tiles;
+      this.object.add(this.near, this.ground, tiles.object);
     } else if (method !== "none") {
       this.object.add(this.near, this.ground, this.studs);
     }
@@ -1087,6 +1164,7 @@ export class Baseplate {
     this.ground.material = this.groundDepth === null ? this.materials.ground[lit][tint] : [this.groundDepth, this.materials.ground[lit][tint]];
     this.studs.material = this.materials.studs[lit][tint];
     if (this.tiles !== null && this.tileMaterials !== null) this.tiles.material = this.tileMaterials[lit][tint];
+    if (this.fogTiles !== null && this.tileMaterials !== null) this.fogTiles.material = this.tileMaterials[lit][tint];
   }
 
   /** Works out the field's average look from every direction: before the ground is first drawn, and whenever the sun turns. */
@@ -1139,6 +1217,18 @@ export class Baseplate {
     this.heldCell.set(Math.floor(focus.x), Math.floor(focus.z));
   }
 
+  /** With the fog, where its focus is (the feet in Play, what the camera orbits in Design) and the sky's colour at the horizon, for the next `follow`. */
+  surround(focus: { x: number; z: number }, horizon: Rgb): void {
+    this.focusAt.x = focus.x;
+    this.focusAt.z = focus.z;
+    this.horizon = horizon;
+  }
+
+  /** With the fog, draws a tile of every level of studs, so each is compiled before the first frame; the next `follow` chooses them afresh. */
+  standIn(): void {
+    this.fogTiles?.standIn();
+  }
+
   /** Follows the camera by whole studs, drawing only the studs near enough to stand. */
   follow(camera: THREE.Camera): void {
     const at = camera.position;
@@ -1170,6 +1260,11 @@ export class Baseplate {
     this.studs.visible = count > 0;
     this.tiles?.place(x, z);
     if (this.tiles !== null && camera instanceof THREE.PerspectiveCamera) this.tiles.update(camera, cellX, cellZ, this.drawnHeight, 1 / AVERAGE_PIXELS);
+    if (this.fog !== null && this.fogTiles !== null) {
+      this.fog.update(cellX, cellZ, this.focusAt, this.horizon);
+      this.fogTiles.place(x, z);
+      if (camera instanceof THREE.PerspectiveCamera) this.fogTiles.update(camera, cellX, cellZ, this.drawnHeight, 1 / FOG_PIXELS[1], this.fog.wanted);
+    }
   }
 
   dispose(): void {
@@ -1181,6 +1276,7 @@ export class Baseplate {
     for (const piece of Object.values(this.materials)) for (const lit of Object.values(piece)) for (const material of Object.values(lit)) material.dispose();
     if (this.tileMaterials !== null) for (const lit of Object.values(this.tileMaterials)) for (const material of Object.values(lit)) material.dispose();
     this.tiles?.dispose();
+    this.fogTiles?.dispose();
     this.groundDepth?.dispose();
     this.sunOverCell?.dispose();
     this.table.dispose();

@@ -51,6 +51,13 @@ The measurements and long reasoning behind the shadows and the ground are in `..
 
 **`?ground=` in the address draws the studs past the real ones another way, for comparing cost and look**: `split` (traced, the ring's depth in a pass before its look), `geometry` (real studs as instanced tiles out to where they are averaged, `ground-tiles.ts`), `parallax` and `normals` (a height map searched, or only its normals, `ground-relief.ts`), or `none`. What each costs and how each looks: `../docs/ground.md`.
 
+**`?ground=fog` is the ground as a fog of war**: real studs only where the land is built on and round the focus, a flat plate everywhere else in the colour the far band averages to, and a haze over the land by how far it lies from anything built, meeting the sky at the horizon in the sky's own colour. Its reach is set in studs in the address (`?fog=close|settled|open`, or `?studReach=`, `?footRadius=`, `?hazeStart=`, `?hazeEnd=`; `ground-fog.ts`), how far each cell lies from anything built is a field the CPU keeps (`build-field.ts`), and its studs are real tiles whose levels reshape into one another (`ground-tiles.ts`). Its rules:
+
+- **Nothing switches where it can be seen.** A stud sinks (by how far it stands from what is built or the focus, and by its footprint on screen) while the plate under it fades to the average; a tile changes level only once every stud in it has reshaped into the next level, so the swap moves at most single edge pixels; the field eases toward a change, so studs rise round a new brick and the haze draws back from it.
+- **The ground writes no depth of its own and is drawn after everything solid**, so what bricks hide costs nothing; its studs, real geometry, hide a brick's foot as real studs do.
+- **The haze is mixed in before tone mapping, as the sky's colour is**, so at the horizon the two are one colour. The sky's material asks for no tone mapping, but the renderer applies it to the sky all the same; if that ever changes, the haze must follow it.
+- **The focus counts as built for the haze**, or a player in an empty world would stand in sky-coloured fog.
+
 Each of these has traps that show as a ring, a speckle or a streak where the ways meet: `../docs/ground.md` has every one, with what the ground costs. The debug menu's ground hand-overs show where it hands over.
 
 ## The sky

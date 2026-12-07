@@ -58,3 +58,34 @@ The studs past the real ones can be drawn four other ways (`?ground=`), each bui
 - **Shadows seen from above are one baked read**: whether the sun reaches each point of one cell's plate, tops and bevels is worked out by the traced test each time the light turns, into a texture of one cell read nearest, which the geometry's plane and the normal map read instead of testing; it halved the plane's shader.
 - **The parallax search** steps a quarter of a stud at a time (up to twelve cells), halves the step it first passes under four times, and tests the sun by up to six steps starting just off the surface; coarser, its shadows speckle in the middle band.
 
+## The fog ground
+
+`?ground=fog` draws the ground as a fog of war: studs matter where the player builds, and land nobody has built on reads as quiet and unexplored. Its reach is set in studs (`ground-fog.ts`), and three presets are settled for the owner to choose from:
+
+| Preset | Studs round what is built | Studs round the focus | Haze from what is built |
+|---|---|---|---|
+| `close` | 8 | 6 | 16 to 72 |
+| `settled` (the default) | 14 | 8 | 28 to 128 |
+| `open` | 24 | 12 | 56 to 240 |
+
+- **Real studs where the land is built on.** Within the reach of any brick's column or any painted cell, and round the focus (the feet in Play, what the camera orbits in Design), the studs are real geometry: tiles of 8 studs square, drawn only in view and where some stud stands and is still big enough to draw. Each sinks over the last third of its reach, and sinks too as its footprint on screen shrinks from 16 pixels to 6 (by area, as the plane measures its own: sooner than the traced studs fade, since real studs a few pixels across shade four lanes for every pixel they cover), while the plate under it fades into the field's average by the same measures; so the cost is capped by how far a stud can be from the camera and still be drawn, however big the world is.
+- **Everywhere else a flat plate in the field's average from the view's direction**, the table the far band of the traced ground reads, so flat land is as bright as studded land seen from there. Between real studs the plate takes the studs' shadows from the one baked cell, as the geometry comparison's plane does, in one read: the studs above it are real, so nothing in it needs spreading along the view.
+- **The haze** takes the land from `hazeStart` to `hazeEnd` studs from the nearest thing built, or from the focus, into the sky's colour at its horizon; past the field's square (every chunk held lies inside it) the land counts as far from everything, so at the horizon the ground is the sky's colour and the two meet with no line. From eye height the haze lies in the last few degrees under the horizon; from Design's orbit it is the land round the builds giving way to the sky.
+- **How far each cell lies from anything built** is a field the CPU keeps (`build-field.ts`): a texel for every 4 × 4 cells over the paint's square (256 texels across), a chamfer distance between texels' middles worked out again whenever a brick or a stroke of paint changes or the square's centre moves (it moves 64 cells at a time), two passes over 65,536 texels. What the GPU reads eases toward it, closing most of the way in a fifth of a second, so studs rise round a new brick and the haze draws back from it, as the first chunks arrive too. The tiles are chosen from what is shown, so no stud stands where the GPU would have it sunk.
+- **Tiles change level unseen.** A tile is the kit's stud, a plain prism or a box, by how wide its nearest stud is on screen, as in the geometry comparison; but here each stud reshapes vertex by vertex by its own width (the kit's shoulder rising to its top and its top widening, from 16 pixels to 12; the prism's corners sliding onto a square box of the same area, from 6 to 4), and a tile takes a simpler level only once every stud in it has finished becoming it. The swap then changes no shape, only how it is cut into triangles: drawn at its chosen levels against every tile drawn as the kit's stud reshaped, a frame differs in single pixels along small studs' edges (1,707 of 5 million pixels by more than 8 levels from the high orbit over the big world, 58 from 14 units up), where the geometry comparison's levels swapped whole tiles of studs at once, the rectangles seen in motion.
+- **Hidden ground costs nothing.** Neither the plate nor the studs write a depth of their own, and both are drawn after everything solid, so what bricks hide is rejected before it is shaded; the studs, real geometry, hide a brick's foot as real studs do.
+- **A stud is drawn as the kit's**: the bricks' matte material, its colour map times its cell's paint, lit by the sun, the sky and the lamps and taking every shadow, under the haze of where it stands. The plate takes the lamps' light and the light through glass as the other ways do.
+- **Proving no tile swaps where it shows**: `?fogLevels=kit` draws every tile as the kit's stud, reshaped as far as each stud's width says; a still against the same pose without it differs only along small studs' edges.
+
+What it costs, measured as the comparison above was (the frame's GPU time, every pass timestamped, each page alone, two rounds in opposite orders, traced against itself 0.88 to 1.08), on the small bench and on a big world built for it (sixty-odd huts spread 400 studs across, a flat build 64 studs square, tall towers far off):
+
+| | Against traced | Against no ground |
+|---|---|---|
+| Bench, eye height across open ground | 0.65 × | 2.7 × |
+| Bench, inside facing a wall | 0.67 × | 1.1 × |
+| Big world, eye height among the huts | 0.61 × | 1.8 × |
+| Big world, standing on the flat build | 0.69 × | 1.9 × |
+| Big world, Design's high orbit | 0.66 × | 3.2 × |
+
+- **The flat plate is the floor**: with no studs anywhere, it is about 1.6 to 2 × no ground across the open, and that is the cost of lighting a surface over the whole lower screen (the sun's three shadow maps, the sky, the lamps' and the glass's light where they reach), whatever is drawn on it.
+- **The studs are the rest**: the ring round the feet at eye height adds about a millisecond, and the high orbit over the big world, with studs round dozens of builds, three to four (384 prism and 170 box tiles, 970 thousand triangles). Drawing them down to 2 pixels instead of 6 cost a fifth more there, which is why they give way at 6.
