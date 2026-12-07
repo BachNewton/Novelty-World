@@ -237,6 +237,7 @@ async function build(
   for (const key of session.world.heldChunks()) groundPaint.setChunk(key, session.world.groundOf(key));
   const baseplate = new Baseplate(kit, groundPaint, stage.lightDirection, lamps);
   stage.onLightTurn(() => baseplate.bake(stage.renderer));
+  stage.onTints((tinted) => baseplate.tint(tinted));
   const brushOutline = new BrushOutline();
   const chunkOutlines = new ChunkOutlines();
   const players = new RemotePlayers(kit, characters);
@@ -887,9 +888,15 @@ async function build(
     lamps.standIn(region);
     layer.light(region, true);
   }
-  baseplate.light(true);
-  await stage.renderer.compileAsync(stage.scene, stage.camera);
-  baseplate.light(false);
+  // So are the ground's tinted and untinted ones, since a shadow box may take up or let go of a tint map at any
+  // moment; it starts untinted, as the stage does.
+  for (const lamplit of [true, false]) {
+    baseplate.light(lamplit);
+    for (const tinted of [true, false]) {
+      baseplate.tint(tinted);
+      await stage.renderer.compileAsync(stage.scene, stage.camera);
+    }
+  }
   for (const region of standInRegions) layer.light(region, lamps.lights(region));
   lamps.standIn(null);
   await stage.start();

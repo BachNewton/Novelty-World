@@ -98,6 +98,11 @@ class TintShadow extends THREE.ShadowNode {
     this.pass.outputNode = vec4(select(frontFacing, vec3(1), diffuseColor.rgb), depth);
   }
 
+  /** Whether the map is held and drawn this frame. */
+  get held(): boolean {
+    return this.on.value;
+  }
+
   getShadowMaterial(): THREE.NodeMaterial {
     return this.pass;
   }
@@ -223,6 +228,11 @@ export class CascadedShadow extends THREE.ShadowBaseNode {
     // read for anything else, as its shadow is this node, so it counts the tint maps' resizes, before the frame that
     // first draws one.
     if (resized) this.sun.shadow.mapSize.x += 1;
+  }
+
+  /** Whether any box holds a tint map: until one does, no material needs to read one. */
+  tinted(): boolean {
+    return this.tints.some((tint) => tint.held);
   }
 
   setup(builder: THREE.NodeBuilder): THREE.Node {

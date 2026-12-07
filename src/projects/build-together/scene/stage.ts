@@ -140,6 +140,8 @@ export class Stage {
   private lit: { moment: Moment; lighting: Lighting; turns: number };
   private readonly resize: ResizeObserver;
   private readonly everyFrame: (() => void)[] = [];
+  private readonly tintsChanged: ((tinted: boolean) => void)[] = [];
+  private tinted = false;
   private frameCount = 0;
   /** The shadow passes' share of what the frame drew: counted as the frame draws, and the last frame's. */
   private shadowDrawing: Drawn = { calls: 0, triangles: 0 };
@@ -241,6 +243,15 @@ export class Stage {
     this.lightTurns.push(turned);
   }
 
+  /**
+   * Runs whenever a tint map is first held or the last is let go (`tinted`, whether any is held now), before the frame
+   * it changes in is drawn, and once as it is asked for.
+   */
+  onTints(changed: (tinted: boolean) => void): void {
+    this.tintsChanged.push(changed);
+    changed(this.tinted);
+  }
+
   /** Runs every frame, before the frame is drawn. */
   onFrame(update: () => void): void {
     this.everyFrame.push(update);
@@ -338,6 +349,10 @@ export class Stage {
       box.target.updateMatrixWorld();
     }
     this.shadows.keepTints(this.colouredShadows ? this.seeThrough : [], performance.now());
+    if (this.shadows.tinted() !== this.tinted) {
+      this.tinted = !this.tinted;
+      for (const told of this.tintsChanged) told(this.tinted);
+    }
     const outlines = this.boxOutlines;
     if (outlines !== null) this.shadowBoxes.forEach((box, i) => outlineOnGround(box, outlines[i], this.lightFrame));
     if (this.sunDirection !== null) {

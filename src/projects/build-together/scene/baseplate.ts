@@ -51,6 +51,7 @@ import {
 import { PLATE, STUD } from "../building/grid";
 import { measureStud, shadowsReachTheNextCellAtMost, type RingNormal, type StudProfile } from "./stud-field";
 import { LOWEST_LIGHT } from "./time-of-day";
+import { takesNoTint } from "./cascades";
 import { GROUND_REACH } from "../world/view";
 import type { BrickKit } from "./brick-kit";
 import { RING, type GroundPaint } from "./ground-paint";
@@ -582,6 +583,12 @@ function depthsOf(ground: Vec3Node, at: Vec3Node) {
   return { eye, of, pixel: of(at).toVar(), plane, planeSpan: abs(dFdx(plane)).add(abs(dFdy(plane))).mul(0.5).toVar() };
 }
 
+/** A material made in each of its variants: plain or lamp-lit, and taking light through see-through bricks or not. */
+function variants<M>(made: (lamplit: boolean, tinted: boolean) => M): Record<"plain" | "lamplit", Record<"tinted" | "untinted", M>> {
+  const both = (lamplit: boolean) => ({ tinted: made(lamplit, true), untinted: made(lamplit, false) });
+  return { plain: both(false), lamplit: both(true) };
+}
+
 export class Baseplate {
   readonly object = new THREE.Group();
   private readonly studs: THREE.InstancedMesh;
@@ -589,10 +596,13 @@ export class Baseplate {
   private readonly near: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
   private readonly ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
   /**
-   * Each piece's material, plain and lamp-lit: the ground is drawn in the lamp-lit ones only while lamp light reaches
-   * any of it (`light`), so lamp light costs it nothing while no lamp is near.
+   * Each piece's material, plain and lamp-lit, and taking light through see-through bricks or not: the ground is drawn
+   * in the lamp-lit ones only while lamp light reaches any of it (`light`), and in the tinted ones only while a shadow
+   * box holds a tint map (`tint`), so neither costs it anything while no lamp, or no glass, is near.
    */
-  private readonly materials: Record<"near" | "ground" | "studs", Record<"plain" | "lamplit", THREE.MeshStandardNodeMaterial>>;
+  private readonly materials: Record<"near" | "ground" | "studs", Record<"plain" | "lamplit", Record<"tinted" | "untinted", THREE.MeshStandardNodeMaterial>>>;
+  private lamplit = false;
+  private tinted = true;
   /** Where the near ground ends, as `follow` last put it, and its bounds. */
   private nearRadius = -1;
   private readonly nearBounds = new THREE.Sphere();
@@ -643,8 +653,9 @@ export class Baseplate {
     const middle = modelWorldMatrix.mul(vec4(cell.x, 0, cell.y, 1)).xyz;
     const sunk = smoothstep(SINK_FROM, SINK_TO, middle.sub(cameraPosition).length()).mul(SINK_DEPTH);
     const painted = paintReader(paint, this.ring, this.held);
-    const studMaterial = (lamplit: boolean) => {
+    const studMaterial = (lamplit: boolean, tinted: boolean) => {
       const material = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.FrontSide });
+      if (!tinted) takesNoTint(material);
       material.positionNode = positionLocal.sub(vec3(0, sunk, 0));
       material.colorNode = studColor;
       // The lamps' light adds as the other lights do: the stud's own colour times it.
@@ -669,11 +680,11 @@ export class Baseplate {
       });
       return texture(colormap, uv()).rgb.mul(painted.cell(cell));
     })();
-    const studs = { plain: studMaterial(false), lamplit: studMaterial(true) };
+    const studs = variants(studMaterial);
 
     const cells = cellsWithin(SINK_TO / STUD + 1);
     this.distances = cells.map((c) => c.distance);
-    this.studs = new THREE.InstancedMesh(stud, studs.plain, cells.length);
+    this.studs = new THREE.InstancedMesh(stud, studs.plain.tinted, cells.length);
     const matrix = new THREE.Matrix4();
     cells.forEach((c, i) => this.studs.setMatrixAt(i, matrix.makeTranslation(c.x, 0, c.z)));
     this.studs.instanceMatrix.needsUpdate = true;
@@ -724,7 +735,7 @@ export class Baseplate {
      * before it hides it, so the near disc, where every stud it draws has a real one standing over it, keeps the
      * plane's own depth.
      */
-    const groundMaterial = (writesDepth: boolean, lamplit: boolean) => {
+    const groundMaterial = (writesDepth: boolean) => (lamplit: boolean, tinted: boolean) => {
       // What each pixel shows, as light adds it up: how far its normal faces the sky (as a normal's height), how much
       // of the sun it takes against what that normal would take, and its shade.
       const look = property("vec3", "studLook");
@@ -733,6 +744,7 @@ export class Baseplate {
       // real stud, so its edge lies on a drawn stud where it lies on the real one.
       const seenAt = property("vec3", "studSeenAt");
       const material = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+      if (!tinted) takesNoTint(material);
       material.colorNode = Fn(() => {
         // Everything in the ground's own space, which follows the camera: small numbers, exact anywhere in a world.
         const ground = vec3(positionLocal.x, 0, positionLocal.z).toVar();
@@ -822,14 +834,14 @@ export class Baseplate {
       return material;
     };
     this.materials = {
-      near: { plain: groundMaterial(false, false), lamplit: groundMaterial(false, true) },
-      ground: { plain: groundMaterial(true, false), lamplit: groundMaterial(true, true) },
+      near: variants(groundMaterial(false)),
+      ground: variants(groundMaterial(true)),
       studs,
     };
 
-    this.near = new THREE.Mesh(discGeometry(), this.materials.near.plain);
+    this.near = new THREE.Mesh(discGeometry(), this.materials.near.plain.tinted);
     this.near.geometry.boundingSphere = this.nearBounds;
-    this.ground = new THREE.Mesh(ringGeometry(), this.materials.ground.plain);
+    this.ground = new THREE.Mesh(ringGeometry(), this.materials.ground.plain.tinted);
     for (const piece of [this.near, this.ground]) {
       piece.receiveShadow = true;
       // Drawn after everything solid, so its studs are worked out only where nothing stands in front of it (in the
@@ -842,10 +854,22 @@ export class Baseplate {
 
   /** Draws the ground lit by the lamps, while their light reaches any of it, or plain. */
   light(lamplit: boolean): void {
-    const which = lamplit ? "lamplit" : "plain";
-    this.near.material = this.materials.near[which];
-    this.ground.material = this.materials.ground[which];
-    this.studs.material = this.materials.studs[which];
+    this.lamplit = lamplit;
+    this.dress();
+  }
+
+  /** Draws the ground taking light through see-through bricks, while a shadow box holds a tint map, or not. */
+  tint(tinted: boolean): void {
+    this.tinted = tinted;
+    this.dress();
+  }
+
+  private dress(): void {
+    const lit = this.lamplit ? "lamplit" : "plain";
+    const tint = this.tinted ? "tinted" : "untinted";
+    this.near.material = this.materials.near[lit][tint];
+    this.ground.material = this.materials.ground[lit][tint];
+    this.studs.material = this.materials.studs[lit][tint];
   }
 
   /** Works out the field's average look from every direction: before the ground is first drawn, and whenever the sun turns. */
@@ -933,10 +957,7 @@ export class Baseplate {
     this.studs.geometry.dispose();
     this.studs.dispose();
     for (const piece of [this.near, this.ground]) piece.geometry.dispose();
-    for (const { plain, lamplit } of Object.values(this.materials)) {
-      plain.dispose();
-      lamplit.dispose();
-    }
+    for (const piece of Object.values(this.materials)) for (const lit of Object.values(piece)) for (const material of Object.values(lit)) material.dispose();
     this.table.dispose();
     this.bakingMaterial.dispose();
   }
