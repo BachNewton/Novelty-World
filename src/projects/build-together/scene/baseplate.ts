@@ -207,6 +207,102 @@ function footprint() {
 type Vec3Node = THREE.Node<"vec3">;
 type FloatNode = THREE.Node<"float">;
 
+/** A plane bounding the stud: its outward normal, its offset along it, and the face it is (`enterStud`'s `face`). */
+interface StudPlane {
+  n: THREE.Vector3;
+  c: number;
+  id: number;
+}
+
+/** The planes that bound the stud: its top, its base, and each side and each face of the bevel. */
+function studPlanes(profile: StudProfile): StudPlane[] {
+  const { sides, corner, radius, shoulder, top, topRadius } = profile;
+  const half = Math.PI / sides;
+  // How far each side's middle stands from the axis, and how far in the bevel's faces come for each unit up.
+  const apothem = radius * Math.cos(half);
+  const lean = ((topRadius - radius) * Math.cos(half)) / (top - shoulder);
+  const planes: StudPlane[] = [
+    { n: new THREE.Vector3(0, 1, 0), c: top, id: -1 },
+    { n: new THREE.Vector3(0, -1, 0), c: 0, id: -3 },
+  ];
+  for (let k = 0; k < sides; k++) {
+    const facing = corner + half * (2 * k + 1);
+    const out = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
+    planes.push({ n: out, c: apothem, id: k });
+    planes.push({ n: new THREE.Vector3(out.x, -lean, out.z), c: apothem - lean * shoulder, id: sides + k });
+  }
+  return planes;
+}
+
+/**
+ * A ray as `enterStud` reads it: its direction, how fast it closes on each of the stud's planes (`toward`) and how far
+ * it goes to close a given distance on one (`at`), and the reciprocals of its rise and of its squared run.
+ */
+interface Ray {
+  d: Vec3Node;
+  toward(plane: StudPlane, k: number): FloatNode;
+  at(room: FloatNode, toward: FloatNode, k: number): FloatNode;
+  overRise(x: FloatNode): FloatNode;
+  overRun(x: FloatNode): FloatNode;
+}
+
+/** A ray worked out by every pixel: the view's, which differs from pixel to pixel. */
+function rayAlong(d: Vec3Node): Ray {
+  return {
+    d,
+    toward: (plane) => dot(vec3(plane.n.x, plane.n.y, plane.n.z), d).toVar(),
+    at: (room, toward) => room.div(select(abs(toward).lessThan(1e-9), float(1e-9), toward)),
+    overRise: (x) => x.div(select(abs(d.y).lessThan(1e-9), float(1e-9), d.y)),
+    overRun: (x) => x.div(max(dot(d.xz, d.xz), 1e-12)),
+  };
+}
+
+/**
+ * The light's ray, the same for every pixel: everything `enterStud` works out from its direction alone is worked out
+ * once each time the light turns (`update`), not by every pixel for every stud it tests.
+ */
+class LightRay {
+  readonly direction = uniform(new THREE.Vector3(0, 1, 0));
+  /** Its rise's reciprocal, how far across it goes for each unit up, and which way across. */
+  readonly perUp = uniform(1);
+  readonly level = uniform(0);
+  readonly across = uniform(new THREE.Vector2(1, 0));
+  private readonly towards: THREE.UniformNode<"float", number>[];
+  private readonly perToward: THREE.UniformNode<"float", number>[];
+  private readonly perRiseNode = uniform(1);
+  private readonly perRunNode = uniform(1);
+  readonly ray: Ray;
+
+  constructor(private readonly planes: StudPlane[]) {
+    this.towards = planes.map(() => uniform(0));
+    this.perToward = planes.map(() => uniform(0));
+    this.ray = {
+      d: this.direction,
+      toward: (_plane, k) => this.towards[k],
+      at: (room, _toward, k) => room.mul(this.perToward[k]),
+      overRise: (x) => x.mul(this.perRiseNode),
+      overRun: (x) => x.mul(this.perRunNode),
+    };
+  }
+
+  update(toLight: THREE.Vector3): void {
+    const f = Math.fround;
+    const d = new THREE.Vector3(f(toLight.x), f(toLight.y), f(toLight.z));
+    this.direction.value.copy(d);
+    this.planes.forEach((plane, k) => {
+      const toward = f(f(plane.n.x * d.x) + f(plane.n.y * d.y) + f(plane.n.z * d.z));
+      this.towards[k].value = toward;
+      this.perToward[k].value = 1 / (Math.abs(toward) < 1e-9 ? 1e-9 : toward);
+    });
+    this.perRiseNode.value = 1 / (Math.abs(d.y) < 1e-9 ? 1e-9 : d.y);
+    this.perRunNode.value = 1 / Math.max(d.x * d.x + d.z * d.z, 1e-12);
+    this.perUp.value = 1 / d.y;
+    const level = Math.hypot(d.x, d.z);
+    this.level.value = level;
+    this.across.value.set(d.x / level, d.z / level);
+  }
+}
+
 /**
  * The shader's half of the field, as `stud-field.ts` measures it: a ray entering one stud standing at the origin.
  * The stud is the kit's own, a many-sided prism with a bevelled shoulder and a flat top, so it is the planes that
@@ -215,23 +311,21 @@ type FloatNode = THREE.Node<"float">;
  * (`NONE` where it doesn't), past `after`, with the normal there smoothed across each face from its corners as the
  * model's are, and the shade.
  */
-function enterStud(profile: StudProfile, o: Vec3Node, d: Vec3Node, after: number) {
+function enterStud(profile: StudProfile, planes: StudPlane[], o: Vec3Node, ray: Ray, after: number) {
   const { sides, corner, radius, shoulder, top, topRadius } = profile;
+  const { d } = ray;
   const half = Math.PI / sides;
-  // How far each side's middle stands from the axis, and how far in the bevel's faces come for each unit up.
-  const apothem = radius * Math.cos(half);
-  const lean = ((topRadius - radius) * Math.cos(half)) / (top - shoulder);
   const enter = float(-NONE).toVar();
   const leave = float(NONE).toVar();
   // Which plane the ray enters by: the top (-1), a side (0 to sides - 1) or a face of the bevel (sides on).
   const face = float(-2).toVar();
-  const bound = (n: THREE.Vector3, c: number, id: number) => {
-    const toward = dot(vec3(n.x, n.y, n.z), d).toVar();
-    const room = float(c).sub(dot(vec3(n.x, n.y, n.z), o)).toVar();
-    const at = room.div(select(abs(toward).lessThan(1e-9), float(1e-9), toward));
+  const bound = (plane: StudPlane, k: number) => {
+    const toward = ray.toward(plane, k);
+    const room = float(plane.c).sub(dot(vec3(plane.n.x, plane.n.y, plane.n.z), o)).toVar();
+    const at = ray.at(room, toward, k);
     If(toward.lessThan(-1e-9).and(at.greaterThan(enter)), () => {
       enter.assign(at);
-      face.assign(id);
+      face.assign(plane.id);
     });
     If(toward.greaterThan(1e-9), () => {
       leave.assign(min(leave, at));
@@ -243,23 +337,15 @@ function enterStud(profile: StudProfile, o: Vec3Node, d: Vec3Node, after: number
   // The stud lies wholly inside the upright cylinder round its corners, from the plate to its top: a ray that passes
   // that by enters by none of its planes, so they are tried only for a ray that comes near enough. The cylinder is a
   // hair wider, so rounding never turns a ray that enters into one that passes by.
-  const dy = select(abs(d.y).lessThan(1e-9), float(1e-9), d.y);
-  const atPlate = o.y.negate().div(dy);
-  const atTop = float(top).sub(o.y).div(dy);
+  const atPlate = ray.overRise(o.y.negate());
+  const atTop = ray.overRise(float(top).sub(o.y));
   const from = max(min(atPlate, atTop), after).toVar();
   const to = max(atPlate, atTop).toVar();
-  const closest = clamp(dot(o.xz, d.xz).negate().div(max(dot(d.xz, d.xz), 1e-12)), from, to);
+  const closest = clamp(ray.overRun(dot(o.xz, d.xz).negate()), from, to);
   const nearest = o.xz.add(d.xz.mul(closest));
   const reach = radius * 1.01 + 1e-4;
   If(from.lessThanEqual(to).and(dot(nearest, nearest).lessThanEqual(reach * reach)), () => {
-    bound(new THREE.Vector3(0, 1, 0), top, -1);
-    bound(new THREE.Vector3(0, -1, 0), 0, -3);
-    for (let k = 0; k < sides; k++) {
-      const facing = corner + half * (2 * k + 1);
-      const out = new THREE.Vector3(Math.cos(facing), 0, Math.sin(facing));
-      bound(out, apothem, k);
-      bound(new THREE.Vector3(out.x, -lean, out.z), apothem - lean * shoulder, sides + k);
-    }
+    planes.forEach(bound);
   });
 
   const best = float(NONE).toVar();
@@ -308,6 +394,14 @@ function paintReader(paint: GroundPaint, ring: THREE.Node<"vec2">, held: THREE.N
   };
 }
 
+/** The stud, its planes, the light's ray across them, and where the plate between studs samples the colour map. */
+interface Field {
+  profile: StudProfile;
+  planes: StudPlane[];
+  light: LightRay;
+  groundShade: number;
+}
+
 /** A stud's middle on cell `cell`, its base on the ground. */
 const studAt = (cell: THREE.Node<"vec2">) => vec3(cell.x.add(0.5).mul(STUD), 0, cell.y.add(0.5).mul(STUD));
 
@@ -316,13 +410,14 @@ const studAt = (cell: THREE.Node<"vec2">) => vec3(cell.x.add(0.5).mul(STUD), 0, 
  * own, and where its ray climbs out of the studs' height in another, that one and the two beside both (the sun is
  * never so low that the ray crosses more, `shadowsReachTheNextCellAtMost`).
  */
-function sunlitNode(profile: StudProfile, point: Vec3Node, sun: Vec3Node) {
+function sunlitNode(field: Field, point: Vec3Node) {
+  const { profile, planes, light } = field;
   const lit = float(1).toVar();
   const from = floor(point.xz.div(STUD)).toVar();
-  const reach = max(float(0), float(profile.top).sub(point.y)).div(sun.y);
-  const to = vec2(floor(point.xz.add(sun.xz.mul(reach)).div(STUD))).toVar();
+  const reach = max(float(0), float(profile.top).sub(point.y)).mul(light.perUp);
+  const to = vec2(floor(point.xz.add(light.direction.xz.mul(reach)).div(STUD))).toVar();
   const hides = (cell: THREE.Node<"vec2">) => {
-    If(enterStud(profile, point.sub(studAt(cell)), sun, 1e-4).t.lessThan(NONE), () => {
+    If(enterStud(profile, planes, point.sub(studAt(cell)), light.ray, 1e-4).t.lessThan(NONE), () => {
       lit.assign(0);
     });
   };
@@ -353,7 +448,8 @@ function cellLimit(cells: number): THREE.Node<"int"> {
  * `stud-field.ts` measures it: whether it enters one, the normal and shade there, and the point it sees (the stud's,
  * or the plate's between them).
  */
-function firstStud(profile: StudProfile, ground: Vec3Node, d: Vec3Node, groundShade: number, cells: number) {
+function firstStud(field: Field, ground: Vec3Node, d: Vec3Node, cells: number) {
+  const { profile, planes, groundShade } = field;
   // From a hair above the studs: a ray meeting a stud's top meets it where it enters their height, and from exactly
   // there, rounding puts the top a hair behind the ray's start as often as ahead, and the ray passes through it.
   const span = float(profile.top + ABOVE_TOPS).div(d.y.negate()).toVar();
@@ -369,7 +465,7 @@ function firstStud(profile: StudProfile, ground: Vec3Node, d: Vec3Node, groundSh
   const seenShade = float(groundShade).toVar();
   const point = ground.toVar();
   Loop({ start: int(0), end: cellLimit(cells), type: "int", condition: "<" }, () => {
-    const hit = enterStud(profile, from.sub(studAt(at)), d, 0);
+    const hit = enterStud(profile, planes, from.sub(studAt(at)), rayAlong(d), 0);
     If(hit.t.lessThanEqual(span), () => {
       entered.assign(1);
       seen.assign(hit.normal);
@@ -395,19 +491,12 @@ function firstStud(profile: StudProfile, ground: Vec3Node, d: Vec3Node, groundSh
  * What a ray `d` (pointing down) that would meet the bare ground at `ground` sees, as `stud-field.ts` measures it: sky,
  * sun, shade; the point it sees, where a shadow falling on it is looked up; and whether that is a stud's.
  */
-function traceNode(
-  profile: StudProfile,
-  ground: Vec3Node,
-  d: Vec3Node,
-  sun: Vec3Node,
-  groundShade: number,
-  cells: number,
-): { seen: Vec3Node; point: Vec3Node; entered: FloatNode } {
-  const { entered, seen, seenShade, point } = firstStud(profile, ground, d, groundShade, cells);
-  const facing = dot(seen, sun).toVar();
+function traceNode(field: Field, ground: Vec3Node, d: Vec3Node, cells: number): { seen: Vec3Node; point: Vec3Node; entered: FloatNode } {
+  const { entered, seen, seenShade, point } = firstStud(field, ground, d, cells);
+  const facing = dot(seen, field.light.direction).toVar();
   const lit = float(0).toVar();
   If(facing.greaterThan(0), () => {
-    lit.assign(sunlitNode(profile, point, sun).mul(facing));
+    lit.assign(sunlitNode(field, point).mul(facing));
   });
   return { seen: vec3(seen.y.mul(0.5).add(0.5), lit, seenShade), point, entered };
 }
@@ -516,6 +605,10 @@ export class Baseplate {
   /** The debug overlay of the hand-overs drawn over the ground, while it is on. */
   private handOvers: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicNodeMaterial> | null = null;
 
+  /** Where the sun (or the moon) shines from, and what the ground works out from it once each time it turns. */
+  private readonly toSun: THREE.Vector3;
+  private readonly lightRay: LightRay;
+
   /** The paint's square's cell where the ground and its real studs are. */
   private readonly ring = uniform(new THREE.Vector2());
   /** The cell the world is held round, in the world's cells, as `hold` last put it; and in the ground's own, as `follow` works it out. */
@@ -527,7 +620,6 @@ export class Baseplate {
    * by `bake` whenever it does.
    */
   constructor(kit: BrickKit, paint: GroundPaint, toSun: THREE.Vector3, lamps: LampLight) {
-    const sun = uniform(toSun);
     const { stud, column, groundShade } = studOfPlate(kit.geometry("plate-1x1"));
     const colormap = kit.material.map;
     if (colormap === null) throw new Error("build together: the bricks have no colour map");
@@ -538,6 +630,11 @@ export class Baseplate {
       Array.from({ length: texcoord.count }, (_, vertex) => texcoord.getY(vertex)),
     );
     if (!shadowsReachTheNextCellAtMost(profile, STUD, LOWEST_LIGHT)) throw new Error("build together: the lowest light casts the ground's studs' shadows past the next cell");
+    const planes = studPlanes(profile);
+    this.toSun = toSun;
+    this.lightRay = new LightRay(planes);
+    const field: Field = { profile, planes, light: this.lightRay, groundShade };
+    const sun = this.lightRay.direction;
 
     // ---- The real studs ----------------------------------------------------------------
 
@@ -567,7 +664,7 @@ export class Baseplate {
       // seen, pixel by pixel as rounding fell. So only where the view meets no drawn stud first (an edge pixel's
       // middle, outside it) is the real one drawn, smoothing the edges as the real studs do, going down as it sinks.
       If(sinking.and(d.y.lessThan(-1e-4)), () => {
-        const met = firstStud(profile, eye.add(d.mul(eye.y.div(d.y.negate()))), d, groundShade, MOST_CELLS);
+        const met = firstStud(field, eye.add(d.mul(eye.y.div(d.y.negate()))), d, MOST_CELLS);
         Discard(met.entered.greaterThan(0.5).and(met.point.sub(eye).length().lessThan(at.sub(eye).length().add(SEAM))));
       });
       return texture(colormap, uv()).rgb.mul(painted.cell(cell));
@@ -613,13 +710,13 @@ export class Baseplate {
       const d = vec3(level.mul(cos(turn)), sine.negate(), level.mul(sin(turn)));
       // Its alpha is the height the ray meets the field at, which, averaged, says where along the view the averaged
       // field's colours are read.
-      const traced = traceNode(profile, vec3(ground.x, 0, ground.y), d, sun, groundShade, TABLE_CELLS);
+      const traced = traceNode(field, vec3(ground.x, 0, ground.y), d, TABLE_CELLS);
       return vec4(traced.seen, traced.point.y);
     })();
     this.baking = new THREE.QuadMesh(this.bakingMaterial);
 
-    const sunLevel = length(sun.xz);
-    const sunAcross = sun.xz.div(sunLevel);
+    const sunLevel = this.lightRay.level;
+    const sunAcross = this.lightRay.across;
     /**
      * The ground's material, in the near disc or beyond it. Beyond it the studs it draws stand where the real ones
      * have sunk, so it gives each pixel the depth of what it draws, and a brick, a figure or a ghost standing among
@@ -677,7 +774,7 @@ export class Baseplate {
           const drawnColor = vec3(0, 0, 0).toVar();
           const drawnDepth = float(0).toVar();
           Loop({ start: int(0), end: int(taps), type: "int", condition: "<" }, ({ i }: { i: THREE.Node<"int"> }) => {
-            const traced = traceNode(profile, spread(i), toGround, sun, groundShade, MOST_CELLS);
+            const traced = traceNode(field, spread(i), toGround, MOST_CELLS);
             drawn.addAssign(traced.seen);
             drawnAt.addAssign(traced.point);
             // The cell of what the ray met: a stud's own, or the plate's between them.
@@ -753,6 +850,7 @@ export class Baseplate {
 
   /** Works out the field's average look from every direction: before the ground is first drawn, and whenever the sun turns. */
   bake(renderer: THREE.WebGPURenderer): void {
+    this.lightRay.update(this.toSun);
     renderer.setRenderTarget(this.table);
     this.baking.render(renderer);
     renderer.setRenderTarget(null);
