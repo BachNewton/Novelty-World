@@ -44,8 +44,11 @@ export interface BrickKit {
    * a glowing brick looks the same by day and by night and in shadow. It is opaque and casts the sun's shadow.
    */
   glowing: THREE.MeshBasicNodeMaterial;
-  /** The material a placed brick of `material` is drawn in: with the lamps' light added, where the kit was loaded with it. */
-  of(material: Material): THREE.Material;
+  /**
+   * The material a placed brick of `material` is drawn in: with the lamps' light added where `lamplit` and the kit was
+   * loaded with it, and without a trace of it anywhere else, so lamp light costs nothing where no lamp is.
+   */
+  of(material: Material, lamplit?: boolean): THREE.Material;
   geometry(shape: ShapeId): THREE.BufferGeometry;
   dispose(): void;
 }
@@ -83,7 +86,7 @@ function seeThroughMaterial(map: THREE.Texture): THREE.MeshStandardNodeMaterial 
 
 /**
  * Loads the kit. `lamp`, when given, is the lamps' light where a placed brick's face is drawn (`lamp-light.ts`):
- * the placed solid and see-through bricks add their colour times it, as light adds.
+ * the placed solid and see-through bricks lit by lamps add their colour times it, as light adds.
  */
 export async function loadBrickKit(lamp: THREE.Node<"vec3"> | null = null): Promise<BrickKit> {
   const loader = new GLTFLoader();
@@ -110,13 +113,14 @@ export async function loadBrickKit(lamp: THREE.Node<"vec3"> | null = null): Prom
   const glowing = new THREE.MeshBasicNodeMaterial({ map, side: THREE.FrontSide });
   glowing.color.setScalar(GLOW_BRIGHTNESS);
   const placed: Record<Material, THREE.Material> = { [MATERIALS.solid]: material, [MATERIALS.seeThrough]: seeThrough, [MATERIALS.glowing]: glowing };
+  const lamplit = { ...placed };
   if (lamp !== null) {
     const solid = new THREE.MeshStandardNodeMaterial({ map, roughness: 1, metalness: 0, side: THREE.FrontSide });
     const clear = seeThroughMaterial(map);
     // Lamp light adds as the other lights do: the face's own colour times the light's.
     for (const lit of [solid, clear]) lit.emissiveNode = diffuseColor.rgb.mul(lamp);
-    placed[MATERIALS.solid] = solid;
-    placed[MATERIALS.seeThrough] = clear;
+    lamplit[MATERIALS.solid] = solid;
+    lamplit[MATERIALS.seeThrough] = clear;
   }
 
   const geometries = new Map<ShapeId, THREE.BufferGeometry>();
@@ -134,7 +138,7 @@ export async function loadBrickKit(lamp: THREE.Node<"vec3"> | null = null): Prom
     material,
     seeThrough,
     glowing,
-    of: (kind) => placed[kind],
+    of: (kind, lit = false) => (lit ? lamplit : placed)[kind],
     geometry(shape) {
       const geometry = geometries.get(shape);
       if (geometry === undefined) throw new Error(`build together: no ${shape} in the brick kit`);
@@ -142,7 +146,7 @@ export async function loadBrickKit(lamp: THREE.Node<"vec3"> | null = null): Prom
     },
     dispose() {
       for (const geometry of geometries.values()) geometry.dispose();
-      for (const used of new Set([material, seeThrough, glowing, ...Object.values(placed)])) used.dispose();
+      for (const used of new Set([material, seeThrough, glowing, ...Object.values(lamplit)])) used.dispose();
       map.dispose();
     },
   };

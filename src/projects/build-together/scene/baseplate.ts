@@ -471,10 +471,14 @@ export class Baseplate {
   /** The ground round the camera where every stud it draws stands real over it, and the rest of the ground. */
   private readonly near: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
   private readonly ground: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardNodeMaterial>;
+  /**
+   * Each piece's material, plain and lamp-lit: the ground is drawn in the lamp-lit ones only while lamp light reaches
+   * any of it (`light`), so lamp light costs it nothing while no lamp is near.
+   */
+  private readonly materials: Record<"near" | "ground" | "studs", Record<"plain" | "lamplit", THREE.MeshStandardNodeMaterial>>;
   /** Where the near ground ends, as `follow` last put it, and its bounds. */
   private nearRadius = -1;
   private readonly nearBounds = new THREE.Sphere();
-  private readonly studMaterial: THREE.MeshStandardNodeMaterial;
   private readonly table: THREE.RenderTarget;
   private readonly baking: THREE.QuadMesh;
   private readonly bakingMaterial = new THREE.MeshBasicNodeMaterial();
@@ -514,9 +518,15 @@ export class Baseplate {
     const middle = modelWorldMatrix.mul(vec4(cell.x, 0, cell.y, 1)).xyz;
     const sunk = smoothstep(SINK_FROM, SINK_TO, middle.sub(cameraPosition).length()).mul(SINK_DEPTH);
     const painted = paintReader(paint, this.ring, this.held);
-    this.studMaterial = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.FrontSide });
-    this.studMaterial.positionNode = positionLocal.sub(vec3(0, sunk, 0));
-    this.studMaterial.colorNode = Fn(() => {
+    const studMaterial = (lamplit: boolean) => {
+      const material = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.FrontSide });
+      material.positionNode = positionLocal.sub(vec3(0, sunk, 0));
+      material.colorNode = studColor;
+      // The lamps' light adds as the other lights do: the stud's own colour times it.
+      if (lamplit) material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionWorld.sub(modelPosition).xz, this.ring, this.held));
+      return material;
+    };
+    const studColor = Fn(() => {
       // In the ground's own space, the point drawn (sunk with its stud) and the camera.
       const at = positionWorld.sub(modelPosition).toVar();
       const eye = cameraPosition.sub(modelPosition).toVar();
@@ -534,12 +544,11 @@ export class Baseplate {
       });
       return texture(colormap, uv()).rgb.mul(painted.cell(cell));
     })();
-    // The lamps' light adds as the other lights do: the stud's own colour times it.
-    this.studMaterial.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionWorld.sub(modelPosition).xz, this.ring, this.held));
+    const studs = { plain: studMaterial(false), lamplit: studMaterial(true) };
 
     const cells = cellsWithin(SINK_TO / STUD + 1);
     this.distances = cells.map((c) => c.distance);
-    this.studs = new THREE.InstancedMesh(stud, this.studMaterial, cells.length);
+    this.studs = new THREE.InstancedMesh(stud, studs.plain, cells.length);
     const matrix = new THREE.Matrix4();
     cells.forEach((c, i) => this.studs.setMatrixAt(i, matrix.makeTranslation(c.x, 0, c.z)));
     this.studs.instanceMatrix.needsUpdate = true;
@@ -590,7 +599,7 @@ export class Baseplate {
      * before it hides it, so the near disc, where every stud it draws has a real one standing over it, keeps the
      * plane's own depth.
      */
-    const groundMaterial = (writesDepth: boolean) => {
+    const groundMaterial = (writesDepth: boolean, lamplit: boolean) => {
       // What each pixel shows, as light adds it up: how far its normal faces the sky (as a normal's height), how much
       // of the sun it takes against what that normal would take, and its shade.
       const look = property("vec3", "studLook");
@@ -684,13 +693,18 @@ export class Baseplate {
       // Three calls this with the shadow, though its type declarations give it no parameter.
       Object.assign(material, { receivedShadowNode: Fn(([shadow]: [THREE.Node<"float">]) => shadow.mul(look.y)) });
       material.receivedShadowPositionNode = seenAt.add(modelPosition);
-      material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionLocal.xz, this.ring, this.held));
+      if (lamplit) material.emissiveNode = diffuseColor.rgb.mul(lamps.groundNode(positionLocal.xz, this.ring, this.held));
       return material;
     };
+    this.materials = {
+      near: { plain: groundMaterial(false, false), lamplit: groundMaterial(false, true) },
+      ground: { plain: groundMaterial(true, false), lamplit: groundMaterial(true, true) },
+      studs,
+    };
 
-    this.near = new THREE.Mesh(discGeometry(), groundMaterial(false));
+    this.near = new THREE.Mesh(discGeometry(), this.materials.near.plain);
     this.near.geometry.boundingSphere = this.nearBounds;
-    this.ground = new THREE.Mesh(ringGeometry(), groundMaterial(true));
+    this.ground = new THREE.Mesh(ringGeometry(), this.materials.ground.plain);
     for (const piece of [this.near, this.ground]) {
       piece.receiveShadow = true;
       // Drawn after everything solid, so its studs are worked out only where nothing stands in front of it (in the
@@ -699,6 +713,14 @@ export class Baseplate {
     }
 
     this.object.add(this.near, this.ground, this.studs);
+  }
+
+  /** Draws the ground lit by the lamps, while their light reaches any of it, or plain. */
+  light(lamplit: boolean): void {
+    const which = lamplit ? "lamplit" : "plain";
+    this.near.material = this.materials.near[which];
+    this.ground.material = this.materials.ground[which];
+    this.studs.material = this.materials.studs[which];
   }
 
   /** Works out the field's average look from every direction: before the ground is first drawn, and whenever the sun turns. */
@@ -784,11 +806,11 @@ export class Baseplate {
     this.object.removeFromParent();
     this.studs.geometry.dispose();
     this.studs.dispose();
-    for (const piece of [this.near, this.ground]) {
-      piece.geometry.dispose();
-      piece.material.dispose();
+    for (const piece of [this.near, this.ground]) piece.geometry.dispose();
+    for (const { plain, lamplit } of Object.values(this.materials)) {
+      plain.dispose();
+      lamplit.dispose();
     }
-    this.studMaterial.dispose();
     this.table.dispose();
     this.bakingMaterial.dispose();
   }

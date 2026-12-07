@@ -28,7 +28,7 @@ import { Baseplate } from "./baseplate";
 import { BrushOutline } from "./brush-outline";
 import { ChunkOutlines } from "./chunk-outlines";
 import { GroundPaint } from "./ground-paint";
-import { BrickLayer } from "./brick-layer";
+import { BrickLayer, regionOf } from "./brick-layer";
 import { loadBrickKit, type BrickKit } from "./brick-kit";
 import { CharacterLibrary, Figure, gait, type Loop } from "./figure";
 import { GhostBrick } from "./ghost";
@@ -827,7 +827,7 @@ async function build(
     players.update(session.remotes, dt, layoutFor);
     groundPaint.upload();
     lightOn(useGraphics.getState().glowLight);
-    lamps.upload((region) => layer.hasRegion(region));
+    lamps.upload({ drawn: (region) => layer.hasRegion(region), region: (region, lit) => layer.light(region, lit), ground: (lit) => baseplate.light(lit) });
 
     session.setPresence(
       {
@@ -881,6 +881,17 @@ async function build(
   baseplate.follow(stage.camera);
   await stage.renderer.init();
   baseplate.bake(stage.renderer);
+  // The lamp-lit materials are built too, as lamp light may reach the ground or any region's bricks at any moment.
+  const standInRegions = [...new Set([standIn, seeThroughStandIn].map(regionOf))];
+  for (const region of standInRegions) {
+    lamps.standIn(region);
+    layer.light(region, true);
+  }
+  baseplate.light(true);
+  await stage.renderer.compileAsync(stage.scene, stage.camera);
+  baseplate.light(false);
+  for (const region of standInRegions) layer.light(region, lamps.lights(region));
+  lamps.standIn(null);
   await stage.start();
   layer.remove(standIn.id);
   layer.remove(seeThroughStandIn.id);

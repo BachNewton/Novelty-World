@@ -3,7 +3,7 @@ import { STUD, brickPlacement, type Vec3 } from "../building/grid";
 import { PALETTE, isPaletteIndex } from "../building/palette";
 import { MATERIALS, type Material } from "../building/material";
 import type { ShapeId } from "../building/shapes";
-import type { Brick } from "../building/types";
+import type { Brick, Cell } from "../building/types";
 import type { BrickKit } from "./brick-kit";
 import { SEE_THROUGH_LAYER } from "./cascades";
 import { CHUNK_STUDS, chunkKey, type ChunkKey } from "../world/chunks";
@@ -33,6 +33,11 @@ export interface BrickHit {
   distance: number;
 }
 
+/** The region a brick is drawn in: the chunk of its corner. */
+export function regionOf(cell: Cell): ChunkKey {
+  return chunkKey(Math.floor(cell.x / REGION), Math.floor(cell.z / REGION));
+}
+
 /** The bricks of one shape and one material in one region, drawn as one instanced mesh. */
 class Bucket {
   mesh: THREE.InstancedMesh;
@@ -46,13 +51,21 @@ class Bucket {
     readonly region: ChunkKey,
     private readonly origin: THREE.Vector3,
     private readonly parent: THREE.Object3D,
+    /** Whether lamp light reaches its region, so it is drawn in the lamp-lit material. */
+    private lamplit: boolean,
   ) {
     this.mesh = this.makeMesh(FIRST_CAPACITY);
   }
 
+  /** Draws its bricks in the lamp-lit material, or the plain one. */
+  light(lamplit: boolean): void {
+    this.lamplit = lamplit;
+    this.mesh.material = this.kit.of(this.material, lamplit);
+  }
+
   /** A mesh holding `capacity` instances, its colours there before it is first drawn, so its pipeline has them. */
   private makeMesh(capacity: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(this.kit.geometry(this.shape), this.kit.of(this.material), capacity);
+    const mesh = new THREE.InstancedMesh(this.kit.geometry(this.shape), this.kit.of(this.material, this.lamplit), capacity);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     mesh.count = 0;
     mesh.position.copy(this.origin);
@@ -171,6 +184,8 @@ export class BrickLayer {
   private sortedFrom: THREE.Vector3 | null = null;
   /** How many buckets each region holds: a region with none has no bricks drawn. */
   private readonly regions = new Map<ChunkKey, number>();
+  /** The regions lamp light reaches, whose bricks are drawn in the lamp-lit materials. */
+  private readonly lamplit = new Set<ChunkKey>();
 
   constructor(
     private readonly kit: BrickKit,
@@ -181,6 +196,13 @@ export class BrickLayer {
   /** Whether a region (the chunk of its corner) has bricks drawn. */
   hasRegion(region: ChunkKey): boolean {
     return this.regions.has(region);
+  }
+
+  /** Lamp light reaches a region's bricks, or no longer does: they are drawn in the lamp-lit materials only while it does. */
+  light(region: ChunkKey, lamplit: boolean): void {
+    if (lamplit) this.lamplit.add(region);
+    else this.lamplit.delete(region);
+    for (const bucket of this.buckets.values()) if (bucket.region === region) bucket.light(lamplit);
   }
 
   get size(): number {
@@ -210,7 +232,7 @@ export class BrickLayer {
     if (bucket === undefined) {
       const origin = new THREE.Vector3(regionX * REGION * STUD, 0, regionZ * REGION * STUD);
       const region = chunkKey(regionX, regionZ);
-      bucket = new Bucket(key, this.kit, brick.shape, brick.material, region, origin, this.object);
+      bucket = new Bucket(key, this.kit, brick.shape, brick.material, region, origin, this.object, this.lamplit.has(region));
       this.buckets.set(key, bucket);
       const held = this.regions.get(region) ?? 0;
       this.regions.set(region, held + 1);
