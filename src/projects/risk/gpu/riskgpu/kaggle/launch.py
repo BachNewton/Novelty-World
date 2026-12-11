@@ -545,8 +545,8 @@ def report_reading(name: str) -> None:
     for tool in outputs:
         with open(os.path.join(folder, f"{tool}.json")) as f:
             out = json.load(f)
-        if tool == "record":
-            print(f"{name}: record of {out['config']['ckpt']}: {out['games']} games, {out['searched']} searched "
+        if tool in ("record", "bulk"):
+            print(f"{name}: {tool} of {out['config']['ckpt']}: {out['games']} games, {out['searched']} searched "
                   f"(overruled {out['overruled_share']:.3f}), {out['work_per_search']:,.0f} work a search")
         elif tool == "distil":
             print(f"{name}: distil from {out['init']}, held-out move agreement with the search:")
