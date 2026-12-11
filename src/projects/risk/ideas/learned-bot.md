@@ -63,6 +63,7 @@ The rules the chart rests on:
 |---|---|---|---|
 | num-r6 | Modal, an A10, seed 2, 384 games, 4 hours. Six rollouts are three times the work of num-r2's 2.2 hours, so it ends cut, its place saved | 89: what rollouts buy four searchers against one | `python -m riskgpu.modalgpu.launch fetch num-r6` |
 | knum-r6, knum-r2, knum-seq | Kaggle, one T4 session of 11 hours, seed 1, 256 games, in that order | 89, 90 | `python -m riskgpu.kaggle.launch fetch knum-r6` |
+| b5, ctl, cqa, hda, cq3, cq4, cq6, cqv, t4v | Kaggle, one T4 session of 11 hours, from the branch `claude/kaggle-bulk-tool` (its checkout is `.claude/worktrees/risk-remote`) | 87, 88, 92, 93, 94: the teaching arms with every seat at its most likely move, and `bulk.py`'s first recording on a T4 | `python -m riskgpu.kaggle.launch fetch b5` |
 | t4c-b | Kaggle's TPU, queued (its queue has been 17 to 22 hours), 8.5 hours | 91: whether the JAX recorder records on Kaggle's eight chips, and at what rate | `python -m riskgpu.tpu.launch fetch t4c-b` |
 
 They were pushed from a checkout at the pushed commit, `.claude/worktrees/risk-remote` (the GPU package there is this one's), since a session clones the commit from GitHub: their records are in that checkout's `gpu/runs/readings/`, the fetch commands run from its `gpu/`, and what they bring back is copied here before the checkout is removed.
@@ -380,17 +381,29 @@ The rollout arms put the bar's missed mixture on the GPU: four searchers (three 
 
 What follows. 87 fails upward (0.8 or more held out, or above par clear of its interval): one round can be put into the net, and the next run is a second round recorded on the taught net. 87 holds: the arm with the head's pick as its label is the last form of this teacher worth a fit. 89 fails: the gain of rollouts in numbers is the opponent's (learned-v3.1 in the crate), not the rollouts', and the six-rollout seat is read again before it is built for. 90 holds: a budget by evidence goes into the crate before the tree or the player's device. 91 holds: a week's TPU hours record about ten times t4c-a, and the shards join t4c-a for whichever teaching arm holds. 91 fails: the session's log names the fault (a compile on Kaggle's libtpu is the usual one), and the recorder is rehearsed on Colab's chip before it is pushed again (`docs/colab.md`).
 
-**87 and 88 read: one round goes into the net.** Both arms fitted t4c to t4c-a, 291 of its games held out, and were read at 2,048 games a mixture against raw t4c (`runs/readings/t4c-cq`, `t4c-hard`).
+**87 and 88, as far as they are read: the arms met sampling seats.** Both arms fitted t4c to t4c-a, 291 of its games held out, and were read at 2,048 games a mixture (`runs/readings/t4c-cq`, `t4c-hard`) with the arm at its most likely move and raw t4c's seats sampling theirs, which is `pairs.py` without `--anchor-argmax`. A net at its most likely move may beat its own sampling copies whatever it was taught, so these shares show no gain from teaching until raw t4c is read the same way (ctl, below).
 
-| Arm | Alone among four raw t4c (par 20%) | Four against one raw t4c (par 80%) | Elo a seat | Capped | Plays the search's move, held out: all searched; where it overruled |
-|---|---|---|---|---|---|
-| t4c-cq (`--target completed-q`) | 22.0% [20.2, 23.8] of 2,030 | 82.6% [80.8, 84.1] of 2,034 | +21, +29 | 18, 14 | 60.1%; 7.8% |
-| t4c-hard (`--target hard`) | 22.3% [20.6, 24.2] of 2,033 | 81.5% [79.7, 83.2] of 1,995 | +24, +17 | 15, 53 | 69.4%; 13.6% |
+| Arm | Alone among four sampling t4c (par 20%) | Four against one sampling t4c (par 80%) | Capped | Plays the search's move, held out: all searched; where it overruled |
+|---|---|---|---|---|
+| t4c-cq (`--target completed-q`) | 22.0% [20.2, 23.8] of 2,030 | 82.6% [80.8, 84.1] of 2,034 | 18, 14 | 60.1%; 7.8% |
+| t4c-hard (`--target hard`) | 22.3% [20.6, 24.2] of 2,033 | 81.5% [79.7, 83.2] of 1,995 | 15, 53 | 69.4%; 13.6% |
 
-- 87 **held, on its edge, and its upward case is met**: t4c-cq keeps 0.4 thousandths a searched decision held out [0.3, 0.4], and alone among four it reads 22.0%, at the limit of 22; but its interval is clear of par in both mixtures, which "What follows" counts as failing upward. So one round can be put into the net, and the next run is a second round recorded on the taught net (`runs/readings/t4c-cq/net/best.pt`).
-- 88 **held**: the two targets read alike in games, though the hard target plays the search's move more often and is cut at the cap more often four against one.
-- **It is the first fit of a net to its search that gains in games** (e1, e2 and e2b gained none): 20 to 30 Elo a seat at no cost in play, where the two-rollout search itself reads +96 in the same mixture (below).
-- **The held-out gain a decision is not the gate for a game reading.** Under half a thousandth held out showed as 20 to 30 Elo, where a head's 1.1 as a picker showed as one or two points (86): a policy taught the search's choices plays them in every position, and a picker among raw nets only where it is asked.
+87's held-out half holds: t4c-cq keeps 0.4 thousandths a searched decision [0.3, 0.4]. Its games, and 88, are read by the session below.
+
+**Every seat at its most likely move, and a recording on a T4.** One Kaggle session, pushed from the branch `claude/kaggle-bulk-tool`, which makes `bulk.py` a Kaggle reading tool (`docs/kaggle.md`), so a session can record a search at the eGPU's batch sizes, teach on it and read the result as one chain.
+
+- **ctl**: raw t4c at its most likely move against sampling t4c, 4,096 games: the control for the table above.
+- **cqa, hda**: t4c-cq at 16,384 games and t4c-hard at 4,096 against raw t4c, every seat at its most likely move. **cq3, cq4, cq6**: t4c-cq at the other tables, 4,096 games each.
+- **cqv, t4v**: t4c-cq and raw t4c, each against d4-500 at its most likely move, 4,096 games: where the taught net stands against the seated net, beside the net it was taught from on the same deals.
+- **b5**: `bulk.py` recording t4c's search on itself on a T4 for up to ten hours (seed 5, a pool of 1,024 games, full precision). It adds to t4c-a and gives a T4's recording rate, which sizes a week's 30 hours.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 92 | ctl: raw t4c at its most likely move, alone among four sampling t4c, reads 21.5% or more: the table's shares are the pick's edge, not the teaching's | 60% |
+| 93 | cqa: t4c-cq reads level with raw t4c, both intervals holding par | 65% |
+| 94 | b5 brings home 200,000 searched decisions or more | 55% |
+
+What follows. 93 fails upward (an interval clear of par): one round can be put into the net, and the next run is a second round recorded on the taught net, by `bulk` on Kaggle. 93 holds: neither target teaches t4c on a recording of this size, and what is left of this teacher is its amount (b5, t4c-b) before another form of it. 94 holds: a week's GPU hours record about as much as t4c-a, unattended.
 
 **89 and 90, as far as they have read.** num-r2: four searchers at two rollouts won 87.4% [83.7, 90.4] of 382 decisive against one raw t4c (2 capped), +96 Elo a seat, at 136 trunk rows a search, overruling 23% of the reinforcements and 31% of the attacks it searched, in 2.2 hours of an A10. num-seq was cut at its 2.5 hours with about half its decisions searched: by then it had spent 13.2 rollouts a searched decision, where two rollouts spend 6 and six spend 18, so 90's cost (under two thirds of six's) is failing at 73% whatever it reads in wins. A cut reading keeps its place (`runs/readings/num-seq/search.json.resume.pt`) and goes on with `search.py --resume` under the arguments its key holds, on the eGPU or on Modal's next month of credit: this month's is spent to within $3 of the cap.
 
