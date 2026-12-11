@@ -61,7 +61,11 @@ The rules the chart rests on:
 
 | Run | Where | Decides | Fetch |
 |---|---|---|---|
-| none | | | |
+| t4c-cq, t4c-hard | Kaggle, one T4 session | 87, 88: whether t4c's policy can be taught its recorded searches | `python -m riskgpu.kaggle.launch fetch t4c-cq` |
+| num-r2, num-r6, num-seq | Modal, an A10 each, seed 2, 384 games | 89, 90: what rollouts buy four searchers against one, and whether a budget by evidence buys it cheaper | `python -m riskgpu.modalgpu.launch fetch num-r2 num-r6 num-seq` |
+| knum-r2, knum-r6, knum-seq | Kaggle, one T4 session, seed 1, 256 games | 89, 90 | `python -m riskgpu.kaggle.launch fetch knum-r6` |
+
+They were pushed from a checkout at the pushed commit, `.claude/worktrees/risk-remote` (the GPU package there is this one's), since a session clones the commit from GitHub: their records are in that checkout's `gpu/runs/readings/`, the fetch commands run from its `gpu/`, and what they bring back is copied here before the checkout is removed.
 
 **Not run, and not next.** What the next session runs is on the state page below. These were once queued and are left as they are, each for its reason:
 
@@ -359,6 +363,21 @@ What the table says about spending rows. From about 18 rollouts a decision up, a
 | the same with the margin of 0.02 | 0.58 [−0.77, 1.81] | 1.01 [−0.49, 2.49] |
 
 81 **failed**: the short rollout keeps under a tenth of the full one's gain, and its interval holds zero. Where d0-300's value chose worse than no search, this net's chooses no worse; the two nets differ in more than how their value was fitted (one is a copy, with the clock; the other was trained on by PPO), so which difference takes the harm out isn't shown. Neither finds what the full rollout finds. One reading of that, a guess until a reading in games bears it out (p81): what separates a net's best moves shows only after the other seats have answered. A key scores a pick by the full rollout's own value, so here the full rollout is judged on its own terms. (The two keys' levels aren't to be compared, only each key's rows with each other: these are another net's positions.)
+
+**The remote batch: the teaching arms, and rollouts in numbers on the GPU.** Two questions that need a GPU and no new code, on Kaggle's and Modal's idle hours.
+
+The teaching arms are step 4's: t4c trained on t4c-a (1,454 games) by `distil.py --init` with `--vf 0`, once toward `--target completed-q` (t4c-cq) and once toward the search's pick (t4c-hard, e2's recipe on this net), each then read by `pairs.py` at 4,096 games against t4c, alone among four and four against one, every seat at its most likely move. In full precision, as a T4 trains.
+
+The rollout arms put the bar's missed mixture on the GPU: four searchers (three candidates, the `own` leaf) against one raw t4c at its most likely move, at two rollouts, at six, and with the GPU search's sequential budget (`--r 2 --r-max 6 --z-stop 1.5`: rounds of two more rollouts while the best rival's gap is under 1.5 standard errors). That budget is not the readers' budget by stakes: it spends where the evidence is thin, where theirs spends where a first pass shows a gap. It is the one adaptive budget already built, so it is read first. Each arm's rows a search are in its output, so the arms are compared at their cost.
+
+| # | Prediction | Confidence |
+|---|---|---|
+| 87 | t4c-cq keeps under 0.5 thousandths a searched decision held out, and alone among four t4c reads inside 20% give or take 2 points | 65% |
+| 88 | t4c-hard reads no better than t4c-cq alone among four: their intervals overlap | 75% |
+| 89 | Four searchers against one raw t4c: six rollouts read 4 points or more above two, the two pushes together | 60% |
+| 90 | The sequential budget reads at least half way from two rollouts to six, at under two thirds of six's rows a search | 35% |
+
+What follows. 87 fails upward (0.8 or more held out, or above par clear of its interval): one round can be put into the net, and the next run is a second round recorded on the taught net. 87 holds: the arm with the head's pick as its label is the last form of this teacher worth a fit. 89 fails: the gain of rollouts in numbers is the opponent's (learned-v3.1 in the crate), not the rollouts', and the six-rollout seat is read again before it is built for. 90 holds: a budget by evidence goes into the crate before the tree or the player's device.
 
 ## The brief
 
