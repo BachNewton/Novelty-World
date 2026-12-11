@@ -64,6 +64,7 @@ The rules the chart rests on:
 | t4c-cq, t4c-hard | Kaggle, one T4 session | 87, 88: whether t4c's policy can be taught its recorded searches | `python -m riskgpu.kaggle.launch fetch t4c-cq` |
 | num-r2, num-r6, num-seq | Modal, an A10 each, seed 2, 384 games | 89, 90: what rollouts buy four searchers against one, and whether a budget by evidence buys it cheaper | `python -m riskgpu.modalgpu.launch fetch num-r2 num-r6 num-seq` |
 | knum-r2, knum-r6, knum-seq | Kaggle, one T4 session, seed 1, 256 games | 89, 90 | `python -m riskgpu.kaggle.launch fetch knum-r6` |
+| t4c-b | Kaggle's TPU, queued (its queue has been 17 to 22 hours), 8.5 hours | 91: whether the JAX recorder records on Kaggle's eight chips, and at what rate | `python -m riskgpu.tpu.launch fetch t4c-b` |
 
 They were pushed from a checkout at the pushed commit, `.claude/worktrees/risk-remote` (the GPU package there is this one's), since a session clones the commit from GitHub: their records are in that checkout's `gpu/runs/readings/`, the fetch commands run from its `gpu/`, and what they bring back is copied here before the checkout is removed.
 
@@ -376,8 +377,9 @@ The rollout arms put the bar's missed mixture on the GPU: four searchers (three 
 | 88 | t4c-hard reads no better than t4c-cq alone among four: their intervals overlap | 75% |
 | 89 | Four searchers against one raw t4c: six rollouts read 4 points or more above two, the two pushes together | 60% |
 | 90 | The sequential budget reads at least half way from two rollouts to six, at under two thirds of six's rows a search | 35% |
+| 91 | t4c-b, the JAX recorder's first session on Kaggle's TPU (t4c's search on itself, shards of 4,096 games, seed 3, up to 16,384 games): at least one shard comes home | 50% |
 
-What follows. 87 fails upward (0.8 or more held out, or above par clear of its interval): one round can be put into the net, and the next run is a second round recorded on the taught net. 87 holds: the arm with the head's pick as its label is the last form of this teacher worth a fit. 89 fails: the gain of rollouts in numbers is the opponent's (learned-v3.1 in the crate), not the rollouts', and the six-rollout seat is read again before it is built for. 90 holds: a budget by evidence goes into the crate before the tree or the player's device.
+What follows. 87 fails upward (0.8 or more held out, or above par clear of its interval): one round can be put into the net, and the next run is a second round recorded on the taught net. 87 holds: the arm with the head's pick as its label is the last form of this teacher worth a fit. 89 fails: the gain of rollouts in numbers is the opponent's (learned-v3.1 in the crate), not the rollouts', and the six-rollout seat is read again before it is built for. 90 holds: a budget by evidence goes into the crate before the tree or the player's device. 91 holds: a week's TPU hours record about ten times t4c-a, and the shards join t4c-a for whichever teaching arm holds. 91 fails: the session's log names the fault (a compile on Kaggle's libtpu is the usual one), and the recorder is rehearsed on Colab's chip before it is pushed again (`docs/colab.md`).
 
 ## The brief
 
