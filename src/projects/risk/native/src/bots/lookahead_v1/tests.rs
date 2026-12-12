@@ -65,7 +65,7 @@ fn a_searcher_plays_whole_games_and_the_same_seed_gives_the_same_moves() {
 
 #[test]
 fn knobs_read_every_setting_and_refuse_unknown_ones() {
-    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000}"#).unwrap();
+    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000,"candidates":"ideas","amounts":true}"#).unwrap();
     assert_eq!(
         k,
         Knobs {
@@ -80,6 +80,8 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
             cap: 350,
             turn_searches: 8,
             search_rows: 2000,
+            candidates: Candidates::Ideas,
+            amounts: true,
         }
     );
     assert_eq!(
@@ -88,6 +90,7 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
     );
     assert!(Knobs::parse(r#"{"rollouts":8}"#).is_err());
     assert!(Knobs::parse(r#"{"leaf":"turns:0"}"#).is_err());
+    assert!(Knobs::parse(r#"{"candidates":"cells"}"#).is_err());
 }
 
 #[test]
@@ -121,4 +124,57 @@ fn a_turn_and_a_search_are_bounded_by_work() {
     let t = bounded.tally();
     assert!(t.late.iter().sum::<u64>() > 0, "{t:?}");
     assert!(t.given_up.iter().sum::<u64>() > 0, "{t:?}");
+}
+
+#[test]
+fn distinct_ideas_are_different_main_choices_and_play_legal_games() {
+    let knobs = Knobs::parse(r#"{"k":3,"r":2,"candidates":"ideas","amounts":true}"#).unwrap();
+    let searcher = LookaheadV1::new(knobs.clone()).unwrap();
+    let again = LookaheadV1::new(knobs).unwrap();
+    let raw = LookaheadV1::new(Knobs::parse(RAW).unwrap()).unwrap();
+    let mut searches = 0;
+    let mut moves = Vec::new();
+    drive(
+        "lookahead-ideas",
+        3,
+        20,
+        |_, input| {
+            if input.seat != 0 {
+                return Ok(raw.decide(input));
+            }
+            candidates::LAST_MAINS.with(|l| l.borrow_mut().clear());
+            let mv = searcher.decide(input);
+            let mains = candidates::LAST_MAINS.with(|l| l.borrow().clone());
+            if !mains.is_empty() {
+                searches += 1;
+                let mut distinct = mains.clone();
+                distinct.sort();
+                distinct.dedup();
+                assert_eq!(distinct.len(), mains.len(), "{mains:?}");
+            }
+            moves.push(mv);
+            Ok(mv)
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert!(searches > 5, "{searches} searches");
+    // The runner refuses an illegal move, so a finished drive is a legal game.
+    let mut replayed = Vec::new();
+    drive(
+        "lookahead-ideas",
+        3,
+        20,
+        |_, input| {
+            if input.seat != 0 {
+                return Ok(raw.decide(input));
+            }
+            let mv = again.decide(input);
+            replayed.push(mv);
+            Ok(mv)
+        },
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(moves, replayed, "the same seed gives the same moves");
 }
