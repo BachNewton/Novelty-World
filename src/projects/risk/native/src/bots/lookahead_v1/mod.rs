@@ -15,10 +15,12 @@
 //! seed and position give the same move; the work is counted in rows of the net.
 
 mod candidates;
+mod placement;
 #[cfg(test)]
 mod tests;
 
 pub use candidates::Candidates;
+pub use placement::Placement;
 
 use crate::bot::{Bot, BotInput};
 use crate::engine::{Event, EventKind, Game, Move, Options, Phase, Seat};
@@ -69,6 +71,8 @@ pub struct Knobs {
     pub candidates: Candidates,
     /// After the first round, the winning main choice's other amounts are searched in a second.
     pub amounts: bool,
+    /// Placements searched a step at a time, or as whole plans (`placement.rs`).
+    pub placement: Placement,
 }
 
 impl Knobs {
@@ -88,6 +92,7 @@ impl Knobs {
             search_rows: 0,
             candidates: Candidates::Grid,
             amounts: false,
+            placement: Placement::Step,
         }
     }
 
@@ -105,7 +110,7 @@ impl Knobs {
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
     /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0,
-    /// "candidates":"grid" (or "ideas"),"amounts":false}`.
+    /// "candidates":"grid" (or "ideas"),"amounts":false,"placement":"step" (or "plan")}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -128,6 +133,10 @@ impl Knobs {
                 "searchRows" => k.search_rows = value.as_u64().ok_or_else(bad)?,
                 "candidates" => k.candidates = Candidates::parse(value.as_str().ok_or_else(bad)?)?,
                 "amounts" => k.amounts = value.as_bool().ok_or_else(bad)?,
+                "placement" => {
+                    k.placement =
+                        Placement::parse(value.as_str().ok_or_else(bad)?).ok_or_else(bad)?
+                }
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -460,30 +469,39 @@ impl Bot for LookaheadV1 {
                 .map(|&(_, m, a)| decode(m, a, input.options, me, &owner, &armies)),
         );
 
+        // Each candidate is a line of the searcher's own moves: its one move, or under
+        // `"placement":"plan"` a whole placement, the rows that built it counted with the search's.
+        let planned = placement::plans(k, net, input, &record, log, &z, &legal, first);
+        let whole = planned.is_some();
+        let (lines, plan_rows) =
+            planned.unwrap_or_else(|| (candidates.iter().map(|&mv| vec![mv]).collect(), 0));
+        tally.rows_decision += plan_rows;
+        let candidates: Vec<Move> = lines.iter().map(|line| line[0]).collect();
+
         // The rollouts, every copy of every candidate side by side; the bound of rows counts every
         // round of a decision together.
-        let mut spent = 0u64;
-        let Some(means) = self.rollouts(input, &record, log, &candidates, &mut spent, &mut *tally)
+        let mut spent = plan_rows;
+        let Some(means) = self.rollouts(input, &record, log, &lines, &mut spent, &mut *tally)
         else {
             tally.given_up[kind] += 1;
             return first;
         };
         let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
         tally.searched[kind] += 1;
-        let winner = if means[best] > means[0] + k.margin && candidates[best] != first {
+        let winner = if means[best] > means[0] + k.margin && candidates[best] != candidates[0] {
             best
         } else {
             0
         };
         let mut played = candidates[winner];
-        if k.amounts {
+        if k.amounts && !whole {
             // The winning idea's other sizes, each against the winner by the same margin.
             let (_, m, a) = cells[winner];
-            let mut sizes: Vec<Move> = Vec::new();
+            let mut sizes: Vec<Vec<Move>> = Vec::new();
             for a in candidates::other_amounts(m, if winner == 0 { a0 } else { a }) {
                 let mv = decode(m, a, input.options, me, &owner, &armies);
-                if !candidates.contains(&mv) && !sizes.contains(&mv) {
-                    sizes.push(mv);
+                if !candidates.contains(&mv) && !sizes.contains(&vec![mv]) {
+                    sizes.push(vec![mv]);
                 }
             }
             if !sizes.is_empty() {
@@ -497,7 +515,7 @@ impl Bot for LookaheadV1 {
                 let top_size =
                     (0..more.len()).fold(0, |b, i| if more[i] > more[b] { i } else { b });
                 if more[top_size] > means[winner] + k.margin {
-                    played = sizes[top_size];
+                    played = sizes[top_size][0];
                 }
             }
         }
@@ -509,14 +527,14 @@ impl Bot for LookaheadV1 {
 }
 
 impl LookaheadV1 {
-    /// Each candidate's mean score over its R copies, or `None` once the search's bound of rows is
-    /// passed with a copy still unscored.
+    /// Each line's mean score over its R copies, or `None` once the search's bound of rows is
+    /// passed with a copy still unscored. A line is the searcher's own moves a copy starts with.
     fn rollouts(
         &self,
         input: &BotInput,
         record: &PublicRecord,
         log: TurnLog,
-        candidates: &[Move],
+        lines: &[Vec<Move>],
         spent: &mut u64,
         tally: &mut Tally,
     ) -> Option<Vec<f32>> {
@@ -525,7 +543,7 @@ impl LookaheadV1 {
         let view = input.view;
         let seat = input.seat;
         let turn0 = view.turn;
-        let mut copies: Vec<Copy> = Vec::with_capacity(candidates.len() * k.r);
+        let mut copies: Vec<Copy> = Vec::with_capacity(lines.len() * k.r);
         for r in 0..k.r {
             let hidden = sample_hidden(
                 view,
@@ -533,11 +551,14 @@ impl LookaheadV1 {
                 &mut Rng::from_seed(&format!("{}|hidden|{r}", input.seed)),
             );
             let world = build_world(view, record, &hidden, &format!("{}|dice|{r}", input.seed));
-            for (c, &mv) in candidates.iter().enumerate() {
+            for (c, line) in lines.iter().enumerate() {
                 let mut game = world;
                 let mut log = log;
-                game.apply_with(seat, mv, &mut log)
-                    .unwrap_or_else(|e| panic!("lookahead-v1's candidate {mv:?} is illegal: {e}"));
+                for &mv in line {
+                    game.apply_with(seat, mv, &mut log).unwrap_or_else(|e| {
+                        panic!("lookahead-v1's candidate {mv:?} is illegal: {e}")
+                    });
+                }
                 copies.push(Copy {
                     game,
                     log,
@@ -646,7 +667,7 @@ impl LookaheadV1 {
             }
         }
 
-        let mut means = vec![0.0f32; candidates.len()];
+        let mut means = vec![0.0f32; lines.len()];
         for c in &copies {
             means[c.candidate] += c.score.expect("every copy is scored");
         }
