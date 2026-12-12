@@ -333,6 +333,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--progress-minutes", type=float, default=5)
     p.add_argument("--resume", action="store_true", help="go on from the place saved in --dir")
     p.add_argument("--threads", type=int, default=2)
+    p.add_argument("--out", default="", help="write the recording's summary as JSON here too")
     return p
 
 
@@ -382,6 +383,9 @@ def main(argv: list[str] | None = None) -> int:
     net = load_net(args.ckpt, board, device)
     out = bulk(args, net, board, tables, cfg, device)
     print(json.dumps({k: v for k, v in out.items() if k != "config"}, indent=1))
+    if args.out:
+        with open(args.out, "w") as f:
+            f.write(json.dumps(out, indent=1) + "\n")
     return 0
 
 
