@@ -309,9 +309,9 @@ A sooner win is the better win (the owner's ruling, `learned-bot.md`): of two bo
 |---|---|---|
 | Five of the same bot, in the crate (`risk-native games`, seeds `len-m`) | 392 on 150 games, 2 capped (median 433, nine in ten under 547) | 176 on 24 games, none capped (median 166, nine in ten under 229) |
 | The same table on the GPU engine (`pairs.py --mirror`, 1,024 games) | 397 for d4-500 weighing ends, 1.8% capped | 198 for the raw t4c at its most likely move, 0.7% capped (183 weighing ends); 204 with every seat searching at six rollouts, on 4,096 games played out (`runs/tpu/t4c-b`) |
-| Alone among four greedy (seeds `len-g`) | wins 99 of 100, in 52 | not read |
+| Alone among four greedy (seeds `len-g`) | wins 99 of 100, in 52 | wins 30 of 30, in 84 (the raw t4c: 98 of 100, in 81) |
 
-So the length is the net's and not the search's: a table of the raw t4c ends in half the turns d4-500's takes, and the search on top of it neither shortens nor lengthens it. The likely cause, read from the two nets' recipes and not from a run: d4-500 was trained with a cut game's survivors scored above the bottom places and reads a clock that says hundreds of turns are left, where t4c was trained with a cut game scored a loss and no clock. Against bots that attack, learned-v3.1 already finishes in about fifty turns: the long games are tables of bots that wait, which is how a careful person plays it.
+So the length is the net's and not the search's: a table of the raw t4c ends in half the turns d4-500's takes, and the search on top of it neither shortens nor lengthens it. The likely cause, read from the two nets' recipes and not from a run: d4-500 was trained with a cut game's survivors scored above the bottom places and reads a clock that says hundreds of turns are left, where t4c was trained with a cut game scored a loss and no clock. Sooner is not sooner everywhere. Against bots that attack, learned-v3.1 finishes in about fifty turns and learned-v4 takes thirty more, with the search or without it: t4c is slower than d4-500 at putting weak bots away. The long games are tables of bots that wait, which is how a careful person plays it, and those are the games learned-v4 halves.
 
 ## Milestone 4: the WebAssembly build
 

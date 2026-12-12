@@ -57,16 +57,9 @@ The rules the chart rests on:
 - **The quota is the session's to spend** (the owner's ruling): how Kaggle's hours and Modal's credit are used, up to their limits, is decided by the session working the loop, without asking. The owner is briefed at a fork of method or goal, not on a spend.
 - **Spend what expires.** Kaggle's hours are lost at the week's refresh (`kaggle quota`): a week with no gate to test trains the current recipe's seed pair on. Modal's credit is for tests of an hour or two that decide a gate, and for a night the owner wants read by morning.
 
-**Runs in flight.** Removed from here once fetched and read.
+**Runs in flight.** Removed from here once fetched and read. None.
 
-| Run | Where | Decides | Fetch |
-|---|---|---|---|
-| num-r6 | Modal, an A10, seed 2, 384 games, 4 hours. Six rollouts are three times the work of num-r2's 2.2 hours, so it ends cut, its place saved | 89: what rollouts buy four searchers against one | `python -m riskgpu.modalgpu.launch fetch num-r6` |
-| knum-r6, knum-r2, knum-seq | Kaggle, one T4 session of 11 hours, seed 1, 256 games, in that order | 89, 90 | `python -m riskgpu.kaggle.launch fetch knum-r6` |
-| b5, ctl, cqa, hda, cq3, cq4, cq6, cqv, t4v | Kaggle, one T4 session of 11 hours, from the branch `claude/kaggle-bulk-tool` (its checkout is `.claude/worktrees/risk-remote`) | 87, 88, 92, 93, 94: the teaching arms with every seat at its most likely move, and `bulk.py`'s first recording on a T4 | `python -m riskgpu.kaggle.launch fetch b5` |
-| t4c-b | Kaggle's TPU, queued (its queue has been 17 to 22 hours), 8.5 hours | 91: whether the JAX recorder records on Kaggle's eight chips, and at what rate | `python -m riskgpu.tpu.launch fetch t4c-b` |
-
-They were pushed from a checkout at the pushed commit, `.claude/worktrees/risk-remote` (the GPU package there is this one's), since a session clones the commit from GitHub: their records are in that checkout's `gpu/runs/readings/`, the fetch commands run from its `gpu/`, and what they bring back is copied here before the checkout is removed.
+A remote run is pushed from a checkout at a pushed commit, since a session clones the commit from GitHub: its record is in that checkout's `gpu/runs/`, the fetch commands run from its `gpu/`, and what they bring back is copied here before the checkout is removed.
 
 **Not run, and not next.** What the next session runs is on the state page below. These were once queued and are left as they are, each for its reason:
 
@@ -95,7 +88,7 @@ The state page: what is measured, what is inferred from it, what is open, and wh
 | Six rollouts at 5 players, bounded at 16 searches a turn and 1,800 rows a search | alone 38.7% [34.6, 43.0] (unbounded 39.0%); in numbers 94.5% [90.4, 96.9] on the deals where learned-v4's two rollouts read 87.4%, and 319 of 338 with the unbounded bot's harness games. Its turn on a runner's core: mean about 6 s, the longest 158 s | `lookahead-v1.md`, "32 read" |
 | The crate's twin of learned-v3.1 (d4-500, weighing ends, in the crate's net) against the real one in the harness | 36 games played against each: the same 36 games, move for move | `lookahead-v1.md`, "The stand-in is learned-v3.1" |
 | A searched turn's cost at learned-v4's settings | natively on a runner's core: median about 1 s, nine in ten under 5 to 6 s, the longest 50 s (476 s before the bound); about two and a half times that in WebAssembly. A harness game of four of it in WebAssembly takes a runner's core about twenty minutes | `lookahead-v1.md`, "The turn's bound", "Milestone 4" |
-| How long a 5-player table takes, in player-turns, every seat the same bot | learned-v3.1: 392 on 150 games in the crate, 2 capped (397 on the GPU engine's 1,024). learned-v4: 176 on 24 in the crate, none capped. The raw t4c on the GPU engine: 198 on 1,024. Alone among four greedy, learned-v3.1 wins 99 of 100 in 52 | `lookahead-v1.md`, "Its games' length" |
+| How long a 5-player table takes, in player-turns, every seat the same bot | learned-v3.1: 392 on 150 games in the crate, 2 capped (397 on the GPU engine's 1,024). learned-v4: 176 on 24 in the crate, none capped. The raw t4c on the GPU engine: 198 on 1,024. Alone among four greedy, learned-v3.1 wins 99 of 100 in 52, learned-v4 30 of 30 in 84 and the raw t4c 98 of 100 in 81 | `lookahead-v1.md`, "Its games' length" |
 | The search's budget on 8,000 fixed positions (d0-300's), in thousandths of a game's score a searched decision | three candidates by 6 rollouts 2.63; six by 6, 4.09; three by 24, 3.84. The tool's margin of 0.02 costs 0.16 at 6 rollouts. A twentieth of the decisions hold three quarters of the gain; attacks carry 71% of it | "The key read" |
 | A rollout ended at the searcher's own turn's end | no gain in games (17.0% [13.5, 21.2] on t4c); below zero on d0-300's key; about zero on the key of a copy net whose value was fitted to every seat | p72, the two keys |
 | A head fitted to recorded searches, read on held-out search games, in thousandths a searched decision | d0-300 (e2): 0.30, 0.48, 0.62 at 121,000, 242,000 and 484,152 decisions. t4c (t4c-a, the games that had ended): 0.74, 0.91, 1.09 at 121,000, 242,000 and 484,000. A seed moves it 0.04 to 0.15 | q1; "85 and 86 read" |
