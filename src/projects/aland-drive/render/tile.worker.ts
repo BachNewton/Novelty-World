@@ -1,4 +1,5 @@
 import { decodeHeights, decodeRoadSurface, fieldPixelsOf, litPhoto, type HeightGrid, type TileManifest, type WorldManifest, type WorldTileEntry } from "./tile";
+import { clearPlots } from "./plot-clearing";
 import { tileAddOns, type TileAddOns } from "./tile-add-ons";
 import { decodeParked, parkedWalls, type ParkedFile, type TileParked } from "./parked-places";
 import { modelWalls, decodeModels, decodeRoadside, dockWalls, NO_ROADSIDE, seasonalWalls, type DocksFile, type ModelsFile, type RoadsideFile, type TileModels, type TileRoadside } from "./tile-models";
@@ -190,6 +191,7 @@ async function far(base: string, world: WorldManifest, tile: WorldTileEntry): Pr
   const rockBytes = rockPixels === null ? null : new Uint8Array(rockPixels);
   const fields = fieldsOf(maskPixels, mask.pixels, rockBytes, fieldPixelsOf(world));
   withRock(maskPixels, rockBytes);
+  if (clearing) clearPlots(canopyPixels, clearingPixels, { pixels: canopy.pixels, unitM: clearing.unitM, zero: clearing.zero }, tile, world.tileM, world.worldOrigin);
   const land = await createImageBitmap(new ImageData(litPhoto(groundPixels, shade, world.shade.gamma), ground.farPixels, ground.farPixels));
   return {
     name: tile.name,

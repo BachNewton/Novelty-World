@@ -17,6 +17,8 @@ This file holds what applies everywhere in the project. Each system's own detail
 | `net/` | Multiplayer: the shared world, stand-ins, the shared GPS destination, computer-driven cars, shared traffic |
 | `traffic/` | Cars, cyclists and walkers on the lanes, and `?lane-lab` |
 | `challenge/` | Challenges, co-op and races |
+| `walk-in/` | On foot: the one walk, eye, light and glass of every place a player walks, a dealership or a home |
+| `homes/` | Player homes: writing a design, laying it on a plot, coming home into the garage and going out |
 | `dealership/` | Walking round a dealership: the interior definition every dealership's art follows, going in, the island through its windows, and its cars |
 | `racers/` | The AI racers: the road as laid, the racing line and speed plan, the driver, difficulty, the field, and the race vetting tool |
 | `map/` | The world map, mini map, GPS and places to find |
@@ -46,7 +48,7 @@ This file holds what applies everywhere in the project. Each system's own detail
 | Free camera | V | |
 | World map | M | View |
 | Game menu | Esc | Menu |
-| Start a challenge or open a race's card in its ring, or answer a co-op invite; go into a dealership at its door | F | D-pad up |
+| Start a challenge or open a race's card in its ring, or answer a co-op invite; go into a dealership at its door; get out of the car in a home's garage, or into one there | F | D-pad up |
 | Sound on or off | N, or Settings | Settings |
 
 The world map pauses the drive and opens on the main island, north up, and zooms out to all of Åland. The wheel (about the cursor) or the triggers zoom, a drag, WASD or the right stick pans, a click or A sets a destination, with the left stick moving a controller's cursor, X clears the route, and Esc, M, B or View flies home. A pick on a place routes to it, and the cursor over one names it, with its note once it's found. A dealership is on both maps as a car on a pink house-shaped badge at its door; the cursor over it names it and what it sells, and a pick routes to its door.
@@ -56,6 +58,8 @@ The world map pauses the drive and opens on the main island, north up, and zooms
 From the driver's seat the right stick turns the head smoothly, up to about 140° either way and a little up and down, and springs back when let go; the arrows look left, right and behind as in the chase view (behind, the head leans towards the middle to see past the seat). The seat is `render/CLAUDE.md`'s Cockpit.
 
 In a dealership the player is on foot (`dealership/CLAUDE.md`): WASD or the left stick walk, Shift or a click of the left stick held jogs, a mouse drag, the arrows or the right stick look, R or RT held revs the car at hand, C or RB sits in it or gets out, and F or the d-pad's up takes it, or leaves at the door.
+
+At home the player is on foot too (`homes/CLAUDE.md`), by the same controls, but F or the d-pad's up gets into the car at hand and drives it away, and there is no door to leave by.
 
 The free camera is for inspection: WASD, Q and E, Shift, drag to look, the wheel for its speed. There is no touch. Prompts come from the shared glyphs and follow the last input used.
 
@@ -76,6 +80,7 @@ A player starts in the car they last chose on the game menu's Cars page, or in F
 | | |
 |---|---|
 | `?at=east,north,height,yaw,pitch` | Opens there, the car on the nearest road (`render/start-place.ts`); the dev menu copies one |
+| `?home=<id>` | Starts on the road at that home's drive, facing it (`homes/sites.ts`) |
 | `?car=<id>`, `?tyres=`, `?paint=` | Starts in that car (its id in `sim/cars.ts`), on those tyres, in that paint (its index or colour in the car's list) |
 | `?racers=<count>` | How many AI racers a race gets (`racers/CLAUDE.md`); the whole grid without it, 0 for none |
 | `?line=<off, braking or full>` | The driving line a race draws on the road, for this drive (`render/CLAUDE.md`) |

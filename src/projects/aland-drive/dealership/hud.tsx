@@ -10,7 +10,7 @@ import { speedNumber, speedUnit, useUnits } from "../units";
 import type { DealershipReading } from "./walk-in";
 
 /*
- * What the page shows for a dealership: the offer at its door, the cover while the island is captured, and inside, its
+ * What the page shows for a dealership: the offer at its door, the cover while its room is built, and inside, its
  * name, the way out at the door, and at a car its figures and what can be done with it, each a glyph and an icon.
  */
 
@@ -20,7 +20,7 @@ const MARK = "var(--color-aland-drive-dealer-mark)";
 const KW_A_HP = 0.7456999;
 const KG_A_LB = 0.45359237;
 
-function Pill({ children, label }: { children: ReactNode; label: string }) {
+export function Pill({ children, label }: { children: ReactNode; label: string }) {
   return (
     <div className="flex items-center gap-2 rounded-lg px-3 py-2 text-lg font-semibold" style={{ color: INK, background: SHADE, border: `2px solid ${MARK}` }} aria-label={label} title={label}>
       {children}
@@ -38,7 +38,7 @@ function Figure({ icon: Glyph, label, value, unit }: { icon: typeof Gauge; label
   );
 }
 
-function CarCard({ id, yours }: { id: Parameters<typeof carFacts>[0]; yours: boolean }) {
+export function CarCard({ id, yours }: { id: Parameters<typeof carFacts>[0]; yours: boolean }) {
   const facts = carFacts(id);
   const units = useUnits((state) => state.units);
   const metric = units === "metric";

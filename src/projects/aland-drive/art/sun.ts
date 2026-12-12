@@ -21,9 +21,14 @@ export interface LiveSun {
   toSun: UniformNode<"vec3", Vector3>;
 }
 
-export type Sun = SunPlace | LiveSun;
+/** A sun as a place shades it: the world's outdoors, and a room's overhead light under its roof (`render/homes.ts`). */
+export interface ShadedSun {
+  toSun: Node<"vec3">;
+}
 
-const isLive = (sun: Sun): sun is LiveSun => "toSun" in sun;
+export type Sun = SunPlace | LiveSun | ShadedSun;
+
+const isLive = <T extends Sun>(sun: T): sun is Exclude<T, SunPlace> => "toSun" in sun;
 
 /** A unit vector towards a place in the sky, in the scene's frame: east +x, up +y, north -z. */
 export function towardsPlace({ azimuthDeg, elevationDeg }: SunPlace, into = new Vector3()) {
@@ -39,7 +44,7 @@ export function towardsSun(sun: Sun): Node<"vec3"> {
 }
 
 /** The sun's place as the CPU sees it now: for what is worked out once rather than per pixel. */
-export function placeOfSun(sun: Sun): SunPlace {
+export function placeOfSun(sun: SunPlace | LiveSun): SunPlace {
   if (!isLive(sun)) return sun;
   const { x, y, z } = sun.toSun.value.clone().normalize();
   return { azimuthDeg: (Math.atan2(x, -z) * 180) / Math.PI, elevationDeg: (Math.asin(y) * 180) / Math.PI };

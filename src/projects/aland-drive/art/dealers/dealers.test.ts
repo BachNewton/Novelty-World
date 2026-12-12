@@ -3,7 +3,7 @@ import { CAR_ENTRIES, CAR_IDS, type CarId } from "../../sim/cars";
 import { brandOf, buildExterior, carSpecOf, DEALER_SITES, EXTERIOR_IDS, restingCar, SELLER_IDS, stockOf } from "./index";
 import { buildInterior, INTERIOR_IDS } from "./interiors";
 import { matching } from "./stock";
-import { MOST_LAMPS, type DealerInterior, type PlanPoint, type Solid } from "../../dealership/interior";
+import { MOST_LAMPS, MOST_WINDOWS, type DealerInterior, type PlanPoint, type Solid } from "../../dealership/interior";
 import { groundY } from "../cars/build";
 
 const EXTERIOR_BUDGET = 2500;
@@ -100,18 +100,19 @@ describe("rooms", () => {
     }));
   });
 
-  it.each(INTERIOR_IDS)("%s has its door and its view on the floor, the door clear of everything", (id) => {
+  it.each(INTERIOR_IDS)("%s has its door on the floor, clear of everything", (id) => {
     const interior = buildInterior(id);
-    const { door, viewFrom, floor, solids } = interior;
-    for (const point of [door.at, [viewFrom[0], viewFrom[2]]]) expect(insideOutline(floor, point)).toBe(true);
+    const { door, floor, solids } = interior;
+    expect(insideOutline(floor, door.at)).toBe(true);
     const standingRoom: Polygon = [[door.at[0] - 0.4, door.at[1] - 0.4], [door.at[0] + 0.4, door.at[1] - 0.4], [door.at[0] + 0.4, door.at[1] + 0.4], [door.at[0] - 0.4, door.at[1] + 0.4]];
     for (const solid of solids) expect(overlap(standingRoom, solidOutline(solid))).toBe(false);
     for (const { outline } of standing(interior)) expect(overlap(standingRoom, outline)).toBe(false);
   });
 
-  it.each(INTERIOR_IDS)("%s has at most the lamps the room's shader holds, and flat windows", (id) => {
+  it.each(INTERIOR_IDS)("%s has at most the lamps and windows the room's shader holds, and flat windows", (id) => {
     const { light, windows } = buildInterior(id);
     expect(light.lamps.length).toBeLessThanOrEqual(MOST_LAMPS);
+    expect(windows.length).toBeLessThanOrEqual(MOST_WINDOWS);
     for (const { corners } of windows) {
       const [a, b, c, d] = corners;
       const sub = (p: readonly number[], q: readonly number[]) => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];

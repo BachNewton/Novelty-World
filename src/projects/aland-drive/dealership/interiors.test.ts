@@ -3,7 +3,7 @@ import { DEALER_SITES } from "../art/dealers";
 import { DEALERSHIPS } from "./registry";
 import { brokenRules, carBox, carSpec } from "./rules";
 import { stockOf } from "./stock";
-import { settle } from "./plan";
+import { settle } from "../walk-in/plan";
 
 // The rooms are art other sessions write to the definition: a car that doesn't fit shows only once someone walks up to it.
 describe("every dealership keeps the definition's rules", () => {

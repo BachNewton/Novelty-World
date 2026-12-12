@@ -306,11 +306,11 @@ export function createTyreParticles(scene: Scene, colour: (token: string) => Lin
       });
       steps++;
     },
-    /** Before each frame is drawn, `share` of the way from the last step but one to the last. */
-    draw(share: number) {
+    /** Before each frame is drawn, `share` of the way from the last step but one to the last, or left out with the cars that threw them. */
+    draw(share: number, withCars = true) {
       const now = (steps - 1 + share) * STEP_S;
       clock.value = now;
-      alive = { puffs: puffs.show(now, shown), chips: chips.show(now, shown) };
+      alive = { puffs: puffs.show(now, shown && withCars), chips: chips.show(now, shown && withCars) };
     },
     /** Draws both pools whatever is alive, so their pipelines are built before the drive starts rather than at the first particle. */
     showAll(on: boolean) {

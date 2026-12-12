@@ -15,6 +15,18 @@ export function inScene(site: DealerSite, origin: { east: number; north: number 
   return [east - origin.east, origin.north - north];
 }
 
+/** How far out from its door, towards the street, a car parks: clear of the walls, in the door's ring. */
+const PARKED_OUT_M = 3;
+
+/**
+ * Where a car parks outside a door: out towards the site's street side, along the front, clear whatever the car. A car
+ * taken inside stands here, never where the last one was: that can be nose to the wall, and a longer car's nose would
+ * be through it, with the drive held and nothing to push it out.
+ */
+export function parkingAt({ site, x, z }: Pick<DealerDoor, "site" | "x" | "z">): { x: number; z: number; heading: number } {
+  return { x: x + PARKED_OUT_M * Math.sin(site.yaw), z: z + PARKED_OUT_M * Math.cos(site.yaw), heading: site.yaw + Math.PI / 2 };
+}
+
 /** Every dealership's door, where the walk-in stands its ring and the maps their marks. */
 export function dealerDoors(origin: { east: number; north: number }): DealerDoor[] {
   return DEALERSHIPS.map((dealership) => {

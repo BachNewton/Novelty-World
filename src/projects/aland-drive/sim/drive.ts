@@ -3,10 +3,11 @@ import { Car, NO_INPUT, type Assists, type DriveInput, type Tread } from "./car"
 import { DEFAULT_CAR, type CarId } from "./cars";
 import { blendCarStates, headingOf, speedOf, type CarState, type Vector3 } from "./car-state";
 import type { EngineRead, Shifting } from "./gearbox";
+import { BuiltGround, type Built } from "./built";
 import { GroundBlocks } from "./ground";
-import { WORLD_GROUPS } from "./groups";
+import { WHEEL_RAY_GROUPS, WORLD_GROUPS } from "./groups";
 import { PhysicsCentre } from "./physics-centre";
-import { RemoteCars } from "./remote-cars";
+import { CLEAR_M, RemoteCars } from "./remote-cars";
 import type { RoadPoint } from "./road-net";
 import type { Condition, Surface, Tyre } from "./surfaces";
 import { STEP_S, WORLD as PHYSICS } from "./tuning";
@@ -93,6 +94,11 @@ export class SimulatedCar {
   settled(): void {
     this.before = this.after = this.car.state();
     this.recentVerticalSpeeds.length = 0;
+  }
+
+  /** Apart, it touches the world and what stands, and no other car. */
+  setApart(apart: boolean): void {
+    this.car.setApart(apart);
   }
 
   /** Sits out the coming step, touching nothing. */
@@ -233,6 +239,8 @@ export class Drive {
   /** Where Rapier's origin is in the world: near the player's car. */
   private readonly centre = new PhysicsCentre();
   readonly ground: GroundBlocks;
+  /** What's built on the land at run time: homes' floors, walls and drives. */
+  private readonly built: BuiltGround;
   /** The player's car. */
   readonly player: SimulatedCar;
   /** Every other simulated car, in the order they were added, which is the order they step in. */
@@ -241,6 +249,10 @@ export class Drive {
   readonly remotes: RemoteCars;
   /** Traffic near a simulated car, which the simulated cars can hit too. */
   readonly traffic: RemoteCars;
+  /** The player's car is away from every other: home in a garage, or its player on foot. */
+  private away = false;
+  /** It touches no other car: it's away, or back and not yet clear of them. */
+  private apart = false;
   /** Times the player's car has been put somewhere rather than driven there. */
   placements = 0;
 
@@ -252,7 +264,8 @@ export class Drive {
     this.rapier = new RAPIER.World({ x: 0, y: -PHYSICS.gravity, z: 0 });
     this.rapier.timestep = STEP_S;
     this.centre.moveTo(this.rapier, start.x, start.z);
-    this.ground = new GroundBlocks(this.rapier, world, this.centre);
+    this.built = new BuiltGround(this.rapier, this.centre);
+    this.ground = new GroundBlocks(this.rapier, world, this.centre, this.built);
     this.addWalls();
     this.player = new SimulatedCar(new Car(this.rapier, this.centre, car, this.ground), world);
     this.remotes = new RemoteCars(this.rapier, this.centre);
@@ -296,6 +309,28 @@ export class Drive {
     this.rapier.step();
     this.player.settled();
     this.placements++;
+  }
+
+  /**
+   * The player's car put back exactly as a state has it, still: a car got into where it stood. The world steps to
+   * let the rays find it and the car is put back again after, so it starts from that state to the bit.
+   */
+  putBack(state: CarState): void {
+    const { x, z } = placeOf(state.position);
+    this.centre.moveTo(this.rapier, x, z);
+    this.loadGround({ x, z });
+    const still: CarState = { ...state, velocity: [0, 0, 0], spin: [0, 0, 0] };
+    this.player.resume(still);
+    this.remotes.placed(still.position);
+    this.traffic.placed(still.position);
+    this.rapier.step();
+    this.player.resume(still);
+    this.placements++;
+  }
+
+  /** Stands what's built on the land under a name, or takes it away with null. */
+  setBuilt(name: string, built: Built | null): void {
+    this.built.set(name, built);
   }
 
   /**
@@ -352,6 +387,28 @@ export class Drive {
   /** Swaps the car for another, on its own tyres, mid-drive: the new one carries on from where the old one was, as it was moving. */
   setCar(id: CarId, tyres: Tyre = "summer"): void {
     this.player.swap(this.rapier, this.centre, this.ground, id, tyres);
+    this.player.setApart(this.apart);
+  }
+
+  /**
+   * Takes the player's car from among the others or puts it back: away, it touches no other car, simulated, stand-in
+   * or traffic's, and goes on meeting the world and what stands; back, none until they're clear.
+   */
+  setAway(away: boolean): void {
+    if (away === this.away) return;
+    this.away = away;
+    if (away) {
+      this.apart = true;
+      this.player.setApart(true);
+    } else {
+      this.remotes.cameBack(this.player.position);
+      this.traffic.placed(this.player.position);
+    }
+  }
+
+  /** Whether the player's car is back and hasn't been clear of every other simulated car since. */
+  get comingBack(): boolean {
+    return this.apart && !this.away;
   }
 
   /** The paint of the car being driven, by its index in the car's list. */
@@ -422,6 +479,10 @@ export class Drive {
     const cars = [this.player, ...this.others];
     for (const car of cars) car.push();
     const at = cars.map(({ position }) => position);
+    if (this.comingBack && this.others.every(({ position }) => Math.hypot(position[0] - at[0][0], position[1] - at[0][1], position[2] - at[0][2]) > CLEAR_M)) {
+      this.apart = false;
+      this.player.setApart(false);
+    }
     this.remotes.steer(at);
     this.traffic.steer(at);
     // After every ray of this step and before the world steps, which is what puts moved colliders where rays find them.
@@ -440,7 +501,7 @@ export class Drive {
   castDown(x: number, z: number, fromY: number): RAPIER.RayColliderIntersection | null {
     this.ground.around([{ x, z }]);
     this.rapier.step();
-    return this.rapier.castRayAndGetNormal(new RAPIER.Ray(this.centre.toPhysics([x, fromY, z]), { x: 0, y: -1, z: 0 }), 2 * fromY, true);
+    return this.rapier.castRayAndGetNormal(new RAPIER.Ray(this.centre.toPhysics([x, fromY, z]), { x: 0, y: -1, z: 0 }), 2 * fromY, true, undefined, WHEEL_RAY_GROUPS);
   }
 
   /** Where Rapier's origin is in the world, whole metres east and south. */

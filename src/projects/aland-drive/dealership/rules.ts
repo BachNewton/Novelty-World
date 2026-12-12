@@ -1,8 +1,9 @@
 import { CARS } from "../art/cars/specs";
 import type { CarSpec } from "../art/cars/build";
 import type { CarId } from "../sim/cars";
-import { MOST_LAMPS, type DealerInterior, type Solid, type Spot } from "./interior";
-import { boxCorners, boxDistance, insideOutline, outlineClearance, solidDistance, type PlanBox } from "./plan";
+import { MOST_LAMPS, MOST_WINDOWS, type DealerInterior, type Solid, type Spot } from "./interior";
+import { boxCorners, boxDistance, outlineClearance, solidDistance, type PlanBox } from "../walk-in/plan";
+import { BODY_RADIUS_M } from "../walk-in/walk";
 import { stockOf } from "./stock";
 
 /*
@@ -12,8 +13,6 @@ import { stockOf } from "./stock";
 
 /** Room the player needs between a car and anything else to walk past it. */
 export const CLEARANCE_M = 0.1;
-/** The walking body: a circle this wide on the plan. */
-export const BODY_RADIUS_M = 0.3;
 /** Close enough to a car to rev, sit in or take it: its footprint's edge this near. */
 export const AT_CAR_M = 1.2;
 /** The plan is walked on a grid this fine to find where the door leads. */
@@ -55,11 +54,11 @@ export function carsOnSpots(interior: DealerInterior): { id: CarId; spot: Spot }
 /** What's wrong with a room, by the definition's rules: an empty list for a room that keeps them. */
 export function brokenRules(interior: DealerInterior): string[] {
   const broken: string[] = [];
-  const { floor, solids, spots, door, viewFrom, light, windows } = interior;
+  const { floor, solids, spots, door, light, windows } = interior;
   const stock = stockOf(interior.stock);
   if (stock.length > spots.length) broken.push(`${stock.length} cars in stock and ${spots.length} spots`);
   if (light.lamps.length > MOST_LAMPS) broken.push(`${light.lamps.length} lamps, more than ${MOST_LAMPS}`);
-  if (!insideOutline(floor, viewFrom[0], viewFrom[2])) broken.push("the view is taken from outside the floor");
+  if (windows.length > MOST_WINDOWS) broken.push(`${windows.length} windows, more than ${MOST_WINDOWS}`);
   if (outlineClearance(floor, door.at[0], door.at[1]) < 0.3) broken.push("the door isn't inside the floor");
   for (const solid of solids) if (solidDistance(solid, door.at[0], door.at[1]) < 0.3) broken.push("the door is in a solid");
   windows.forEach(({ corners: [a, b, c, d] }, index) => {

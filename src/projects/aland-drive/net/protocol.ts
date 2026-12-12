@@ -31,6 +31,8 @@ export interface CarMessage {
   at?: number;
   /** The race this player is in, if any, and how far round it they are. */
   race?: RaceProgress;
+  /** The player is in a home's garage, or on foot there or in a dealership: the car is off the road for everyone, and `state` is where it comes back. */
+  away?: true;
 }
 
 /**
@@ -247,7 +249,7 @@ function parseCar(value: Record<string, unknown>): CarMessage | null {
   if (!state) return null;
   // A race this version can't read is no race: the car still draws.
   const race = parseRaceProgress(value.race);
-  return { state, ...(isTime(value.at) ? { at: value.at } : {}), ...(race ? { race } : {}) };
+  return { state, ...(isTime(value.at) ? { at: value.at } : {}), ...(race ? { race } : {}), ...(value.away === true ? { away: true as const } : {}) };
 }
 
 const isAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;

@@ -21,7 +21,7 @@ export const lightsOf = ({ head, brake, reverse }: CarLamps): CarLights => ({ he
 
 export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node<"vec3">) => Node<"vec3">) {
   const arts = new Map<CarId, CarArt>();
-  const views = new Map<string, { car: CarId; view: View }>();
+  const views = new Map<string, { car: CarId; view: View; seen: boolean }>();
 
   const artFor = (car: CarId) => {
     let art = arts.get(car);
@@ -48,8 +48,11 @@ export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node
   };
 
   return {
-    /** Draws a car this frame, or leaves it out when its ground isn't here. */
-    draw(id: string, state: CarState, grounded: boolean) {
+    /**
+     * Draws a car this frame, or leaves it out when its ground isn't here or it isn't to be seen. One not to be seen
+     * keeps its view, so coming back compiles nothing.
+     */
+    draw(id: string, state: CarState, grounded: boolean, seen: boolean) {
       const { car } = state;
       let shown = views.get(id);
       if (shown && shown.car !== car) {
@@ -61,9 +64,11 @@ export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node
         return;
       }
       if (!shown) {
-        shown = { car, view: carOnRoad(scene, sun, artFor(car), { hazed }) };
+        shown = { car, view: carOnRoad(scene, sun, artFor(car), { hazed }), seen };
         views.set(id, shown);
       }
+      shown.seen = seen;
+      for (const object of shown.view.objects) object.visible = seen;
       shown.view.draw(state);
       shown.view.setLights(lightsOf(state.lamps));
     },
@@ -80,7 +85,7 @@ export function createRemoteCarViews(scene: Scene, sun: Sun, hazed: (color: Node
       };
     },
     /** Whether a car was drawn on the last frame. */
-    drawn: (id: string) => views.has(id),
+    drawn: (id: string) => views.get(id)?.seen === true,
     forget,
     dispose() {
       for (const id of [...views.keys()]) forget(id);

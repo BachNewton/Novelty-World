@@ -6,7 +6,7 @@ import { orderScene } from "./draw-order";
 import { startFreeCamera, type View } from "./free-camera";
 import { createLaneOverlay } from "./lane-overlay";
 import { LaneNet } from "../traffic/lane-net";
-import { hitCarView, TrafficContact, type HitCarView } from "../traffic/contact";
+import { hitCarView, TrafficContact } from "../traffic/contact";
 import { LaneTraffic, type DrivenCar, type LaneCar } from "../traffic/lane-driver";
 import { eyeOf, sees, type Eye } from "../traffic/sight";
 import { createLaneTrafficView, sightOf, TRAFFIC_KINDS } from "./lane-traffic";
@@ -68,16 +68,24 @@ import { DETAIL_SEEN_M, distanceToTile, FAR_LOAD_M, TileFetcher, TileStream, typ
 import { tileBase } from "./tile-address";
 import { TileLayers } from "./tile-layers";
 import { createDriveAudio } from "../audio/graph";
-import { bellStrikesBetween, stateFromCar, type Listener, type Mix, type Place as PlaceHeard, type SeasonHeard } from "../audio/model";
+import { bellStrikesBetween, stateFromCar, type DriveAudioState, type Listener, type Mix, type Place as PlaceHeard, type SeasonHeard, type WeatherHeard } from "../audio/model";
 import { yearDay } from "../climate/calendar";
 import { useDriveSoundSettings } from "../audio/settings";
 import { audioContext } from "@/shared/lib/sound";
-import { createCarView } from "../art/cars/model";
+import { carViewOf, createCarArts } from "../art/cars/model";
 import { createCockpit } from "../art/cars/cockpit/view";
-import { createWalkIn, type DealershipReading, type WalkIn } from "../dealership/walk-in";
-import { dealerDoors } from "../dealership/doors";
+import type { DealershipReading } from "../dealership/walk-in";
+import type { HomeReading } from "../homes/visit";
+import { HOME_SITES, type HomeSite } from "../homes/sites";
+import { createWalkIn, type WalkIn } from "../walk-in/walk-in";
+import { createRoomMaterials } from "../walk-in/room-materials";
+import { createHomeViews, shelteredLight, type Mover } from "./homes";
+import { dealerDoors, parkingAt, type DealerDoor } from "../dealership/doors";
 import { mapDealersOf } from "../map/dealers";
 import { fitCarVolume, placeCarVolume } from "../art/car-volume";
+import { createCarShaders } from "./car-shaders";
+import { carsSeen, createGarages, type CarPose } from "../homes/in-garage";
+import { SEATED_GLOW } from "../walk-in/foot";
 import { createRemoteCarViews, lightsOf } from "./remote-cars";
 import { createTyreParticles } from "./tyre-particles";
 import { createOnlineWorld } from "../net/online-world";
@@ -319,7 +327,7 @@ export interface GameProbe {
   /** Where the online world stands. */
   online: () => Pick<RoomState, "status" | "role">;
   /** Everyone else online: where their car is here, whether it's drawn, and whether it touches nothing yet. */
-  players: () => { peerId: string; name: string; position: number[] | null; drawn: boolean; ghost: boolean }[];
+  players: () => { peerId: string; name: string; position: number[] | null; rotation: number[] | null; car: CarId | null; drawn: boolean; ghost: boolean }[];
   /** A computer-driven car this player runs, along one of the start tile's chains at a steady speed; its id. */
   addScriptedCar: (chain: number, along: number, speedMS: number) => string;
   /** Every car, cyclist and walker on the lanes here: where it is, whether this player runs it, and how many times it has changed hands. */
@@ -361,7 +369,16 @@ export interface GameProbe {
   /** Starts a challenge solo, wherever the car is, resolving once the car is on its start line. */
   startChallenge: (id: string) => Promise<void>;
   /** Walking round a dealership: going in at one by its site, standing, sitting, leaving, and where things stand. */
-  dealership: Pick<WalkIn, "enterAt" | "standAt" | "sitAt" | "leave" | "state" | "peek" | "doors" | "leaveOut">;
+  dealership: Pick<WalkIn["dealership"], "enterAt" | "standAt" | "clearance" | "sitAt" | "leave" | "state" | "doors">;
+  /** The homes: each site and its design's bays and views, where it's laid, parking in one, and on foot, standing and what's round. */
+  homes: WalkIn["home"]["probe"] & {
+    /** The height and surface of what a wheel's ray finds under a place, from a height: the simulation's own answer. */
+    castDown: (x: number, z: number, fromY: number) => { y: number; surface: string } | null;
+    /** The land's own height at a place, under whatever is built on it. */
+    landHeight: (x: number, z: number) => number;
+  };
+  /** Parks the car outside a dealership's door, as a player arriving would. */
+  parkAtDoor: (site: string) => void;
   /** The challenge being played, as its run stands, or null. */
   challenge: () => ChallengeProbe | null;
   /** The scripted driver along the challenge's route, from where the car is on it. */
@@ -502,6 +519,8 @@ export interface GameEvents {
   onTimeJump?: (jump: () => void) => void;
   /** A dealership's door is in reach, the player is going in, or what's at hand inside one (`dealership/`); null for none. */
   onDealership?: (reading: DealershipReading | null) => void;
+  /** Stopped in a home's garage, where the player may get out, or on foot at home (`homes/`); null for neither. */
+  onHome?: (reading: HomeReading | null) => void;
   /** Going into a dealership: cover the view, then call `covered`, and the room is built under it. */
   onDealershipCover?: (covered: () => void) => void;
 }
@@ -649,6 +668,21 @@ const HAZE_M = 16000;
 const CHURCH_MODELS = new Set(["church", "eckero", "finstrom", "foglo", "geta", "hammarland", "jomala", "lemland", "saltvik", "sund", "vardo"]);
 /** A church bell as loud as this 8 m off: heard over a village, faintly a kilometre away. */
 const BELL_LOUDNESS = 5;
+/** A car in a room, standing still, heard as such: only its engine is ever revved there. */
+const STANDING_STILL = {
+  speedMS: 0,
+  brake: 0,
+  handbrake: true,
+  slip: 0,
+  wheels: ["asphalt", "asphalt", "asphalt", "asphalt"],
+  condition: "dry",
+  tyres: "summer",
+  suspension: [0, 0, 0, 0],
+} as const satisfies Partial<DriveAudioState>;
+/** The places round a player on foot, as much of them as comes to where they stand. */
+const heardShareOf = (place: PlaceHeard, share: number): PlaceHeard => ({ ...place, forest: place.forest * share, shore: place.shore * share, town: place.town * share, lake: (place.lake ?? 0) * share });
+/** The weather heard on foot: the rain as ever, on the roof or on the deck, and the wind as much as comes through. */
+const weatherShareOf = (weather: WeatherHeard | null, share: number): WeatherHeard | undefined => (weather === null ? undefined : { ...weather, windMS: weather.windMS * share });
 /** Haze thins with the camera's height above this, so the island stays clear from above. */
 const HAZE_CLEARS_FROM_M = 120;
 /** Past this height the mask's mips blur a road into a band, so the paint fades out, and the overlay's roads fade in. */
@@ -678,6 +712,15 @@ const CHALLENGE_RUN_ON_M = 150;
 const targetOf = (challenge: Challenge) => (challenge.kind === "route" ? challenge.targetS : challenge.kind === "race" ? null : challenge.targetKmh);
 /** The car on the start line and through the countdown: the handbrake, since the brake held at a standstill is reverse. */
 const HELD: DriveInput = { ...NO_INPUT, handbrake: true };
+
+/** The home a link starts the drive at (`?home=<id>`): on the road at its drive's end, facing it. */
+function homeAskedIn(search: string): HomeSite | null {
+  const id = new URLSearchParams(search).get("home");
+  if (id === null) return null;
+  const site = HOME_SITES.find((each) => each.id === id);
+  if (!site) throw new Error(`?home= takes one of ${HOME_SITES.map((each) => each.id).join(", ")}, not ${id}`);
+  return site;
+}
 
 /** How many racers a race gets: the whole grid, or `?racers=<count>` for fewer, 0 for none. */
 function racersAskedIn(search: string): number {
@@ -832,9 +875,11 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
 
   // A link may ask to start somewhere else (`?at=`): the drive then starts on the road nearest it, in the free camera.
   const asked = placeAsked(window.location.search);
-  const askedAt = asked && { x: asked.east - manifest.worldOrigin.east, z: manifest.worldOrigin.north - asked.north };
+  const homeAsked = homeAskedIn(window.location.search);
+  const startAt = asked ?? (homeAsked && { east: homeAsked.road[0], north: homeAsked.road[1] });
+  const askedAt = startAt && { x: startAt.east - manifest.worldOrigin.east, z: manifest.worldOrigin.north - startAt.north };
   const startName = askedAt ? world.tileAt(askedAt.x, askedAt.z)?.name : manifest.start.tile;
-  if (startName === undefined) throw new Error(`?at= asks for ${asked?.east}, ${asked?.north}, which is off the map`);
+  if (startName === undefined) throw new Error(`the link asks for ${startAt?.east}, ${startAt?.north}, which is off the map`);
   // The tiles a drive needs before it starts: the same few wherever the island ends.
   const startSpot = world.named(startName);
   const startTiles = [...world.all()].filter((tile) => distanceToTile((startSpot.column + 0.5) * manifest.tileM, (startSpot.row + 0.5) * manifest.tileM, tile.column, tile.row, manifest.tileM) < FAR_LOAD_M);
@@ -1065,6 +1110,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     canopyAt,
     waterAt,
     roadsAt,
+    clearanceAt,
     landAt,
     closeLandAt,
     groundAt: (place) => clipmap.groundBlendedAt(0, place),
@@ -1348,10 +1394,13 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   scene.add(edgeMesh);
 
   const askedRoad = askedAt ? world.roads.nearest(askedAt.x, askedAt.z) : undefined;
-  if (askedRoad === null) throw new Error(`?at= asks for ${asked?.east}, ${asked?.north}, and no road is near it`);
+  if (askedRoad === null) throw new Error(`the link asks for ${startAt?.east}, ${startAt?.north}, and no road is near it`);
+  const homeward = !asked && homeAsked && askedRoad
+    ? { ...askedRoad, heading: Math.atan2(askedRoad.x - (homeAsked.east - manifest.worldOrigin.east), askedRoad.z - (manifest.worldOrigin.north - homeAsked.north)) }
+    : null;
   // Tools and tests measured what they hold against the default car, so they keep it.
   const startCar = carAsked(window.location.search, toolPage ? DEFAULT_CAR : (carKept() ?? PLAYER_START_CAR));
-  const drive = new Drive(world, askedRoad ?? startLine(manifest.start.chain).at(START_ALONG_M), startCar);
+  const drive = new Drive(world, homeward ?? askedRoad ?? startLine(manifest.start.chain).at(START_ALONG_M), startCar);
   // A link's tyres are for this drive only: what's kept is what the player chose.
   drive.tyres = tyresAsked(window.location.search) ?? keptTyres();
   // A link's driving line is the drive's, shown in Settings as the choice in force and kept only once the player picks one.
@@ -1363,11 +1412,15 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   let carSpec = CARS.find((car) => car.id === startCar) ?? PLAYER_CAR;
   // As with tyres, a link's paint is for this drive only: what's kept is what the player chose.
   drive.paint = paintAsked(window.location.search, paintsOf(carSpec)) ?? paintIndex(paintsOf(carSpec), paintOn(startCar));
-  let carView = createCarView(scene, sun, carSpec, "hero", { hazed });
+  // The player's car, as the cars standing in a home's garage, is lit by the room it's in under a roof.
+  const rooms = createRoomMaterials({ sun, light: () => landAtHour(night, vec3(1, 1, 1)) });
+  const carLight = shelteredLight({ sun, hazed, lighting: rooms.lighting });
+  const carArts = createCarArts();
+  let carView = carViewOf(scene, carLight.sun, carArts.hold(carSpec), { hazed: carLight.hazed });
   fitCarVolume(carView.art);
   // The player's own car carries its cockpit, hidden until the driver's seat is the view.
   const cockpitOf = (view: typeof carView, spec: typeof carSpec) => {
-    const made = createCockpit(spec, { sun, hazed, glowing: night.lampsOn, units: useUnits.getState().units, glass: view.art.glass });
+    const made = createCockpit(spec, { sun: carLight.sun, hazed: carLight.hazed, glowing: night.lampsOn, units: useUnits.getState().units, glass: view.art.glass });
     made.interior.visible = false;
     view.pivot.add(made.interior);
     // Drawn first among the car's parts: from the seat it covers most of the screen.
@@ -1377,7 +1430,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   let { cockpit, chaseShell } = cockpitOf(carView, carSpec);
   const unsubscribeUnits = useUnits.subscribe(({ units }) => cockpit.setUnits(units));
   const tyres = createTyreParticles(scene, token, hazed);
-  const precipitation = createPrecipitation(scene, { rain: linear("weather-rain"), snow: linear("snow"), hazed });
+  const precipitation = createPrecipitation(scene, { rain: linear("weather-rain"), snow: linear("snow"), hazed, sheltered: (place) => rooms.lighting.indoors(place) });
   const cullCar = (culled: boolean) => {
     for (const object of carView.objects) {
       object.traverse((part) => {
@@ -1386,20 +1439,64 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     }
   };
 
+  const parkOutside = (door: DealerDoor) => {
+    const { x, z, heading } = parkingAt(door);
+    drive.placeAt({ x, y: world.height(x, z), z, heading, along: 0, distance: 0 });
+  };
+  const builtHomes = new Set<string>();
+  const homes = createHomeViews(scene, {
+    sun,
+    hazed,
+    season,
+    lampsOn: night.lampsOn,
+    inLand: (colour) => colour.div(landAtHour(night, vec3(1, 1, 1))),
+    rooms,
+    origin: manifest.worldOrigin,
+    land: {
+      height: (x, z) => world.height(x, z),
+      isWater: (x, z) => world.isWater(x, z),
+      road: (x, z) => world.roads.nearest(x, z),
+      revisionAt: (x, z) => world.tileAt(x, z)?.revision ?? 0,
+      hasFar: (x, z) => {
+        const tile = world.tileAt(x, z);
+        return tile !== undefined && (tile.far !== null || tile.detail !== null);
+      },
+      hasDetail: (x, z) => world.tileAt(x, z)?.detail != null,
+    },
+    setBuilt: (site, built) => {
+      drive.setBuilt(site, built);
+      if (built) builtHomes.add(site);
+      else builtHomes.delete(site);
+    },
+  });
+  if (inPlayground) homes.show(false);
   const walkIn = createWalkIn({
     renderer,
     scene,
     camera,
     worldOrigin: manifest.worldOrigin,
-    standsAt: (site) => dealers.standsAt(site),
-    leaveOut: (site) => dealers.leaveOut(site),
+    frameOf: (site) => dealers.frameOf(site),
+    rooms,
+    homes,
+    carLight,
+    arts: carArts,
     car: () => drive.stateAt(1),
     carId: () => drive.carId,
-    takeCar: (id) => {
+    carPaint: () => drive.paint,
+    driveCar: ({ id, paint, state }) => {
       keepCar(id);
       setCar(id);
+      setPaint(paint);
+      drive.putBack(state);
     },
-    audio: () => audio,
+    putCar: (state) => drive.putBack(state),
+    groundReady: (site) => builtHomes.has(site),
+    setBuilt: (name, built) => drive.setBuilt(name, built),
+    takeCar: (id, door) => {
+      keepCar(id);
+      setCar(id);
+      parkOutside(door);
+    },
     walk: () => controls.walk(),
     units: () => useUnits.getState().units,
     hour: () => day.time().hour,
@@ -1408,8 +1505,14 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     resumed: () => {
       chaseCamera.snap();
       cockpitCamera.snap();
+      fitCarVolume(carView.art);
+      // Back among cars that went on without it: what it now stands in touches nothing until they're apart.
+      drive.remotes.placed(drive.player.position);
+      drive.traffic.placed(drive.player.position);
+      audio.reset();
     },
     onReading: (reading) => events.onDealership?.(reading),
+    onHome: (reading) => events.onHome?.(reading),
     cover: (covered) => (events.onDealershipCover ? events.onDealershipCover(covered) : covered()),
   });
 
@@ -1422,6 +1525,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   windmills.showAll(true);
   windTurbines.showAll(true);
   dealers.showAll(true);
+  homes.showAll(true);
   docks.showAll(true);
   seaMarks.showAll(true);
   people.showAll(true);
@@ -1437,7 +1541,16 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   cockpit.interior.visible = true;
   nightLights.showAll(true);
   winterLights.showAll(true);
+  // Every light a car is seen in: another player's on the road, the player's and a garage's, from the wheel or sat in,
+  // and a dealership's, sat in.
+  const carShaders = createCarShaders(carSpec, [
+    { sun, hazed, seats: [] },
+    { sun: carLight.sun, hazed: carLight.hazed, seats: [night.lampsOn, SEATED_GLOW] },
+    { ...walkIn.dealership.carLight, seats: [SEATED_GLOW] },
+  ]);
+  scene.add(carShaders.holding);
   await renderer.compileAsync(scene, camera);
+  scene.remove(carShaders.holding);
   await walkIn.compile();
   await nightLights.compile(renderer);
   await forest.compile();
@@ -1454,6 +1567,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   windmills.showAll(false);
   windTurbines.showAll(false);
   dealers.showAll(false);
+  homes.showAll(false);
   docks.showAll(false);
   seaMarks.showAll(false);
   people.showAll(false);
@@ -1477,7 +1591,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     return { x: east, y: world.height(east, -north) + at.height, z: -north, yaw: at.yaw, pitch: at.pitch };
   };
   const freeCamera = startFreeCamera(camera, renderer.domElement);
-  const chaseCamera = startChaseCamera(camera, groundAt);
+  const chaseCamera = startChaseCamera(camera, groundAt, (from, to) => homes.clearTo(from, to), (x, carY, z) => homes.headroom(x, carY, z));
   const cockpitCamera = startCockpitCamera(camera);
   let heldHead: HeadLook | null = null;
 
@@ -1758,11 +1872,30 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     const widest = raceFieldOf(race.car).reduce((best, car) => (TUNINGS[car].car.halfSize[0] > TUNINGS[best].car.halfSize[0] ? car : best));
     return lineThrough(corridor, racingLine(corridor, TUNINGS[widest].car.halfSize[0]).offsets);
   };
+  // The playground's made-up map has no homes.
+  const inGarage = createGarages(manifest.worldOrigin, inPlayground ? [] : undefined);
+  let playerInGarage = false;
+  /** The player is away for everyone: from driving into a garage till they've driven out, and on foot anywhere. */
+  const playerAway = () => playerInGarage || walkIn.holds();
+  /** Where the player's car is now, as what it is to every other: away, touching none, or back. */
+  const placePlayer = () => {
+    playerInGarage = inGarage(drive.stateAt(1), playerInGarage);
+    drive.setAway(playerAway());
+  };
+  /**
+   * Another's car, or a stand-in of any, away here: its player says so, or it is shown in a garage, where this page's
+   * cars stand. It's shown a moment late, so it can be in one after its player has said they're out.
+   */
+  const awayHere = (id: string, car: CarPose): boolean => others.get(id)?.away === true || inGarage(car) || walkIn.home.standsIn(car);
   /** Every car on the road the racers can see, but themselves: this player's, other players', hit traffic cars and the traffic on its lanes. */
   const carsRacersSee = (): SeenCar[] => {
     // Named as everyone names this player, so a racer handed to another page still knows who it was passing.
-    const seen: SeenCar[] = [seenCarOf(onlineWorld?.state().selfId ?? "player", drive.stateAt(1))];
-    for (const [peerId, { heard }] of others) if (heard) seen.push(seenCarOf(peerId, drive.remotes.stateAt(peerId, 1)));
+    const seen: SeenCar[] = playerAway() ? [] : [seenCarOf(onlineWorld?.state().selfId ?? "player", drive.stateAt(1))];
+    for (const [peerId, { heard }] of others) {
+      if (!heard) continue;
+      const state = drive.remotes.stateAt(peerId, 1);
+      if (!awayHere(peerId, state)) seen.push(seenCarOf(peerId, state));
+    }
     for (const hit of trafficContact.running()) seen.push(seenCarOf(hit.id, hit.car.stateAt(1)));
     for (const vehicle of laneTraffic.all()) {
       // Its middle, as every other car is seen by: its body's place is its rear axle's.
@@ -2239,10 +2372,12 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     cockpit.dispose();
     carView.dispose();
     carSpec = spec;
-    carView = createCarView(scene, sun, spec, "hero", { hazed });
+    carView = carViewOf(scene, carLight.sun, carArts.hold(spec), { hazed: carLight.hazed });
     fitCarVolume(carView.art);
     ({ cockpit, chaseShell } = cockpitOf(carView, spec));
     showCockpit(wasShown);
+    sceneOrdered = false;
+    walkIn.home.carChanged();
   };
 
   /** Paints the car being driven, kept for it, drawn at once and sent to everyone with its next state. */
@@ -2298,7 +2433,6 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     viewHeight.value = renderer.domElement.height;
     camera.aspect = clientWidth / Math.max(1, clientHeight);
     camera.updateProjectionMatrix();
-    walkIn.resize(camera.aspect);
   };
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -2353,6 +2487,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   /** One step of the simulation, what the player's tyres threw up in it, and of the challenge being played: on the line and through the countdown the car is held on the handbrake, whatever the input. */
   const simStep = (input: DriveInput) => {
     lastInput = session?.holdsCar() ? HELD : input;
+    placePlayer();
     trafficContact.beforeStep(trafficSteps);
     driveComputerCars();
     // The racers' lights count down with the player's: held until the car is on its place and, in co-op, the partner's is.
@@ -2375,12 +2510,16 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
 
   /** Every simulated car traffic sees: this player's and the hit cars it runs, every other player's and hit car, as their stand-ins have them here, and the racers, wherever each is run. */
   const trafficDriven = (): DrivenCar[] => {
+    // A player in a garage or on foot is away for everyone, so no page's traffic sees their car. The cars away only
+    // from that player's sight are still on the road for everyone else: this page's share of the shared traffic goes on seeing those.
+    if (walkIn.holds() && !sharedTraffic) return [];
     const [wide, , long] = TUNINGS[drive.carId].car.halfSize;
     const seen = (id: string, state: CarState, half: readonly [number, number]): DrivenCar => ({ id, x: state.position[0], z: state.position[2], heading: headingOf(state.rotation), vx: state.velocity[0], vz: state.velocity[2], half });
-    const driven = trafficContact.driven(trafficSeesPlayer ? [wide, long] : null);
+    const driven = trafficContact.driven(trafficSeesPlayer && !playerAway() ? [wide, long] : null);
     for (const [peerId, { heard }] of others) {
       if (!heard) continue;
       const state = drive.remotes.stateAt(peerId, 1);
+      if (awayHere(peerId, state)) continue;
       const [otherWide, , otherLong] = TUNINGS[state.car].car.halfSize;
       driven.push(seen(peerId, state, [otherWide, otherLong]));
     }
@@ -2439,7 +2578,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   // Everyone else online: each is the authority over their own car, and here a stand-in of it can be hit (`sim/remote-cars.ts`).
   const remoteViews = createRemoteCarViews(scene, sun, hazed);
   const othersBeams: Beam[] = Array.from({ length: OTHERS_LIT }, () => ({ lamps: new Vector3(), forward: new Vector3() }));
-  const others = new Map<string, { name: string; heard: boolean }>();
+  const others = new Map<string, { name: string; heard: boolean; away: boolean }>();
   // Computer-driven cars, each run by the player nearest it (`net/computer-cars.ts`), and a stand-in here like another player's; so far only a test's scripted cars.
   const standInOf = (id: string) => `computer:${id}`;
   const computerCars = createComputerCars({
@@ -2578,12 +2717,14 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   let scriptedCarsAdded = 0;
   const onlineWorld = online
     ? createOnlineWorld((roomEvents) => createRoom({ game: GAME, target: { mode: "claim", code: online.code }, profile: online.profile, events: roomEvents, relayUrl: online.relayUrl }), {
-        onCar: (peerId, state, at, race) => {
+        onCar: (peerId, state, at, race, away = false) => {
           const other = others.get(peerId);
           if (!other) throw new Error(`a car from ${peerId}, who isn't in the world`);
           other.heard = true;
+          other.away = away;
           sharedRacers.heard(peerId, state, race);
           drive.remotes.hear(peerId, state, at === undefined ? undefined : { sentMs: at, heardMs: performance.now(), source: peerId });
+          drive.remotes.setAway(peerId, awayHere(peerId, drive.remotes.stateAt(peerId, 1)));
         },
         onComputerCar: (peerId, car) => {
           computerCars.hear(peerId, car);
@@ -2603,7 +2744,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
           coop.players(new Set(players.map(({ peerId }) => peerId)));
           const before = new Map(others);
           others.clear();
-          for (const { peerId, name } of players) others.set(peerId, { name, heard: before.get(peerId)?.heard ?? false });
+          for (const { peerId, name } of players) others.set(peerId, { name, heard: before.get(peerId)?.heard ?? false, away: before.get(peerId)?.away ?? false });
           const present = new Set([...others.keys(), onlineWorld?.state().selfId ?? ""]);
           computerCars.players(present);
           sharedTraffic?.players(present);
@@ -2619,8 +2760,8 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     : null;
   onlineWorld?.start();
   const unbindPageHide = onlineWorld ? stopOnPageHide(onlineWorld) : () => undefined;
-  /** Draws everyone else's car where it's on ground of ours, and says where they all are for the maps. */
-  const drawRemotes = (share: number): MapPlayer[] => {
+  /** Draws everyone else's car that's on the road, on ground of ours and seen, and says where they all are for the maps. */
+  const drawRemotes = (share: number, carsAway: boolean, sees: (car: CarPose, back: boolean) => boolean): MapPlayer[] => {
     const shown: MapPlayer[] = [];
     const lamps: CarAtNight[] = [];
     const lit: { state: CarState; away: number }[] = [];
@@ -2628,9 +2769,12 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       if (!heard) continue;
       const state = drive.remotes.stateAt(peerId, share);
       const [x, , z] = state.position;
-      remoteViews.draw(peerId, state, world.tileAt(x, z)?.detail != null);
+      const away = carsAway || awayHere(peerId, state);
+      const seen = !away && sees(state, drive.remotes.comingBack(peerId));
+      remoteViews.draw(peerId, state, world.tileAt(x, z)?.detail != null, seen);
+      if (away) continue;
       shown.push({ x, z, headingClockwise: headingClockwise(state), name });
-      if (!state.lamps.head) continue;
+      if (!state.lamps.head || !seen) continue;
       lamps.push(remoteViews.atNight(state));
       // A car that isn't drawn here would light the ground round nothing.
       if (remoteViews.drawn(peerId)) lit.push({ state, away: Math.hypot(x - camera.position.x, z - camera.position.z) });
@@ -2641,17 +2785,21 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     for (const { id, driver } of computerCars.all()) {
       // A hit traffic car is drawn as the world car it was, with the rest of the traffic, and a racer run here as the simulated car it is.
       if (isHit(driver) || racingHere.has(id)) continue;
-      const state = drive.remotes.stateAt(standInOf(id), share);
-      remoteViews.draw(standInOf(id), state, world.tileAt(state.position[0], state.position[2])?.detail != null);
-      if (isRacer(driver)) shown.push({ x: state.position[0], z: state.position[2], headingClockwise: headingClockwise(state), name: "" });
+      const standIn = standInOf(id);
+      const state = drive.remotes.stateAt(standIn, share);
+      const away = carsAway || awayHere(standIn, state);
+      remoteViews.draw(standIn, state, world.tileAt(state.position[0], state.position[2])?.detail != null, !away && sees(state, drive.remotes.comingBack(standIn)));
+      if (!away && isRacer(driver)) shown.push({ x: state.position[0], z: state.position[2], headingClockwise: headingClockwise(state), name: "" });
     }
     for (const { id, car } of sharedRacers.runHere()) {
       const state = car.stateAt(share);
       const [x, , z] = state.position;
+      const seen = sees(state, false);
       // Drawn under its stand-in's name, so a racer handed between pages is the same car on screen.
-      remoteViews.draw(standInOf(id), state, world.tileAt(x, z)?.detail != null);
+      remoteViews.draw(standInOf(id), state, world.tileAt(x, z)?.detail != null, seen);
+      if (carsAway) continue;
       shown.push({ x, z, headingClockwise: headingClockwise(state), name: "" });
-      if (state.lamps.head) lamps.push(remoteViews.atNight(state));
+      if (state.lamps.head && seen) lamps.push(remoteViews.atNight(state));
     }
     nightLights.setCars(lamps);
     return shown;
@@ -2820,11 +2968,11 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   // Every church strikes the hour by day, heard from where it stands.
   const churches = manifest.tiles.flatMap((tile) => (tile.landmarks ?? []).filter(({ model }) => CHURCH_MODELS.has(model)));
   let bellHour: number | null = null;
-  const ringBells = () => {
+  const ringBells = (share: number) => {
     const { hour } = day.time();
     const strikes = bellHour === null ? 0 : bellStrikesBetween(bellHour, hour, GAME_DAY_S);
     bellHour = hour;
-    for (let strike = 0; strike < strikes; strike++) for (const church of churches) audio.placeOnce("bell", church.x, church.z, BELL_LOUDNESS);
+    for (let strike = 0; strike < strikes; strike++) for (const church of churches) audio.placeOnce("bell", church.x, church.z, BELL_LOUDNESS * share);
   };
 
   /** The season and hour the place beds follow, as the render draws them. */
@@ -2835,9 +2983,27 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
   };
 
   const ownBeam: Beam = { lamps: new Vector3(), forward: new Vector3() };
-  const aimHeadlights = (car: CarState) => {
+  const aimHeadlights = (car: CarState, inside: boolean) => {
     beamOf(car, ownBeam);
-    headlights.update(ownBeam.lamps, ownBeam.forward, car.lamps.head);
+    headlights.update(ownBeam.lamps, ownBeam.forward, car.lamps.head && !inside);
+  };
+
+  const homeMovers: Mover[] = [];
+  /** The homes for this frame, from where it's drawn from: their versions, their rooms' light, and their doors for who comes. */
+  const updateHomes = (car: CarState, inside: boolean, seconds: number) => {
+    homeMovers.length = 0;
+    if (!inside && homes.lit() !== null) {
+      homeMovers.push({ x: car.position[0], z: car.position[2], speedMS: speedOf(car) });
+      for (const [peerId, { heard }] of others) {
+        if (!heard) continue;
+        const state = drive.remotes.stateAt(peerId, 1);
+        if (awayHere(peerId, state)) continue;
+        const [x, , z] = state.position;
+        homeMovers.push({ x, z, speedMS: 0 });
+      }
+    }
+    homes.update(camera.position, seconds, homeMovers, walkIn.home.standingAt, walkIn.home.walker(), walkIn.dealership.holds());
+    walkIn.home.update(camera.position);
   };
 
   const frame = (now: number) => {
@@ -2848,9 +3014,13 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     lastFrame = now;
     let share = 1;
     let stepped = 0;
-    const menuHolds = devMenuOpen || gameMenu?.pauses === true || walkIn.holds();
+    // A menu pauses the world; a dealership holds only the drive, and the world goes on outside its windows.
+    const menuHolds = devMenuOpen || gameMenu?.pauses === true;
+    const inside = walkIn.inside();
+    placePlayer();
+    for (const id of drive.remotes.ids()) drive.remotes.setAway(id, awayHere(id, drive.remotes.stateAt(id, 1)));
     if (mapFrom && !heldFlight) worldMap?.step(controls.mapSteer(), seconds);
-    if (!held && !mapFrom && !jumping && !menuHolds) {
+    if (!held && !mapFrom && !jumping && !menuHolds && !walkIn.holds()) {
       owedSeconds += seconds;
       stepped = Math.min(Math.floor(owedSeconds / STEP_S), MOST_STEPS_A_FRAME);
       owedSeconds = Math.min(owedSeconds - stepped * STEP_S, STEP_S);
@@ -2858,30 +3028,35 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       drive.remotes.setClock(now - (owedSeconds + stepped * STEP_S) * 1000);
       for (let step = 0; step < stepped; step++) simStep(nextInput());
       share = owedSeconds / STEP_S;
-    } else if (sharedTraffic && !held) {
-      // Paused, this page still runs its share of the shared traffic, which everyone else sees go on.
+    } else if ((sharedTraffic || (walkIn.holds() && !menuHolds)) && !held) {
+      // Paused, this page still runs its share of the shared traffic, which everyone else sees go on; and with the drive
+      // held for a dealership, the traffic goes by its windows.
       owedTrafficSeconds = Math.min(owedTrafficSeconds + seconds, MOST_STEPS_A_FRAME * STEP_S);
       for (; owedTrafficSeconds >= STEP_S * TRAFFIC_EVERY; owedTrafficSeconds -= STEP_S * TRAFFIC_EVERY) stepTraffic();
     }
+    // Out of sight, the others' stand-ins keep their true places, which the maps and the shared traffic read.
+    if (!held && walkIn.holds()) drive.remotes.follow(now);
     const steppedAt = now - owedSeconds * 1000;
     const car = drive.stateAt(share);
+    placePlayer();
+    // Of what's outside, a player home in a garage or walking inside sees only what is safe: scenery, and the traffic,
+    // cyclists and walkers on their lanes. Every other simulated car and stand-in of one is away, with what it lights
+    // and throws up; on foot, the player's own with them.
+    const carsAway = inside || playerInGarage;
+    const sees = carsSeen(inside ? null : { car, back: drive.comingBack }, carsAway);
+    for (const object of carView.objects) object.visible = !inside;
     carView.draw(car);
     carView.setLights(lightsOf(car.lamps));
-    placeCarVolume(car);
-    tyres.draw(share);
-    onlineWorld?.send(stepped, drive.stateAt(1), drive.placements !== sentPlacements, steppedAt, raceProgress() ?? undefined);
+    if (!inside) placeCarVolume(car);
+    tyres.draw(share, !inside);
+    onlineWorld?.send(stepped, drive.stateAt(1), drive.placements !== sentPlacements, steppedAt, raceProgress() ?? undefined, playerAway());
     computerCars.step(stepped);
     sentPlacements = drive.placements;
-    // Inside a dealership only its room is drawn (`dealership/walk-in.ts`).
-    if (walkIn.inside()) {
-      walkIn.frame(seconds);
-      frames++;
-      return;
-    }
-    const players = drawRemotes(share);
+    const players = drawRemotes(share, carsAway, sees);
     worldMap?.setPlayers(players);
-    if (walkIn.aim(camera)) {
-      // A dealership's capture of the island holds the camera.
+    if (inside) {
+      // On foot the world is drawn from the walk-in's eye, what it walks standing in it (`walk-in/walk-in.ts`).
+      walkIn.frame(seconds);
     } else if (mapFrom && worldMap) {
       const carNow = mapFrom.car;
       const pose = mapCameraAt(worldMap.flight, mapFrom, mapTarget(worldMap), groundAt);
@@ -2908,9 +3083,9 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       paintedShare.value = 1;
     }
     // The driver's seat is drawn, and heard from, only while no map flight has lifted the camera out of it.
-    const inCockpit = cameraMode === "cockpit" && !mapFrom;
+    const inCockpit = cameraMode === "cockpit" && !mapFrom && !inside;
     showCockpit(inCockpit);
-    setNear(inCockpit ? cockpitCamera.nearM : CAMERA_NEAR);
+    setNear(inside ? walkIn.nearM() : inCockpit ? cockpitCamera.nearM : CAMERA_NEAR);
     const lifted = mapFrom !== null;
     const [spotX, spotY, spotZ] = mapLook ? [mapLook.x, groundAt(mapLook.x, mapLook.z), mapLook.z] : mapFrom ? mapFrom.position : camera.position.toArray();
     detailSpotAt.set(spotX, spotY, spotZ);
@@ -2929,13 +3104,13 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     }
     const engine = drive.engine();
     keepInviteInRing();
-    const offer = lifted || jumping ? null : readOffer();
+    const offer = lifted || jumping || walkIn.holds() ? null : readOffer();
     const shown = day.time();
     const clock = { month: shown.calendar.month, hour: shown.hour, sunUp: shown.sun.elevationDeg > 0, temperatureC: day.weather()?.temperatureC ?? null };
     if (inCockpit) cockpit.read(car, { engine, hour: shown.hour, outsideC: clock.temperatureC ?? 12 });
     walkIn.tellOutside();
     events.onHud({ speedKmh: speed * 3.6, gear: engine.reversing ? "R" : String(engine.gear + 1), revs: Math.min(engine.rpm / TUNINGS[drive.carId].gearbox.redlineRpm, 1), toGoM, challenge: readChallenge(), offer, coop: readCoop(), clock });
-    // A dealership's own ring is left out of the island it captures.
+    // The dealerships' rings are put away while the player is in one.
     if (challengeBoard.revision !== marksRevision || walkIn.holds() === dealerMarksShown) {
       marksRevision = challengeBoard.revision;
       dealerMarksShown = !walkIn.holds();
@@ -2952,9 +3127,18 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       trafficLife.reset();
     }
     const [carX, , carZ] = car.position;
-    audio.placeLoops(mapFrom !== null || jumping || menuHolds ? [] : trafficLife.sound(heardFrom(), conditionUnderCar(), seconds));
-    audio.update(stateFromCar(car, lastInput, { vehicle: drive.carId, engine, wheels: drive.player.surfaces(), condition: conditionUnderCar(), tyres: drive.tyres, place: placeAround(world, carX, carZ), weather: day.weather() ?? undefined, season: seasonHeard(), listener: heardFrom(), perspective: cameraMode === "cockpit" ? "inside" : "outside", paused: mapFrom !== null || jumping || menuHolds }, drive.player.treads().map((tread) => tread.spinMS)), seconds);
-    ringBells();
+    const traffic = mapFrom !== null || jumping || menuHolds ? [] : trafficLife.sound(heardFrom(), conditionUnderCar(), seconds);
+    if (inside) {
+      // On foot the world is heard from where the player stands: whole out of doors, and through the walls indoors.
+      const { x: earX, z: earZ } = camera.position;
+      const share = walkIn.heardShare();
+      audio.placeLoops(traffic.map((loop) => ({ ...loop, loudness: loop.loudness * share })));
+      audio.update({ ...walkIn.heard(), ...STANDING_STILL, place: heardShareOf(placeAround(world, earX, earZ), share), weather: weatherShareOf(day.weather(), share), season: seasonHeard(), listener: heardFrom() }, seconds);
+    } else {
+      audio.placeLoops(traffic);
+      audio.update(stateFromCar(car, lastInput, { vehicle: drive.carId, engine, wheels: drive.player.surfaces(), condition: conditionUnderCar(), tyres: drive.tyres, place: placeAround(world, carX, carZ), weather: day.weather() ?? undefined, season: seasonHeard(), listener: heardFrom(), perspective: cameraMode === "cockpit" ? "inside" : "outside", paused: mapFrom !== null || jumping || menuHolds || walkIn.holds() }, drive.player.treads().map((tread) => tread.spinMS)), seconds);
+    }
+    ringBells(inside ? walkIn.heardShare() : 1);
     const focus = loadingAround ?? mapLook ?? (cameraMode === "free" ? { x: camera.position.x, z: camera.position.z } : { x: car.position[0], z: car.position[2] });
     stream.update(focus.x, focus.z, mapLook?.detail);
     layers.uploadStep();
@@ -2972,6 +3156,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       seaMarks.update(spot.x, spot.z, camera.position);
       windTurbines.update();
       dealers.update(camera.position);
+      updateHomes(car, inside, held ? 0 : seconds);
     }
     people.update(lifted || held || jumping || menuHolds ? 0 : seconds);
     if (!(lifted || held || jumping || menuHolds)) {
@@ -2990,10 +3175,17 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     const trafficAt = mapFrom || sharedTraffic ? { x: drive.player.position[0], z: drive.player.position[2] } : camera.position;
     trafficFocus.x = trafficAt.x;
     trafficFocus.z = trafficAt.z;
-    laneTrafficView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, [...trafficContact.hitCars(share), ...hitCarsElsewhere().map(({ id, driver }): HitCarView => {
+    const hitUnseen = new Set<string>();
+    for (const { id, car: hit } of trafficContact.running()) if (!sees(hit.stateAt(share), false)) hitUnseen.add(id);
+    const hitCarsSeen = trafficContact.hitCars(share).filter(({ id }) => !hitUnseen.has(id));
+    for (const { id, driver } of hitCarsElsewhere()) {
+      const standIn = standInOf(id);
+      const state = drive.remotes.stateAt(standIn, share);
+      if (awayHere(standIn, state) || !sees(state, drive.remotes.comingBack(standIn))) continue;
       const { model, seed } = parseHitDriver(driver);
-      return hitCarView(id, model, seed, drive.remotes.stateAt(standInOf(id), share));
-    })]);
+      hitCarsSeen.push(hitCarView(id, model, seed, state));
+    }
+    laneTrafficView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, hitCarsSeen);
     cyclistsView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, camera.position, stepped * STEP_S);
     walkersView.draw(laneTraffic, (trafficSteps + share) / TRAFFIC_EVERY, camera.position, stepped * STEP_S);
     roadside.update(camera.position);
@@ -3019,7 +3211,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
     }
     nightLights.update(renderer, camera.position);
     winterLights.update(camera.position);
-    aimHeadlights(car);
+    aimHeadlights(car, inside);
     sky.update(camera.position, seconds);
     aurora.setStrength(auroraHeld === null ? (weatherShown?.aurora ?? 0) : auroraHeld * clearForAurora(weatherShown?.cloudCover ?? 0));
     aurora.update(camera.position);
@@ -3028,7 +3220,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       orderScene(scene);
       sceneOrdered = true;
     }
-    if (!walkIn.renderCapture(scene, camera)) renderer.render(scene, camera);
+    renderer.render(scene, camera);
     frames++;
     if (!resolving) {
       resolving = true;
@@ -3210,6 +3402,8 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
           peerId,
           name,
           position: !heard ? null : drive.remotes.stateAt(peerId, 1).position,
+          rotation: !heard ? null : drive.remotes.stateAt(peerId, 1).rotation,
+          car: !heard ? null : drive.remotes.stateAt(peerId, 1).car,
           drawn: remoteViews.drawn(peerId),
           ghost: drive.remotes.ghost(peerId),
         })),
@@ -3261,7 +3455,21 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       addChallenge: (challenge) => {
         challengeBoard.add(challenge);
       },
-      dealership: walkIn,
+      dealership: walkIn.dealership,
+      homes: {
+        ...walkIn.home.probe,
+        castDown: (x, z, fromY) => {
+          const hit = drive.castDown(x, z, fromY);
+          return hit && { y: fromY - hit.timeOfImpact, surface: drive.ground.groundUnder(hit, x, z).surface };
+        },
+        landHeight: (x, z) => world.height(x, z),
+      },
+      parkAtDoor: (site) => {
+        const door = dealerDoors(manifest.worldOrigin).find((each) => each.site.id === site);
+        if (!door) throw new Error(`no dealership at ${site}`);
+        parkOutside(door);
+        autopilot = null;
+      },
       startChallenge: (id) => {
         const onLine = new Promise<void>((resolve) => {
           placedWaiters.push(resolve);
@@ -3399,6 +3607,7 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       unsubscribeUnits();
       cockpit.dispose();
       carView.dispose();
+      carShaders.dispose();
       unbindPageHide();
       onlineWorld?.stop();
       remoteViews.dispose();
@@ -3421,6 +3630,8 @@ export async function startGame(container: HTMLElement, events: GameEvents, canv
       windmills.dispose();
       windTurbines.dispose();
       dealers.dispose();
+      homes.dispose();
+      rooms.dispose();
       docks.dispose();
       boatsUnderWay.dispose();
       seaMarks.dispose();

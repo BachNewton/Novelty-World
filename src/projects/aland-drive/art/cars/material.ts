@@ -1,9 +1,10 @@
-import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, MeshBasicNodeMaterial, Vector3, Vector4, type Color, type Node } from "three/webgpu";
-import { attribute, cameraPosition, cos, float, floor, fract, frontFacing, mix, normalGeometry, normalize, normalWorld, positionGeometry, positionWorld, reflect, screenCoordinate, select, sin, smoothstep, varying, vec2, vec3 } from "three/tsl";
+import { BackSide, BufferAttribute, BufferGeometry, DoubleSide, MeshBasicNodeMaterial, Vector2, Vector3, Vector4, type Color, type Material, type Node } from "three/webgpu";
+import { attribute, cameraPosition, cos, float, floor, fract, frontFacing, mix, normalGeometry, normalize, normalWorld, positionGeometry, positionWorld, reflect, screenCoordinate, select, sin, smoothstep, uniform, varying, vec2, vec3 } from "three/tsl";
 import { sharedUniform } from "../shared-uniform";
 import { themeColor } from "@/shared/lib/three/theme-color";
 import { seedOf, unitOf } from "../hash";
 import { INDICATOR_OPTION } from "./indicators";
+import { madeOnce } from "./made-once";
 import { DEFAULT_STRIPE, type CarPaint, type PaintFinish } from "./paints";
 import { SURFACES, type Soup, type Surface } from "./mesh";
 import { towardsSun, type Sun } from "../sun";
@@ -16,6 +17,12 @@ import { snowfall, snowOnTop } from "../surfaces/snow";
  * forest reflected at a glancing angle, worked out from the reflected ray with
  * no environment map. The lamps are in the same material, so a lit brake light
  * is a number changing and not another draw call.
+ *
+ * And one shader for every car: the cars seen in one light, the same sun and haze, share their materials' nodes, so
+ * a car made at any time, whichever it is, compiles nothing once one of them has (`render/car-shaders.ts` builds one
+ * before the drive). What is one car's own, its coat, its lamps and the height it's shaded from, is on its material
+ * and reaches the shader as uniforms set for each object drawn. So nothing about one car is ever written into the
+ * shader as a constant.
  */
 
 const AMBIENT = 0.6;
@@ -186,7 +193,7 @@ function skyOf(sun: CarMaterialOptions["sun"]): Sky {
   };
 }
 
-/** A drivable car's coat, as uniforms one car's material sets: its finish's numbers, its stripes' colour and a pearl's flip. */
+/** A drivable car's coat, as uniforms of the car drawn: its finish's numbers, its stripes' colour and a pearl's flip. */
 interface Coat {
   /** Mirror, gloss, metal, flakes. */
   finish: Node<"vec4">;
@@ -256,71 +263,100 @@ function flakes(sky: Sky, coat: Coat, base: Node<"vec3">, towardsSun: Node<"floa
   return glow.add(mix(base, sky.sunColour, float(0.6)).mul(glint.mul(FLAKE_BRIGHT))).mul(coat.finish.w);
 }
 
-/** A coat's uniforms, set from a paint. */
-function coatOf(paint: CarPaint) {
-  const finish = sharedUniform(new Vector4());
-  const highlight = sharedUniform(new Vector4());
-  const stripe = sharedUniform(new Vector3());
-  const flip = sharedUniform(new Vector3());
-  const colour = sharedUniform(new Vector3());
-  const set = (next: CarPaint) => {
-    const look = COAT_LOOKS[next.finish];
-    finish.value.set(look.mirror, look.gloss, look.metal, look.flake);
-    highlight.value.set(look.power, look.share, look.flip, 0);
-    colour.value.copy(tokenRgb(next.colour));
-    stripe.value.copy(tokenRgb(next.stripe ?? DEFAULT_STRIPE));
-    flip.value.copy(tokenRgb(next.flip ?? next.colour));
-  };
-  set(paint);
-  const coat: Coat = { finish, highlight, stripe, flip };
-  return { coat, colour, set };
+/** What is one car's own, kept on its material. */
+interface OwnCar {
+  colour: Vector3;
+  stripe: Vector3;
+  flip: Vector3;
+  /** Mirror, gloss, metal, flakes. */
+  finish: Vector4;
+  /** The highlight's power and share, and how far a pearl turns to its flip. */
+  highlight: Vector4;
+  /** Where up the body its low shade starts and where it has gone, in its own frame. */
+  shadeUp: Vector2;
+  /** How lit its tail, reversing and head lamps are. */
+  lamps: Vector3;
 }
 
-export function carMaterial({ sun, paint, groundY, hazed, hero }: CarMaterialOptions) {
+function ownOf(material: Material | null | undefined): OwnCar {
+  const own = (material?.userData as { ownCar?: OwnCar } | undefined)?.ownCar;
+  if (!own) throw new Error("a car's shader drawn with a material that is no car's");
+  return own;
+}
+
+/** The car being drawn's own, as uniforms: three sets each from the object's material as it draws it. */
+function ofCarDrawn() {
+  return {
+    colour: uniform(new Vector3()).onObjectUpdate(({ material }) => ownOf(material).colour),
+    stripe: uniform(new Vector3()).onObjectUpdate(({ material }) => ownOf(material).stripe),
+    flip: uniform(new Vector3()).onObjectUpdate(({ material }) => ownOf(material).flip),
+    finish: uniform(new Vector4()).onObjectUpdate(({ material }) => ownOf(material).finish),
+    highlight: uniform(new Vector4()).onObjectUpdate(({ material }) => ownOf(material).highlight),
+    shadeUp: uniform(new Vector2()).onObjectUpdate(({ material }) => ownOf(material).shadeUp),
+    lamps: uniform(new Vector3()).onObjectUpdate(({ material }) => ownOf(material).lamps),
+  };
+}
+
+function setCoat(own: OwnCar, paint: CarPaint): void {
+  const look = COAT_LOOKS[paint.finish];
+  own.finish.set(look.mirror, look.gloss, look.metal, look.flake);
+  own.highlight.set(look.power, look.share, look.flip, 0);
+  own.colour.copy(tokenRgb(paint.colour));
+  own.stripe.copy(tokenRgb(paint.stripe ?? DEFAULT_STRIPE));
+  own.flip.copy(tokenRgb(paint.flip ?? paint.colour));
+}
+
+type Hazed = CarMaterialOptions["hazed"];
+
+const carNodes = madeOnce((sun: Sun, hazed: Hazed) => {
   const sky = skyOf(sun);
-  const tail = sharedUniform(0);
-  const reverse = sharedUniform(0);
-  const head = sharedUniform(0);
-  const { coat, colour: paintColour, set: setCoat } = coatOf(paint);
+  const car = ofCarDrawn();
   const tailGlow = sharedUniform(tokenRgb("car-glow-tail"));
   const headGlow = sharedUniform(tokenRgb("car-glow-head"));
+  const lining = sharedUniform(tokenRgb("car-interior"));
 
-  const heightShare = smoothstep(float(groundY + 0.25), float(groundY + 0.85), positionGeometry.y);
+  const heightShare = smoothstep(car.shadeUp.x, car.shadeUp.y, positionGeometry.y);
   const normal = normalWorld.normalize();
-  const { colour, lamp } = carSurface(sky, paintColour, normal, heightShare, coat);
+  const { colour, lamp } = carSurface(sky, car.colour, normal, heightShare, car);
   const isLamp = (kind: number) => select(lamp.sub(kind).abs().lessThan(0.5), float(1), float(0));
   const glow = tailGlow
-    .mul(isLamp(1).mul(tail))
-    .add(headGlow.mul(isLamp(2).mul(reverse.mul(LAMP_REVERSE))))
-    .add(headGlow.mul(isLamp(3).mul(head.mul(LAMP_HEAD))));
+    .mul(isLamp(1).mul(car.lamps.x))
+    .add(headGlow.mul(isLamp(2).mul(car.lamps.y.mul(LAMP_REVERSE))))
+    .add(headGlow.mul(isLamp(3).mul(car.lamps.z.mul(LAMP_HEAD))));
 
   // A lamp's own light goes on after the world's haze and hour, which would dim it at night.
   const lit = (surface: Node<"vec3">) => (hazed ? hazed(surface) : surface);
+  return {
+    // Seen through the glass the shell's inside is the cabin's lining, for no extra faces.
+    hero: select(frontFacing, lit(colour).add(glow), lit(lining.mul(heightShare.mul(0.5).add(0.7)))),
+    plain: lit(colour).add(glow),
+  };
+});
+
+export function carMaterial({ sun, paint, groundY, hazed, hero }: CarMaterialOptions) {
+  const own: OwnCar = { colour: new Vector3(), stripe: new Vector3(), flip: new Vector3(), finish: new Vector4(), highlight: new Vector4(), shadeUp: new Vector2(groundY + 0.25, groundY + 0.85), lamps: new Vector3() };
+  setCoat(own, paint);
+  const nodes = carNodes(sun, hazed);
+  // A material of the car's own, so what three keeps for drawing it goes with the car, on nodes every car's share.
   const material = new MeshBasicNodeMaterial();
   material.name = hero ? "car-hero" : "car";
-  if (hero) {
-    // Seen through the glass the shell's inside is the cabin's lining, for no extra faces.
-    material.side = DoubleSide;
-    const lining = sharedUniform(tokenRgb("car-interior"));
-    material.colorNode = select(frontFacing, lit(colour).add(glow), lit(lining.mul(heightShare.mul(0.5).add(0.7))));
-  } else {
-    material.colorNode = lit(colour).add(glow);
-  }
+  material.userData.ownCar = own;
+  if (hero) material.side = DoubleSide;
+  material.colorNode = hero ? nodes.hero : nodes.plain;
 
   return {
     material,
     setLights({ brake, reversing, headlights }: CarLights) {
-      tail.value = (headlights ? TAIL_RUNNING : 0) + (brake ? TAIL_BRAKE : 0);
-      reverse.value = reversing ? 1 : 0;
-      head.value = headlights ? 1 : 0;
+      own.lamps.set((headlights ? TAIL_RUNNING : 0) + (brake ? TAIL_BRAKE : 0), reversing ? 1 : 0, headlights ? 1 : 0);
     },
     /** The car's colour and finish: uniforms, so one shader draws every paint. */
-    setPaint: setCoat,
+    setPaint(next: CarPaint) {
+      setCoat(own, next);
+    },
   };
 }
 
-/** A hero's see-through glass: a tint over what's behind it, turning to a mirror at a glancing angle. */
-export function glassMaterial({ sun, hazed }: Pick<CarMaterialOptions, "sun" | "hazed">) {
+const glassNodes = madeOnce((sun: Sun, hazed: Hazed) => {
   const sky = skyOf(sun);
   const tint = sharedUniform(tokenRgb("car-glass"));
   const toCamera = cameraPosition.sub(positionWorld).normalize();
@@ -329,19 +365,20 @@ export function glassMaterial({ sun, hazed }: Pick<CarMaterialOptions, "sun" | "
   const ray = reflect(toCamera.negate(), normal);
   const specular = sky.sunColour.mul(ray.dot(sky.toSun).max(0).pow(SPECULAR_POWER)).mul(SPECULAR_SHARE);
   const finished: Node<"vec3"> = vec3(mix(tint, sky.reflectedBy(ray), fresnel).add(specular));
+  return { colour: hazed ? hazed(finished) : finished, opacity: fresnel.mul(1 - GLASS_CLEAR).add(GLASS_CLEAR) };
+});
+
+/** A hero's see-through glass: a tint over what's behind it, turning to a mirror at a glancing angle. */
+export function glassMaterial({ sun, hazed }: Pick<CarMaterialOptions, "sun" | "hazed">) {
+  const { colour, opacity } = glassNodes(sun, hazed);
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   material.name = "car-glass";
-  material.colorNode = hazed ? hazed(finished) : finished;
-  material.opacityNode = fresnel.mul(1 - GLASS_CLEAR).add(GLASS_CLEAR);
+  material.colorNode = colour;
+  material.opacityNode = opacity;
   return material;
 }
 
-/**
- * The same glass seen from inside, for the cockpit: its back faces, a faint tint with the dark cabin and the sky's
- * glint in it, much clearer than the glass seen from out. A material of its own, on a mesh only the cockpit shows, so
- * the chase view draws the glass as it always has.
- */
-export function insideGlassMaterial({ sun, hazed }: Pick<CarMaterialOptions, "sun" | "hazed">) {
+const insideGlassNodes = madeOnce((sun: Sun, hazed: Hazed) => {
   const sky = skyOf(sun);
   const tint = sharedUniform(tokenRgb("car-glass"));
   const toCamera = cameraPosition.sub(positionWorld).normalize();
@@ -350,10 +387,20 @@ export function insideGlassMaterial({ sun, hazed }: Pick<CarMaterialOptions, "su
   const ray = reflect(toCamera.negate(), normal);
   const specular = sky.sunColour.mul(ray.dot(sky.toSun).max(0).pow(SPECULAR_POWER)).mul(SPECULAR_SHARE * 0.5);
   const finished: Node<"vec3"> = vec3(mix(tint.mul(0.5), sky.reflectedBy(ray).mul(0.5), fresnel).add(specular));
+  return { colour: hazed ? hazed(finished) : finished, opacity: fresnel.mul(GLASS_INSIDE_MIRROR).add(GLASS_INSIDE) };
+});
+
+/**
+ * The same glass seen from inside, for the cockpit: its back faces, a faint tint with the dark cabin and the sky's
+ * glint in it, much clearer than the glass seen from out. A material of its own, on a mesh only the cockpit shows, so
+ * the chase view draws the glass as it always has.
+ */
+export function insideGlassMaterial({ sun, hazed }: Pick<CarMaterialOptions, "sun" | "hazed">) {
+  const { colour, opacity } = insideGlassNodes(sun, hazed);
   const material = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: BackSide });
   material.name = "car-glass-inside";
-  material.colorNode = hazed ? hazed(finished) : finished;
-  material.opacityNode = fresnel.mul(GLASS_INSIDE_MIRROR).add(GLASS_INSIDE);
+  material.colorNode = colour;
+  material.opacityNode = opacity;
   return material;
 }
 

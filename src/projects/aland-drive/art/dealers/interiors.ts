@@ -185,7 +185,6 @@ function villageGarage(): DealerInterior {
       box(6.0, -7.0, 8.6, -4.2),
     ],
     windows,
-    viewFrom: [-2, 1.6, -1.2],
     light: { ambient: 0.32, ambientPaint: "dealer-light-cool", lamps: [...runs.map(([from, to, z]) => strip(from, to, z)), { kind: "point", at: [7.1, eave - 1.45, -5.6], paint: "dealer-light-warm", power: 0.7, reachM: 2.5 }], mirrors: ["dealer-concrete", "dealer-timber"] },
     door: { at: [3.4, -1.0], yaw: 0, reachM: 1.5 },
   };
@@ -263,7 +262,6 @@ function townDealer(): DealerInterior {
     floor: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]],
     solids: [box(11.6, z1 - 1.1, x1, z1), box(-6.2, z0, -3.8, z0 + 2.3), box(3.8, z0, 6.2, z0 + 2.3), box(-16.9, -11.6, -13.8, -9.2), box(15.0, -12.6, 16.6, -12.0)],
     windows,
-    viewFrom: [-1.5, 1.6, -3.2],
     light: { ambient: 0.5, ambientPaint: "dealer-light-cool", lamps: rows.flatMap((z) => [strip(-16, -0.3, z), strip(0.3, 16, z)]), mirrors: ["dealer-tile", "dealer-ceiling"] },
     door: { at: [-3, -3.2], yaw: 0, reachM: 1.5 },
   };
@@ -349,7 +347,6 @@ function premiumShowroom(): DealerInterior {
     floor: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]],
     solids: [box(-10.8, 4.3, -8.2, 6.4), box(7.0, 3.8, 12.0, 6.5)],
     windows,
-    viewFrom: [0, 1.6, -3.5],
     light: {
       ambient: 0.24,
       ambientPaint: "dealer-light-warm",
@@ -418,7 +415,6 @@ function usedHall(): DealerInterior {
     floor: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]],
     solids: [box(officeX - 0.1, z0, officeX + 0.1, -4.2), box(-10.6, -8.6, -7.6, -6.2), box(-11.9, -5.3, -10.7, -3.1)],
     windows,
-    viewFrom: [3, 1.6, -2.6],
     light: { ambient: 0.4, ambientPaint: "dealer-light-cool", lamps: rows.flatMap((z) => [strip(-11.4, 2, z), strip(2, 15.4, z)]), mirrors: ["dealer-concrete", "dealer-steel"] },
     door: { at: [(door.x0 + door.x1) / 2, -2.4], yaw: 0, reachM: 1.5 },
   };

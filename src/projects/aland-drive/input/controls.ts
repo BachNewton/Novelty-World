@@ -29,7 +29,7 @@ export const BINDINGS = {
   lookDown: binding(null, "↑"),
   map: binding("View", "M"),
   menu: binding("Menu", "Esc"),
-  /** A challenge's start ring: start it, or choose solo or co-op; and join a co-op one you're asked to; and a dealership's door, or a car in it. */
+  /** A challenge's start ring: start it, or choose solo or co-op; and join a co-op one you're asked to; and a dealership's door, or a car in it; and at home, out of the car in the garage, or into one. */
   challenge: binding("DpadUp", "F"),
   /** In manual: a gear up or down. Forza Horizon's own buttons. */
   shiftUp: binding("B", "E"),
@@ -37,7 +37,7 @@ export const BINDINGS = {
   freeCamera: binding(null, "V"),
   /** Sound on or off has no prompt: it's in the game menu too. */
   mute: binding(null, "N"),
-  /** Walking round a dealership: forward, left, back and right, on WASD or the left stick. */
+  /** On foot, in a dealership or at home: forward, left, back and right, on WASD or the left stick. */
   walkForward: binding("L3", "W"),
   walkLeft: binding("L3", "A"),
   walkBack: binding("L3", "S"),
@@ -46,7 +46,7 @@ export const BINDINGS = {
   walkJog: binding("L3", "Shift"),
   /** Looking round on foot: a drag of the mouse, the arrows, or the right stick. */
   walkLook: binding("R3", "Drag"),
-  /** Held, at a dealership's car or in its seat: revs its engine. In the seat, W does too. */
+  /** Held, at a car on foot or in its seat: revs its engine. In the seat, W does too. */
   rev: binding("RT", "R"),
   mapPick: binding("A", "Click"),
   mapClear: binding("X", "X"),
@@ -221,7 +221,7 @@ export function startControls({ onAction, onMapAction, onDevMenu, onGameMenu, on
     setGameMenuOpen(open: boolean) {
       gameMenuOpen = open;
     },
-    /** On foot in a dealership: walking (forward and right, -1 to 1), turning and tilting the head (the arrows and the right stick, -1 to 1), and the throttle a car is revved with. */
+    /** On foot: walking (forward and right, -1 to 1), turning and tilting the head (the arrows and the right stick, -1 to 1), and the throttle a car is revved with. */
     walk(): WalkInput {
       const controls = pad?.controls;
       const stick = (value: number) => (Math.abs(value) < WALK_DEADZONE ? 0 : value);

@@ -20,11 +20,13 @@ export const PAINTS = [
   "dealer-yacht-hull",
   "wall-red", "wall-trim", "wall-grey", "wall-plinth", "wall-door", "wall-glass", "road-paint", "sky", "water", "tree-spruce", "tree-birch", "ground",
   "dealer-white", "dealer-import",
+  "house-larch", "house-deck", "house-oak", "house-aspen", "house-plaster", "house-concrete", "house-slate", "house-linen", "house-wool",
+  "house-rust", "house-moss", "house-sea", "house-brass", "house-ember", "house-bulb",
 ] as const;
 export type Paint = (typeof PAINTS)[number];
 
 /** What a fragment draws on a surface, in the near material. */
-export const PATTERNS = ["plain", "boards", "ribs", "seams", "tiles", "speckle"] as const;
+export const PATTERNS = ["plain", "boards", "ribs", "seams", "tiles", "speckle", "planks"] as const;
 export type Pattern = (typeof PATTERNS)[number];
 
 export interface Finish {
@@ -54,6 +56,9 @@ export const SURFACE_STRIDE = 6;
 /** The lights a room seen through glass can shine in by night, each a token. */
 export const LIT_TONES = ["warm", "cool", "amber"] as const;
 export type LitTone = (typeof LIT_TONES)[number];
+
+/** Glass seen shut, from off: mirroring the world by day, its room's amber by night (`glassSeenShut`, `material.ts`). */
+export const SHUT_GLASS = { gloss: 0.7, lit: 0.55, litTone: "amber" } as const satisfies Finish;
 
 /** A model as it is seen near, or simplified for far off: the far version leaves out what a shell draws as `detail`. */
 export type Version = "near" | "far";

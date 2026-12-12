@@ -3,7 +3,9 @@ import { abs, attribute, cameraPosition, clamp, cos, dFdx, dFdy, exp, float, flo
 import { themeColor } from "@/shared/lib/three/theme-color";
 import { sharedUniform } from "../../shared-uniform";
 import { towardsSun, type Sun } from "../../sun";
+import { madeOnce } from "../made-once";
 import { GLYPH, GLYPH_ASPECT, GLYPH_GRID, SLOT, SOURCE, cellUv } from "./atlas";
+import { blankDialSheet } from "./dials";
 import { KIND, type CockpitSoup } from "./builder";
 import type { CabinShade } from "./frame";
 import type { DialSpec } from "./interior";
@@ -19,9 +21,10 @@ import "./tokens.css";
  * the sheet, so everything moving costs no draw of its own. After dark the dials,
  * figures and switches glow in the car's own light colour.
  *
- * One cockpit is drawn at a time, so the readings, the wheel and the cabin's
- * planes are uniforms every cockpit material shares, made once: two cars'
- * cockpits are the same shader and compile one pipeline.
+ * One cockpit is drawn at a time, so the readings, the wheel, the cabin's
+ * planes and the sheet of dials are what every cockpit material shares, and
+ * the materials in one light share their nodes: whichever car's cockpit is
+ * made, whenever, it is the same shader and compiles nothing.
  */
 
 const AMBIENT = 0.62;
@@ -161,13 +164,12 @@ function readingOf(source: F): F {
 
 export interface CockpitMaterialOptions {
   sun: Sun;
-  sheet: Texture;
   hazed?: (colour: V3) => V3;
   /** How far after dark it is, 0 by day to 1 when the instruments are fully lit. */
   glowing: F;
 }
 
-export function cockpitMaterial({ sun, sheet, hazed, glowing }: CockpitMaterialOptions) {
+const cockpitNodes = madeOnce((sun: Sun, hazed: CockpitMaterialOptions["hazed"], glowing: F) => {
   const shared = coloursOf();
   const tint = attribute<"vec4">("cockpitTint", "vec4");
   const finish = attribute<"vec4">("cockpitFinish", "vec4");
@@ -229,7 +231,7 @@ export function cockpitMaterial({ sun, sheet, hazed, glowing }: CockpitMaterialO
   const edge = fwidth(offAxis).max(1e-4);
   const needle = float(1).sub(smoothstep(width.sub(edge), width.add(edge), offAxis)).mul(select(dial.z.lessThan(14.5), float(1), float(0)));
   const hub = float(1).sub(smoothstep(float(0.075).sub(edge), float(0.075).add(edge), dialPoint.length())).mul(select(dial.z.lessThan(14.5), float(1), float(0)));
-  const sheetNode = texture(sheet, uv);
+  const sheetNode = texture(blankDialSheet(), uv);
   const sheetAt = sheetNode;
   const dialFace = mix(mix(sheetAt.xyz, shared.needle, needle), shared.cabin, hub);
   const dialColour = shaded(dialFace).add(dialFace.mul(DIAL_DAY_LIGHT));
@@ -264,7 +266,7 @@ export function cockpitMaterial({ sun, sheet, hazed, glowing }: CockpitMaterialO
   const inGlyph = vec2(float(0.5).add(inPlace.sub(0.5).mul(GLYPH_ASPECT)), uv.y);
   const glyphUv = glyphOrigin.add(inGlyph.mul(glyphSize));
   const gradientScale = vec2(placesWide.mul(GLYPH_ASPECT), float(1)).mul(glyphSize);
-  const glyphNode = texture(sheet, glyphUv);
+  const glyphNode = texture(blankDialSheet(), glyphUv);
   const ink = glyphNode.grad(dFdx(uv).mul(gradientScale), dFdy(uv).mul(gradientScale)).w;
   // The clock's colon, between its second and third places.
   const colon = select(isClock, float(1), float(0)).mul(float(1).sub(smoothstep(float(0.035), float(0.05), vec2(uv.x.sub(0.5).mul(placesWide.mul(GLYPH_ASPECT)), abs(uv.y.sub(0.5)).sub(0.2)).length())));
@@ -301,16 +303,27 @@ export function cockpitMaterial({ sun, sheet, hazed, glowing }: CockpitMaterialO
     .add(dialGlow.mul(weights.dial))
     .add(shared.glow.mul(finish.w.mul(glowing)).mul(other));
 
+  return { position: turned, colour: vec3(hour.add(ownLight)), sheetNode, glyphNode };
+});
+
+export function cockpitMaterial({ sun, hazed, glowing }: CockpitMaterialOptions) {
+  const { position, colour, sheetNode, glyphNode } = cockpitNodes(sun, hazed, glowing);
   const material = new MeshBasicNodeMaterial();
   material.name = "car-cockpit";
-  material.positionNode = turned;
-  material.colorNode = vec3(hour.add(ownLight));
+  material.positionNode = position;
+  material.colorNode = colour;
   return {
     material,
-    /** Draws from another sheet: the texture nodes take it in place, with no new pipeline. */
+    /** Draws from a sheet: the texture nodes take it in place, with no new pipeline. */
     setSheet(next: Texture) {
       sheetNode.value = next;
       glyphNode.value = next;
+    },
+    /** A sheet that is going is no cockpit's to draw from. */
+    dropSheet(gone: Texture) {
+      if (sheetNode.value !== gone) return;
+      sheetNode.value = blankDialSheet();
+      glyphNode.value = blankDialSheet();
     },
   };
 }

@@ -41,9 +41,11 @@ export interface PrecipitationLook {
   snow: Vector3;
   /** The world's light and haze at this hour, which every colour drawn goes through. */
   hazed: (colour: Node<"vec3">) => Node<"vec3">;
+  /** Under a roof, where none falls. */
+  sheltered?: Sheltered;
 }
 
-function fall(kind: "rain" | "snow", colour: Vector3, hazed: PrecipitationLook["hazed"]) {
+function fall(kind: "rain" | "snow", colour: Vector3, hazed: PrecipitationLook["hazed"], sheltered?: Sheltered) {
   const offset = sharedUniform(new Vector3());
   const velocity = sharedUniform(new Vector3(0, -1, 0));
   const clock = sharedUniform(0);
@@ -88,7 +90,7 @@ function fall(kind: "rain" | "snow", colour: Vector3, hazed: PrecipitationLook["
     material.opacityNode = soft.mul(seen).mul(0.9);
   }
   material.colorNode = hazed(vec3(colour.x, colour.y, colour.z));
-  material.maskNode = outsideCar(corner);
+  material.maskNode = sheltered ? outsideCar(corner).and(varying(sheltered(corner).select(float(1), float(0))).lessThan(0.5)) : outsideCar(corner);
 
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false;
@@ -120,9 +122,12 @@ function fall(kind: "rain" | "snow", colour: Vector3, hazed: PrecipitationLook["
   };
 }
 
+/** Under a roof, where none falls: a home's rooms, whoever looks into them. */
+export type Sheltered = (place: Node<"vec3">) => Node<"bool">;
+
 export function createPrecipitation(scene: Scene, look: PrecipitationLook) {
-  const rain = fall("rain", look.rain, look.hazed);
-  const snow = fall("snow", look.snow, look.hazed);
+  const rain = fall("rain", look.rain, look.hazed, look.sheltered);
+  const snow = fall("snow", look.snow, look.hazed, look.sheltered);
   scene.add(rain.mesh, snow.mesh);
   const wind = new Vector3();
   return {
