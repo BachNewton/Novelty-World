@@ -1,6 +1,6 @@
 # The ground's cost, and a cheaper ground: handoff
 
-Work in progress on branch `bt-ground` (worktree `.claude/worktrees/bt-ground`), not on main. The owner is unhappy with how the fog ground looks and has feedback they haven't given yet. **Start by asking for it.** Nothing below is decided except where it says so.
+Work in progress on branch `bt-ground` (pushed to origin, no worktree), not on main. Check it out into a worktree to pick it up. The owner is unhappy with how the fog ground looks and has feedback they haven't given yet. **Start by asking for it.** Nothing below is decided except where it says so.
 
 ## The goal
 
@@ -67,10 +67,11 @@ As built:
 
 ## Running it
 
-- **The dev server:** start `bt-ground` from `.claude/launch.json` (port 3003), then open `http://localhost:3003/3d-games/build-together?ground=fog`. It uses the real worlds, so the House world is there.
-- **The fog comparison page** (open in Chrome): `.claude/fog/page/fog-ground.html` in this worktree.
-- **The five-way contact sheet:** `.claude/ground-compare/sheet/index.html` in this worktree.
-- **The measuring tools and readings:** in `.claude/fog/` and `.claude/ground-compare/tools/`. All of these are gitignored, so they exist only in this worktree. Don't tear it down until they're no longer needed.
+- **The dev server:** check the branch out into a worktree (the `worktree` skill), serve it with `npx next dev <worktree> --port 3003`, and open `http://localhost:3003/3d-games/build-together?ground=fog`. It uses the real worlds, so the House world is there.
+- **The comparison pages, measuring tools and readings** are gitignored, so they were saved outside git, in the main checkout's `.claude/ground-work/`:
+  - `fog/page/fog-ground.html` is the fog comparison (open in Chrome).
+  - `ground-compare/sheet/index.html` is the five-way contact sheet.
+  - The tools are in `fog/` and `ground-compare/tools/`; they expect to run from a worktree of this branch.
 
 ## Rules that bit during this work
 
@@ -82,3 +83,16 @@ As built:
   - Whole-frame claims need GPU-timestamp ratios in alternated pairs, with a control pair.
 - **A part-work count is not a frame gain.** Confirm every cut against whole-frame GPU time and the owner's FPS before calling it a fix.
 - **E2E hasn't been run for any of this.**
+
+## Also waiting on the owner (not about the ground)
+
+These are items left open from the same stretch of work, still needing the owner's review:
+
+1. **Idea docs for work that has landed on main** haven't been gone through with the owner, as the repo's `CLAUDE.md` asks:
+   - `glowing-bricks.md` still says "an idea for later";
+   - `restyle.md` still says "not yet built";
+   - `lift-and-move.md` still says "not yet built", and has an "Open" section;
+   - `lighting.md` covers the day/night cycle and lamp light.
+
+   All four features are built. For each doc, ask which parts are covered: delete it if all are, keep only what's still open if not. Restyle, glow and lift each left decisions open for the owner, and these docs are where they sit.
+2. **What's next after the ground:** split screen (`split-screen.md`) and sky light (`lighting.md`) were queued in that order. Confirm the order with the owner.
