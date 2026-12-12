@@ -203,6 +203,13 @@ export const PROJECTS: Project[] = [
     categorySlug: "tools",
     icon: "Cpu",
   },
+  {
+    name: "Server CPU",
+    slug: "server-cpu",
+    description: "How much server CPU the site has used, beside what the hosting plan includes",
+    categorySlug: "tools",
+    icon: "Gauge",
+  },
 ];
 
 /** Build the full URL path for a project (e.g., "/games/monopoly") */

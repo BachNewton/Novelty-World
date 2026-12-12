@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Space_Grotesk, Space_Mono } from "next/font/google";
 import Script from "next/script";
 import { DEFAULT_OG_IMAGE } from "@/shared/lib/og/metadata";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 import "./globals.css";
 
 const spaceGrotesk = Space_Grotesk({
@@ -39,6 +40,8 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // A page rendered on the server, rather than served as built, is server CPU.
+  meterServerCpu("pages");
   return (
     <html lang="en" className={`${spaceGrotesk.variable} ${spaceMono.variable}`}>
       <head />

@@ -4,7 +4,7 @@ import { randomBot } from "../bots/random";
 import { botInput, extendHistory, replayHistory } from "./drive-input";
 import { applyAnswer, newOnlineGame, pendingSeat, replay, STALE_DECISION, type OnlineGame } from "./game";
 import type { Request } from "./protocol";
-import { COMMIT_ATTEMPTS, commit, drive, DRIVE_DECISIONS, DRIVE_MS, handle, type ServerDeps } from "./server";
+import { COMMIT_ATTEMPTS, commit, drive, DRIVE_DECISIONS, DRIVE_MS, handle, type BotCpuUse, type ServerDeps } from "./server";
 import { SEARCHING } from "../eval/frozen-games";
 import { ENGINE } from "../play-engine";
 import { BOT_IDS, type BotId } from "./seat-bots";
@@ -432,6 +432,69 @@ describe("driving bot seats", () => {
     const trade = db.moves.get("GAME")?.[log.length]?.move;
     expect(trade).toMatchObject({ kind: "trade" });
     expect(trade?.kind === "trade" && trade.bonusTerritory).toBeTruthy();
+  });
+});
+
+describe("metering the bots' CPU", () => {
+  /** A started game with every seat a bot, so a drive plays from its first decision. */
+  async function botTable(seats: readonly BotId[]) {
+    const { deps, db } = await botGame(seats.length - 1);
+    const row = db.rows.get("GAME");
+    if (!row) throw new Error("No game");
+    db.rows.set("GAME", { ...row, seats: seats.map((bot) => ({ kind: "bot", bot })) });
+    return { deps, db };
+  }
+
+  /** A clock that reads `step` milliseconds on each time it is read: as the CPU's, every
+   *  decision costs `step`. */
+  function ticking(step: number) {
+    let read = 0;
+    return () => (read += step);
+  }
+
+  /** Keeps what each drive notes, in order. */
+  function noted() {
+    const uses: Record<string, unknown>[] = [];
+    return { uses, noteBotCpu: (use: BotCpuUse) => void uses.push(Object.fromEntries(use)) };
+  }
+
+  it("notes what a drive's bots cost once, by bot, as the drive ends", async () => {
+    const { deps, db } = await botTable(["greedy", "rule-v1", "greedy"]);
+    const { uses, noteBotCpu } = noted();
+    await drive({ ...deps, noteBotCpu, cpu: ticking(5) }, "GAME");
+    const log = db.moves.get("GAME") ?? [];
+    const made = (bot: BotId) => log.filter((m) => m.controller.kind === "bot" && m.controller.bot === bot).length;
+    expect(made("rule-v1")).toBeGreaterThan(0);
+    expect(uses).toEqual([
+      { greedy: { cpuMs: 5 * made("greedy"), decisions: made("greedy") }, "rule-v1": { cpuMs: 5 * made("rule-v1"), decisions: made("rule-v1") } },
+    ]);
+  });
+
+  it("notes a decision's cost when its bot fails the drive", async () => {
+    const { deps } = await botTable(["greedy", "greedy", "greedy"]);
+    const { uses, noteBotCpu } = noted();
+    const real = SEAT_PLAYERS.greedy;
+    SEAT_PLAYERS.greedy = () => {
+      throw new Error("the bot broke");
+    };
+    try {
+      await expect(drive({ ...deps, noteBotCpu, cpu: ticking(5) }, "GAME")).rejects.toThrow("the bot broke");
+    } finally {
+      SEAT_PLAYERS.greedy = real;
+    }
+    expect(uses).toEqual([{ greedy: { cpuMs: 5, decisions: 1 } }]);
+  });
+
+  it("plays the same game whatever the CPU reads", async () => {
+    const seats: BotId[] = ["greedy", "greedy", "greedy"];
+    const idle = await botTable(seats);
+    // Time for 49 decisions, so the two drives are quick to compare.
+    const result = await drive({ ...idle.deps, now: ticking(DRIVE_MS / 50), cpu: () => 0 }, "GAME");
+    const busy = await botTable(seats);
+    expect(await drive({ ...busy.deps, now: ticking(DRIVE_MS / 50), cpu: ticking(3_600_000) }, "GAME")).toBe(result);
+    expect(busy.db.rows.get("GAME")?.game?.decision).toBe(49);
+    expect(busy.db.rows.get("GAME")).toEqual(idle.db.rows.get("GAME"));
+    expect(busy.db.moves.get("GAME")).toEqual(idle.db.moves.get("GAME"));
   });
 });
 

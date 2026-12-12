@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/shared/lib/supabase/server-admin";
 import { parseBackground, parseByStakes, parseSubmission, isProfileId, isRecord, personKey, type SharedResult } from "@/projects/ai-compass/results";
 import { scoreAnswers, scoreByStakes } from "@/projects/ai-compass/quiz";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 
 const TABLE = "ai_compass_results";
 const COLUMNS = "id, profile_id, name, scope, ownership, background, by_stakes";
@@ -33,6 +34,7 @@ async function shared(row: Row): Promise<SharedResult> {
 
 /** Every shared result, without anyone's profile id. */
 export async function GET() {
+  meterServerCpu("/api/ai-compass");
   const { data, error } = await createAdminClient().from(TABLE).select(COLUMNS).order("name");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ results: await Promise.all((data as Row[]).map(shared)) });
@@ -42,6 +44,7 @@ export async function GET() {
  *  here, from the answers, so it can only be one the quiz gives. Each profile
  *  has one point on the map, so sharing again replaces it. */
 export async function POST(request: NextRequest) {
+  meterServerCpu("/api/ai-compass");
   const submission = parseSubmission(await request.json());
   if (submission === null) return NextResponse.json({ error: "That isn't a finished quiz" }, { status: 400 });
   const point = scoreAnswers(submission.answers);
@@ -68,6 +71,7 @@ export async function POST(request: NextRequest) {
 /** Takes a shared result back off the map. Only the profile that shared it
  *  can, since only it knows its profile id. */
 export async function DELETE(request: NextRequest) {
+  meterServerCpu("/api/ai-compass");
   const body: unknown = await request.json();
   if (!isRecord(body) || !isProfileId(body.profileId) || typeof body.id !== "string") {
     return NextResponse.json({ error: "Which result?" }, { status: 400 });

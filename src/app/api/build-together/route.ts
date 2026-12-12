@@ -4,6 +4,7 @@ import { createMemoryStore } from "@/projects/build-together/memory-store";
 import { parseRequest } from "@/projects/build-together/protocol";
 import { handle, type WorldStore } from "@/projects/build-together/server";
 import { supabaseStore } from "@/projects/build-together/supabase-store";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 
 /**
  * `BUILD_TOGETHER_STORE=memory` keeps worlds in this server's memory instead
@@ -25,6 +26,7 @@ function store(): WorldStore {
 }
 
 export async function POST(request: NextRequest) {
+  meterServerCpu("/api/build-together");
   const parsed = parseRequest(await request.json().catch(() => null));
   if (parsed === null) return NextResponse.json({ error: "That isn't a Build Together request" }, { status: 400 });
   const { status, body } = await handle(store(), parsed);

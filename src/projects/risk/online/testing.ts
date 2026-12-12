@@ -53,6 +53,7 @@ export function testDeps(engine: RiskEngine, store: RowStore, ids: readonly stri
   return {
     engine,
     store,
+    noteBotCpu: () => undefined,
     newId: () => ids[Math.min(next++, ids.length - 1)],
     newSeed: () => "seed",
   };

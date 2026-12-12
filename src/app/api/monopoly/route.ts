@@ -42,6 +42,7 @@ import type {
   MonopolyResult,
 } from "@/projects/monopoly/protocol";
 import type { PlayerProfile } from "@/shared/lib/profile";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 
 // The reserved game id that runs on the backend like any other game but also
 // accepts the debug `dev` actions. See monopoly/CLAUDE.md "Multiplayer".
@@ -221,6 +222,7 @@ function parseAction(v: unknown): MonopolyAction | null {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  meterServerCpu("/api/monopoly");
   let raw: unknown;
   try {
     raw = await request.json();

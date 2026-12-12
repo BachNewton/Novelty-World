@@ -16,6 +16,8 @@ const { createAdminClient, modelFor, describeServer } = vi.hoisted(() => ({
   describeServer: vi.fn(),
 }));
 vi.mock("@/shared/lib/supabase/server-admin", () => ({ createAdminClient }));
+// The route reports its CPU once its response is out, which only a served request has.
+vi.mock("@/shared/lib/server-cpu/report", () => ({ meterServerCpu: vi.fn() }));
 vi.mock("@/projects/monopoly/bots/ai/model/config", () => ({ modelFor, describeServer }));
 
 import { aiSeat } from "@/projects/monopoly/bots/ai/seat";

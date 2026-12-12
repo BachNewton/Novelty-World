@@ -10,6 +10,8 @@ Next.js's own docs for the installed version are bundled in `node_modules/next/d
 
 **Hosting:** the app is deployed on **Vercel**. Server-side code (route handlers, server actions) runs in Vercel's environment, so any server env var — e.g. `SUPABASE_SERVICE_ROLE_KEY` — must be set in **Vercel → Project Settings → Environment Variables**, not just in local `.env.local`. Env var changes only take effect on the next deployment.
 
+**Server CPU is metered.** The free plan includes four hours of function CPU over any thirty days, and passing an included limit can pause the whole account. The site counts its own (`src/shared/lib/server-cpu/`, whose `CLAUDE.md` says how and what it can't see) and the Server CPU tool shows it. It is only a reading: nothing reads it to change behaviour. Every server entry point reports to it: a new route handler calls `meterServerCpu` with its path first, which a test holds.
+
 **The server:** Vercel only runs short-lived functions, so anything that needs a long-lived server runs on Novelty World's own Oracle Cloud machine, which Claude manages from the command line. `infra/oracle/README.md` covers the machine, how to reach it, its firewalls, and the rules for changing it.
 
 **The spot machine:** a friend's GPU computer, borrowed for training while he isn't using it, reached and driven by `npm run spot` (`infra/spot/README.md`); the Spot Access tool shows when it is free.
