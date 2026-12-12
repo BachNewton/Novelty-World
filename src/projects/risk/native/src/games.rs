@@ -2,7 +2,8 @@
 //! in the crate on a thread pool. With `--rotate` the first bot sits alone among copies of the
 //! second, rotated through every seat on each seed (`eval/parallel.ts`'s `tableSpecs`); otherwise
 //! the bots are the seating. It prints the lone seat's win share with its standard error, game
-//! length, the cap rate, and each label's time per decision and per turn.
+//! length, the cap rate, the games each label won with how long they ran and took to close, and
+//! each label's time per decision and per turn.
 //!
 //! A run can be split over machines (`docs/actions.md`): `--shard i/N --out <file>` plays every N-th
 //! seed group from the i-th and writes each game's result, and `--games-from <dir>` reads every
@@ -73,6 +74,21 @@ struct Tally {
     errors: Vec<String>,
     turns: u64,
     by_label: BTreeMap<String, Timing>,
+    /// The games each label won.
+    won: BTreeMap<String, Won>,
+}
+
+/// The games a label won: how long they ran, and how long they took to close.
+#[derive(Default)]
+struct Won {
+    games: u32,
+    turns: u64,
+    /// Those that came down to two seats, and their turns from there to the end.
+    duels: u32,
+    after_duel: u64,
+    /// Those where a seat held two thirds of the board, and their turns from there to the end.
+    leads: u32,
+    after_lead: u64,
 }
 
 struct Args {
@@ -380,6 +396,17 @@ fn tally(lone: &str, played: &[Played]) -> Tally {
                         if p.labels[w as usize] == lone {
                             tally.lone_wins += 1;
                         }
+                        let won = tally.won.entry(p.labels[w as usize].clone()).or_default();
+                        won.games += 1;
+                        won.turns += outcome.turns as u64;
+                        if let Some(duel) = outcome.duel {
+                            won.duels += 1;
+                            won.after_duel += (outcome.turns - duel) as u64;
+                        }
+                        if let Some(lead) = outcome.lead {
+                            won.leads += 1;
+                            won.after_lead += (outcome.turns - lead) as u64;
+                        }
                     }
                 }
                 for (label, t) in p.labels.iter().zip(&outcome.seats) {
@@ -446,6 +473,19 @@ fn report_text(labels: &[String], specs: &[Spec], t: &Tally, seconds: f64) -> St
         100.0 * se,
         100.0 * par,
     );
+    for (label, won) in &t.won {
+        let mean = |sum: u64, n: u32| sum as f64 / n.max(1) as f64;
+        let _ = writeln!(
+            out,
+            "  games {label} won: {}, mean {:.1} turns; the last {:.1} after a seat held two thirds of the board ({} games), the last {:.1} with two seats left ({} games)",
+            won.games,
+            mean(won.turns, won.games),
+            mean(won.after_lead, won.leads),
+            won.leads,
+            mean(won.after_duel, won.duels),
+            won.duels,
+        );
+    }
     for (label, timing) in &t.by_label {
         let mut turns = timing.per_turn.clone();
         turns.sort_unstable();
