@@ -693,8 +693,8 @@ KIND_NAMES = ["learner", "greedy"] + [f"gd-{p}" for p in GD_PERSONAS]
 class Evaluator:
     """Fixed deals played to their end, the learner (its most likely move) in one seat against one
     opponent kind (greedy or a GD persona) in the rest: its win rate among decisive games against
-    par (one seat in n), its mean score, and the cap rate. The same seeds every time, so
-    evaluations compare."""
+    par (one seat in n), its mean score, the cap rate and the games' mean length in player-turns
+    (how soon it puts a weaker table away). The same seeds every time, so evaluations compare."""
 
     def __init__(self, board, tables, net, players: int, games: int, device: str, opponent: str = "greedy",
                  gd_bots: list | None = None, greedy: bool = True, bf16: bool = True):
@@ -728,7 +728,8 @@ class Evaluator:
         win = st["wins"][LEARNER] / max(decisive, 1)
         return {"players": self.players, "opponent": self.opponent, "games": st["games"], "capped": st["capped"] / max(st["games"], 1),
                 "win": win, "par": 1 / self.players, "score": st["score"][LEARNER] / max(st["seats"][LEARNER], 1),
-                "opponent_score": st["score"][self.kind] / max(st["seats"][self.kind], 1), "steps": steps,
+                "opponent_score": st["score"][self.kind] / max(st["seats"][self.kind], 1),
+                "turns": st["turns"] / max(st["games"], 1), "steps": steps,
                 "unfinished": float((~env.done).sum())}
 
 
@@ -1002,6 +1003,7 @@ RECIPE = {
     "serve": ("oldest", "lowest"),
     "deal_spread": (0, 0),
     "time_discount": (1.0, 1.0),
+    "cap_half_life": (0.0, 0.0),
     "obs_turn": (False, False),
     "obs_graph": (False, False),
     "lam_turn": (None, None),  # None: --lam's
@@ -1090,6 +1092,11 @@ def parser() -> argparse.ArgumentParser:
                    help="a win's score falls by this factor every 100 player-turns of the game, so a sooner win is "
                         "worth more; losses are not discounted (1: off, a new run's default); a resumed run keeps the "
                         "one it was trained with")
+    p.add_argument("--cap-half-life", type=float, default=None,
+                   help="draw each game's hidden turn cap at the same chance every player-turn, half the games still "
+                        "going cut in each stretch of this many turns and none past 600, so a result is worth less "
+                        "the further off it is from wherever a seat stands (`env.drawn_caps`; 0: drawn evenly from "
+                        "150 to 600, a new run's default); a resumed run keeps the one it was trained with")
     p.add_argument("--obs-turn", action=argparse.BooleanOptionalAction, default=None,
                    help="the network reads the player-turns left before its game's cap (the turn so far is always an "
                         "input); --init from a net without it starts the new input's weights at zero (off: a new "
@@ -1149,6 +1156,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--ladder-games", type=int, default=2048)
     p.add_argument("--pair", default="", help="label=checkpoint of each head-to-head test's fixed opponent, comma-separated")
     p.add_argument("--pair-games", type=int, default=1024)
+    p.add_argument("--pair-argmax", action="store_true",
+                   help="every seat of the head-to-head tests plays its most likely move, as two seated bots meet (off: every seat samples)")
+    p.add_argument("--mirror", type=int, default=0,
+                   help="read the learner's own table at every eval on this many games: the share that reach the cap "
+                        "and their mean length in player-turns (`MirrorEval`; 0: not read, and the panel reads it too)")
     p.add_argument("--panel", type=int, default=0, help="read the stage-0 panel (`panel.py`) at every eval on this many games a check")
     p.add_argument("--eval-sample", action="store_true", help="evaluations sample moves as in training, not the most likely")
     p.add_argument("--ladder-extra", default="", help="label=path of earlier runs' checkpoints for the ladder, comma-separated")
@@ -1210,6 +1222,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"resumed {args.name} at iteration {iteration}, {trained_s / 3600:.2f} h trained", flush=True)
     assert args.deal_spread >= 0, "--deal-spread is a count of rollouts"
     assert 0 < args.time_discount <= 1, "--time-discount is a factor in (0, 1]"
+    assert args.cap_half_life >= 0, "--cap-half-life is a count of player-turns"
     assert 0 <= args.outcome_share <= 1 and args.outcome_store > 0, "--outcome-share is a share; --outcome-store a count"
     with open(os.path.join(out_dir, "args.json"), "w") as f:
         json.dump(vars(args), f, indent=1)
@@ -1229,7 +1242,8 @@ def main(argv: list[str] | None = None) -> int:
         gd_bots = [gd_bot_graphable(p, tables) for p in GD_PERSONAS]
     cfg = EnvConfig(batch=args.batch, sizes=sizes, size_weights=weights, horizon=args.horizon, gd=args.gd_share > 0,
                     reward=args.reward, cap_score=args.cap_score, serve=args.serve, time_discount=args.time_discount,
-                    snapshots=args.snapshots, cap_learner=args.learner_cap, cap_snapshot=args.snapshot_cap, bf16=args.bf16)
+                    cap_half_life=args.cap_half_life, snapshots=args.snapshots, cap_learner=args.learner_cap,
+                    cap_snapshot=args.snapshot_cap, bf16=args.bf16)
     fixed = [x for x in args.league_fixed.split(",") if x]
     assert len(fixed) <= cfg.snapshots, "the league's anchors need a slot each: give --snapshots at least as many"
     env = Env(cfg, board, tables, net, device, seed_prefix=f"{args.name}-{iteration}",
@@ -1268,8 +1282,10 @@ def main(argv: list[str] | None = None) -> int:
     ladder = (Ladder(board, tables, net, args.ladder_games, device, greedy=not args.eval_sample, bf16=args.bf16)
               if args.ladder_games > 0 else None)
     extra = [tuple(x.split("=", 1)) for x in args.ladder_extra.split(",") if x]
-    pairs = [PairEval(board, tables, net, *x.split("=", 1), args.pair_games, device, bf16=args.bf16)
+    pairs = [PairEval(board, tables, net, *x.split("=", 1), args.pair_games, device, greedy=args.pair_argmax,
+                      bf16=args.bf16, anchor_greedy=args.pair_argmax)
              for x in args.pair.split(",") if x]
+    mirror = MirrorEval(board, tables, net, args.mirror, device, bf16=args.bf16) if args.mirror else None
     panel = None
     if args.panel:
         from .panel import Panel
@@ -1367,6 +1383,8 @@ def main(argv: list[str] | None = None) -> int:
                     record["verdict"] = verdict(headline)
             if pairs:
                 record["pair"] = [pair.run() for pair in pairs]
+            if mirror is not None:
+                record["mirror"] = mirror.run()
             if ladder is not None:
                 # The reference checkpoints always, then this run's newest.
                 own = [(f"{args.name}-{os.path.basename(p)[5:-3]}", p) for p in league if p not in pool]
@@ -1385,6 +1403,8 @@ def main(argv: list[str] | None = None) -> int:
             print("  eval", json.dumps(record["eval"]), flush=True)
             if "pair" in record:
                 print("  pair", json.dumps(record["pair"]), flush=True)
+            if "mirror" in record:
+                print("  mirror", json.dumps(record["mirror"]), flush=True)
             if "panel" in record:
                 print("  panel", json.dumps({k: v.get("win", v.get("share")) for k, v in record["panel"].items()}), flush=True)
             if "ladder" in record:

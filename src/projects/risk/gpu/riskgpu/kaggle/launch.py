@@ -607,13 +607,14 @@ def print_panel(panel: dict) -> None:
 
 def print_readings(out: dict) -> None:
     """Each reading of a panel or `pairs` output: a win with its interval, par and decisive games, or
-    a share."""
+    a share; and the games' mean length in player-turns where the reading kept it."""
     for k, r in out.items():
+        turns = f"  {r['turns']:.1f} player-turns a game" if isinstance(r, dict) and "turns" in r else ""
         if isinstance(r, dict) and "win" in r:
             low, high = r["interval"]
-            print(f"    {k:<28} {r['win']:.3f} [{low:.3f}, {high:.3f}]  par {r['par']}  ({r['decisive']} decisive)")
+            print(f"    {k:<28} {r['win']:.3f} [{low:.3f}, {high:.3f}]  par {r['par']}  ({r['decisive']} decisive){turns}")
         elif isinstance(r, dict) and "share" in r:
-            print(f"    {k:<28} {r['share']:.3f}")
+            print(f"    {k:<28} {r['share']:.3f}{turns}")
 
 
 def report_ppo(name: str, run_dir: str, key: str | None) -> None:

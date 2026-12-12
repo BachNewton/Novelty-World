@@ -30,10 +30,19 @@ the net sees. γ per decision would also tax a turn by its decisions, so attacki
 The win rate in the statistics stays the undiscounted count; the mean score is the discounted one,
 with the undiscounted beside it (`score_undiscounted`).
 
-**The turn cap is drawn per game** (`cap_low` to `cap_high` player-turns), so a policy can't count
-on outlasting a clock it knows, unless its net reads the clock (`Net.clock`): then each of its
-decisions sees the turns left before its own game's cap. Each net observes the graph inputs
-exactly when it reads them (`Net.graph`).
+**The turn cap is drawn per game** (`drawn_caps`), so a policy can't count on outlasting a clock it
+knows, unless its net reads the clock (`Net.clock`): then each of its decisions sees the turns left
+before its own game's cap. It is drawn evenly from `cap_low` to `cap_high` player-turns, or, with
+`cap_half_life`, at the same chance every turn: of the games still going, half are cut in each
+stretch of that many player-turns, from the first turn on, and none runs past `cap_high`. To a net
+that can't see the cap, a game then ends with nobody winning at one chance h a turn wherever it
+stands, so with a cut game a loss (`cap_score`) a seat still in it expects (its score + 1) ×
+(1 − h)^(turns to the end) − 1: its result discounted from where it stands, by the same factor at
+turn 20 as at turn 300, and the value head learns that as it learns any outcome. The even draw
+cuts nothing before `cap_low`, so nothing there pays for a sooner end; `time_discount` pays by the
+game's whole length, so its push fades as a game runs on. No net reads a cap drawn this way: its
+clock would show the draw. Each net observes the graph inputs exactly when it reads them
+(`Net.graph`).
 
 **Service under saturation** (`serve`). Each controller runs on at most its capacity of rows a step;
 a row due past it waits the step (`waited` counts the steps in a row it has waited, by controller in
@@ -83,6 +92,7 @@ class EnvConfig:
     size_weights: tuple[float, ...] = (0.35, 0.2, 0.3, 0.15)
     cap_low: int = 150
     cap_high: int = 600
+    cap_half_life: float = 0.0  # `drawn_caps`: the player-turns in which half the games still going are cut (0: the cap drawn evenly)
     pool: int = 4096
     snapshots: int = 4
     horizon: int = 64  # rollout steps kept in the buffer
@@ -146,6 +156,19 @@ def scores(players: torch.Tensor, places: torch.Tensor, eliminated: torch.Tensor
     return torch.where(present, out, 0.0)
 
 
+def drawn_caps(u: torch.Tensor, cap_low: int, cap_high: int, half_life: float = 0.0) -> torch.Tensor:
+    """Each game's turn cap, int64, from its uniform draw `u` in [0, 1): the last player-turn it
+    plays if nobody has won by then. Without a half-life, even over `cap_low` to `cap_high`. With
+    one, a game always plays its first turn and is cut after each turn with the same chance,
+    1 − 2^(−1 / half_life), so it still plays turn t with probability 2^(−(t − 1) / half_life); a
+    game that outlives `cap_high` is cut there."""
+    if half_life > 0:
+        # floor(−H log2 u) reaches k with probability 2^(−k / H). A draw of 0 gives +inf, which the clamp stops.
+        return (1 + torch.floor(-half_life * torch.log2(u))).clamp(max=cap_high).to(torch.int64)
+    span = cap_high + 1 - cap_low
+    return cap_low + (u * span).floor().to(torch.int64).clamp(max=span - 1)
+
+
 _POOL = None
 
 
@@ -167,6 +190,8 @@ class Env:
         assert cfg.cap_score in ("survivors", "loss", "truncate"), \
             f"cap_score is 'survivors', 'loss' or 'truncate', not {cfg.cap_score!r}"
         assert 0 < cfg.time_discount <= 1, f"time_discount is in (0, 1], not {cfg.time_discount}"
+        assert cfg.cap_half_life >= 0, f"cap_half_life is a count of player-turns, not {cfg.cap_half_life}"
+        assert not (cfg.cap_half_life and learner.clock), "a cap drawn by a half-life is hidden: a net that reads the clock would see the draw"
         if cfg.bf16 and torch.device(device).type == "cuda" and torch.cuda.get_device_capability(device) < (8, 0):
             # Before Ampere there is no native bfloat16: PyTorch emulates it, slowly, without saying so.
             raise RuntimeError(f"{torch.cuda.get_device_name(device)} has no native bfloat16: run with --no-bf16")
@@ -274,8 +299,7 @@ class Env:
         learner_seat = (torch.rand(B, device=self.device) * players).floor().to(torch.int64)
         kinds = torch.where(torch.arange(MAX_SEATS, device=self.device)[None, :] == learner_seat[:, None], LEARNER, others)
         self.seat_kind.copy_(torch.where(m[:, None], kinds, self.seat_kind))
-        span = self.cfg.cap_high + 1 - self.cfg.cap_low
-        cap = self.cfg.cap_low + (torch.rand(B, device=self.device) * span).floor().to(torch.int64).clamp(max=span - 1)
+        cap = drawn_caps(torch.rand(B, device=self.device), self.cfg.cap_low, self.cfg.cap_high, self.cfg.cap_half_life)
         self.cap.copy_(torch.where(m, cap, self.cap))
 
     # --- the step ------------------------------------------------------------------------------
