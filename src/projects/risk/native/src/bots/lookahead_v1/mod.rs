@@ -47,6 +47,32 @@ pub enum Leaf {
     End,
 }
 
+/// How a won game is finished. A rollout the searcher wins scores exactly 1 and a leaf scores the
+/// net's value, which reads over 1 where the searcher is well ahead, so a move that keeps the
+/// game going can outscore the move that wins it. Either form mends that, and plays a candidate
+/// that won the game in every rollout, the first choice first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finish {
+    Off,
+    /// A won rollout scores at the top of the search's own scale: the larger of a win's score
+    /// and the highest value any of its leaves read. Every leaf keeps the value the net gave it.
+    Top,
+    /// Every leaf's value is held to the range a real score has, which also levels every
+    /// candidate whose leaves read over 1.
+    Clamp,
+}
+
+impl Finish {
+    fn parse(name: &str) -> Option<Finish> {
+        match name {
+            "off" => Some(Finish::Off),
+            "top" => Some(Finish::Top),
+            "clamp" => Some(Finish::Clamp),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Knobs {
     pub weights: String,
@@ -77,11 +103,8 @@ pub struct Knobs {
     /// Choice points a candidate's line: 2 branches again at the searcher's next decision in the
     /// turn (`tree.rs`); 1 is the flat search.
     pub tree: u32,
-    /// A won game is finished. A leaf's value is held to the range a real score has, since the
-    /// value head reads a little over 1 in won positions and a move that keeps the game going
-    /// would otherwise outscore the move that wins it; and a candidate that won the game in every
-    /// rollout is played, the first choice first: a win in hand outranks a promised one.
-    pub finish: bool,
+    /// How a won game is finished, if the search sees to it.
+    pub finish: Finish,
 }
 
 impl Knobs {
@@ -103,7 +126,7 @@ impl Knobs {
             amounts: false,
             placement: Placement::Step,
             tree: 1,
-            finish: false,
+            finish: Finish::Off,
         }
     }
 
@@ -122,7 +145,7 @@ impl Knobs {
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
     /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0,
     /// "candidates":"grid" (or "ideas"),"amounts":false,"placement":"step" (or "plan"),"tree":1,
-    /// "finish":false}`.
+    /// "finish":"off" (or "top", "clamp")}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -150,7 +173,9 @@ impl Knobs {
                         Placement::parse(value.as_str().ok_or_else(bad)?).ok_or_else(bad)?
                 }
                 "tree" => k.tree = int().ok().filter(|&n| n <= 2).ok_or_else(bad)? as u32,
-                "finish" => k.finish = value.as_bool().ok_or_else(bad)?,
+                "finish" => {
+                    k.finish = Finish::parse(value.as_str().ok_or_else(bad)?).ok_or_else(bad)?
+                }
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -259,7 +284,8 @@ impl LookaheadV1 {
                 knobs.k, knobs.r
             ));
         }
-        if knobs.tree > 1 && (knobs.placement == Placement::Plan || knobs.amounts || knobs.finish)
+        if knobs.tree > 1
+            && (knobs.placement == Placement::Plan || knobs.amounts || knobs.finish != Finish::Off)
         {
             return Err(
                 "lookahead-v1: the two-level search isn't built with whole placements, the second round over amounts or the finishing switch"
@@ -532,8 +558,8 @@ impl Bot for LookaheadV1 {
         };
         let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
         tally.searched[kind] += 1;
-        if k.finish {
-            // A win in hand outranks a promised one, the first choice first.
+        if k.finish != Finish::Off {
+            // A candidate that won the game in every rollout is played, the first choice first.
             if let Some(c) = won.iter().position(|&w| w) {
                 if candidates[c] != first {
                     tally.overruled[kind] += 1;
@@ -704,7 +730,7 @@ impl LookaheadV1 {
                 let at = |s: Seat| order.iter().position(|&x| x == s).unwrap();
                 let slot = (at(seat) + order.len() - at(g.active)) % order.len();
                 let value = net.values(&ys[j * size..(j + 1) * size])[slot];
-                copies[i].score = Some(if k.finish {
+                copies[i].score = Some(if k.finish == Finish::Clamp {
                     value.clamp(-1.0, 1.0)
                 } else {
                     value
@@ -727,6 +753,15 @@ impl LookaheadV1 {
             }
         }
 
+        if k.finish == Finish::Top {
+            let top = copies
+                .iter()
+                .filter_map(|c| c.score)
+                .fold(1.0f32, f32::max);
+            for c in copies.iter_mut().filter(|c| c.won) {
+                c.score = Some(top);
+            }
+        }
         let mut means = vec![0.0f32; lines.len()];
         for c in &copies {
             means[c.candidate] += c.score.expect("every copy is scored");
