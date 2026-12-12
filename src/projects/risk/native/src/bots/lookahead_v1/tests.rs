@@ -81,7 +81,7 @@ fn a_two_level_search_branches_only_where_every_world_agrees() {
 
 #[test]
 fn knobs_read_every_setting_and_refuse_unknown_ones() {
-    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000,"candidates":"ideas","amounts":true,"placement":"plan","tree":2}"#).unwrap();
+    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000,"candidates":"ideas","amounts":true,"placement":"plan","tree":2,"finish":true}"#).unwrap();
     assert_eq!(
         k,
         Knobs {
@@ -100,6 +100,7 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
             amounts: true,
             placement: Placement::Plan,
             tree: 2,
+            finish: true,
         }
     );
     assert!(Knobs::parse(r#"{"tree":3}"#).is_err());

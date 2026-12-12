@@ -77,6 +77,11 @@ pub struct Knobs {
     /// Choice points a candidate's line: 2 branches again at the searcher's next decision in the
     /// turn (`tree.rs`); 1 is the flat search.
     pub tree: u32,
+    /// A won game is finished. A leaf's value is held to the range a real score has, since the
+    /// value head reads a little over 1 in won positions and a move that keeps the game going
+    /// would otherwise outscore the move that wins it; and a candidate that won the game in every
+    /// rollout is played, the first choice first: a win in hand outranks a promised one.
+    pub finish: bool,
 }
 
 impl Knobs {
@@ -98,6 +103,7 @@ impl Knobs {
             amounts: false,
             placement: Placement::Step,
             tree: 1,
+            finish: false,
         }
     }
 
@@ -115,7 +121,8 @@ impl Knobs {
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
     /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0,
-    /// "candidates":"grid" (or "ideas"),"amounts":false,"placement":"step" (or "plan"),"tree":1}`.
+    /// "candidates":"grid" (or "ideas"),"amounts":false,"placement":"step" (or "plan"),"tree":1,
+    /// "finish":false}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -143,6 +150,7 @@ impl Knobs {
                         Placement::parse(value.as_str().ok_or_else(bad)?).ok_or_else(bad)?
                 }
                 "tree" => k.tree = int().ok().filter(|&n| n <= 2).ok_or_else(bad)? as u32,
+                "finish" => k.finish = value.as_bool().ok_or_else(bad)?,
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -251,9 +259,10 @@ impl LookaheadV1 {
                 knobs.k, knobs.r
             ));
         }
-        if knobs.tree > 1 && (knobs.placement == Placement::Plan || knobs.amounts) {
+        if knobs.tree > 1 && (knobs.placement == Placement::Plan || knobs.amounts || knobs.finish)
+        {
             return Err(
-                "lookahead-v1: the two-level search isn't built with whole placements or the second round over amounts"
+                "lookahead-v1: the two-level search isn't built with whole placements, the second round over amounts or the finishing switch"
                     .into(),
             );
         }
@@ -367,6 +376,14 @@ fn real_score(g: &Game, seat: Seat, cap: u32) -> Option<f32> {
     (g.turn > cap).then(|| (score(alive) - 0.5).max(-1.0))
 }
 
+/// What a round of rollouts found of each line.
+struct Round {
+    /// Its mean score over its R copies.
+    means: Vec<f32>,
+    /// Whether it won the game in every one of them.
+    won: Vec<bool>,
+}
+
 /// One copy of a candidate's rollout.
 struct Copy {
     game: Game,
@@ -374,6 +391,8 @@ struct Copy {
     rng: Rng,
     candidate: usize,
     score: Option<f32>,
+    /// Whether the copy ended with the searcher's win.
+    won: bool,
     /// The searcher's later turns this copy has reached, and the last of them.
     own_turns: u32,
     own_turn: u32,
@@ -505,13 +524,23 @@ impl Bot for LookaheadV1 {
         // The rollouts, every copy of every candidate side by side; the bound of rows counts every
         // round of a decision together.
         let mut spent = plan_rows;
-        let Some(means) = self.rollouts(input, &record, log, &lines, &mut spent, &mut *tally)
+        let Some(Round { means, won }) =
+            self.rollouts(input, &record, log, &lines, &mut spent, &mut *tally)
         else {
             tally.given_up[kind] += 1;
             return first;
         };
         let best = (0..means.len()).fold(0, |b, i| if means[i] > means[b] { i } else { b });
         tally.searched[kind] += 1;
+        if k.finish {
+            // A win in hand outranks a promised one, the first choice first.
+            if let Some(c) = won.iter().position(|&w| w) {
+                if candidates[c] != first {
+                    tally.overruled[kind] += 1;
+                }
+                return candidates[c];
+            }
+        }
         let winner = if means[best] > means[0] + k.margin && candidates[best] != candidates[0] {
             best
         } else {
@@ -529,7 +558,7 @@ impl Bot for LookaheadV1 {
                 }
             }
             if !sizes.is_empty() {
-                let Some(more) =
+                let Some(Round { means: more, .. }) =
                     self.rollouts(input, &record, log, &sizes, &mut spent, &mut *tally)
                 else {
                     tally.searched[kind] -= 1;
@@ -551,8 +580,8 @@ impl Bot for LookaheadV1 {
 }
 
 impl LookaheadV1 {
-    /// Each line's mean score over its R copies, or `None` once the search's bound of rows is
-    /// passed with a copy still unscored. A line is the searcher's own moves a copy starts with.
+    /// What R copies of each line found, or `None` once the search's bound of rows is passed with
+    /// a copy still unscored. A line is the searcher's own moves a copy starts with.
     fn rollouts(
         &self,
         input: &BotInput,
@@ -561,7 +590,7 @@ impl LookaheadV1 {
         lines: &[Vec<Move>],
         spent: &mut u64,
         tally: &mut Tally,
-    ) -> Option<Vec<f32>> {
+    ) -> Option<Round> {
         let k = &self.knobs;
         let net = &*self.net;
         let view = input.view;
@@ -589,6 +618,7 @@ impl LookaheadV1 {
                     rng: Rng::from_seed(&format!("{}|play|{r}", input.seed)),
                     candidate: c,
                     score: None,
+                    won: false,
                     own_turns: 0,
                     own_turn: turn0,
                 });
@@ -604,6 +634,7 @@ impl LookaheadV1 {
                 }
                 if let Some(s) = real_score(&c.game, seat, k.cap) {
                     c.score = Some(s);
+                    c.won = c.game.phase == Phase::GameOver && c.game.winner == Some(seat);
                     continue;
                 }
                 let g = &c.game;
@@ -672,7 +703,12 @@ impl LookaheadV1 {
                 let order = g.turn_order();
                 let at = |s: Seat| order.iter().position(|&x| x == s).unwrap();
                 let slot = (at(seat) + order.len() - at(g.active)) % order.len();
-                copies[i].score = Some(net.values(&ys[j * size..(j + 1) * size])[slot]);
+                let value = net.values(&ys[j * size..(j + 1) * size])[slot];
+                copies[i].score = Some(if k.finish {
+                    value.clamp(-1.0, 1.0)
+                } else {
+                    value
+                });
             }
             for (n, (i, options)) in acting.iter().enumerate() {
                 let y = &ys[(leaves.len() + n) * size..(leaves.len() + n + 1) * size];
@@ -698,6 +734,9 @@ impl LookaheadV1 {
         for m in means.iter_mut() {
             *m /= k.r as f32;
         }
-        Some(means)
+        let won = (0..lines.len())
+            .map(|c| copies.iter().all(|x| x.candidate != c || x.won))
+            .collect();
+        Some(Round { means, won })
     }
 }
