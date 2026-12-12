@@ -112,16 +112,9 @@ Every road joined is one the GPS routes on from Eckerö.
 
 ## The modern house's lines against the home system's check
 
-`tools/home-check.ts` on the `aland-drive/home-foundation` branch at 7615ccd2, in full, with every car on the list:
+`tools/home-check.ts` at `503d7de6`, in full, with every car on the list driven out of every bay, home up the drive and at the building from all round: M1, M2, M3 and MR each have nothing broken.
 
-| | Driven out | Driven home | Result |
-|---|---|---|---|
-| M1 | 156 of 156 | 39 of 39 | Nothing broken |
-| M2 | 156 of 156 | 39 of 39 | Nothing broken |
-| M3 | 156 of 156 | 39 of 39 | **One thing broken**: one car (kobb) thrown at the deck at 16 m/s from the sea's side comes to rest in it. Every nearby line tried had the same kind of failure, so it wants a fix in the deck or the design |
-| MR | 156 of 156 | 39 of 39 | Nothing broken |
-
-The check is sensitive to a site's last decimetre, so a moved line is checked again. At some origins a wheel's ray finds a drop of 0.2–0.8 m on the exact line where the garage's floor meets the forecourt (z = 0), gone 10 cm away. `--try=waterfront,83861.5,6701863.2,1.73,83885.7,6701815.3 --quick` shows it.
+The check is sensitive to a site's last decimetre, so a moved line is checked again. The ones that went wrong before the house's fixes are worth rechecking after any change to its deck or its joins: a car thrown at M3's deck from the sea's side came to rest in it, and at some origins a wheel's ray fell between the garage's floor and the forecourt (`--try=waterfront,83861.5,6701863.2,1.73,83885.7,6701815.3 --quick`). Both pass at `503d7de6`.
 
 M2 is 23 m from the branch's provisional `lemland-skerry`, which passes too. M2 is proposed in its place for standing at the water and further from the cabins behind.
 
