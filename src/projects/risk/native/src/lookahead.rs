@@ -154,6 +154,13 @@ pub fn stats(args: &[String]) -> Result<(), String> {
         searched as f64 / count as f64,
         decisions as f64 / count as f64,
     );
+    let first_candidates = tally.tree_branched + tally.tree_flat_dice + tally.tree_flat;
+    if first_candidates > 0 {
+        println!(
+            "  tree: of {first_candidates} first candidates, {} branched at the second level, {} flat after dice, {} flat otherwise",
+            tally.tree_branched, tally.tree_flat_dice, tally.tree_flat
+        );
+    }
     if tally.late.iter().sum::<u64>() + tally.given_up.iter().sum::<u64>() > 0 {
         println!(
             "  bounds: {} decisions past the turn's bound, {} searches given up at their rows",

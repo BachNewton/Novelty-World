@@ -64,8 +64,24 @@ fn a_searcher_plays_whole_games_and_the_same_seed_gives_the_same_moves() {
 }
 
 #[test]
+fn a_two_level_search_branches_only_where_every_world_agrees() {
+    let knobs = Knobs::parse(r#"{"k":2,"r":2,"tree":2}"#).unwrap();
+    let searcher = LookaheadV1::new(knobs.clone()).unwrap();
+    let again = LookaheadV1::new(knobs).unwrap();
+    let raw = LookaheadV1::new(Knobs::parse(RAW).unwrap()).unwrap();
+    let first = play("lookahead-tree", &[&searcher, &raw, &raw], 16);
+    let second = play("lookahead-tree", &[&again, &raw, &raw], 16);
+    assert_eq!(first, second);
+    let t = searcher.tally();
+    assert!(t.tree_branched > 0, "{t:?}");
+    // Attacks were searched, and every candidate with dice in it was rolled out flat.
+    assert!(t.tree_flat_dice > 0, "{t:?}");
+    assert!(t.searched[0] + t.searched[1] > 0, "{t:?}");
+}
+
+#[test]
 fn knobs_read_every_setting_and_refuse_unknown_ones() {
-    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000,"candidates":"ideas","amounts":true,"placement":"plan"}"#).unwrap();
+    let k = Knobs::parse(r#"{"weights":"d4-500","pick":"weigh-ends","k":4,"r":8,"margin":0.05,"leaf":"turns:2","kinds":"attack,fortify","skipMass":0.9,"cap":350,"turnSearches":8,"searchRows":2000,"candidates":"ideas","amounts":true,"placement":"plan","tree":2}"#).unwrap();
     assert_eq!(
         k,
         Knobs {
@@ -83,8 +99,10 @@ fn knobs_read_every_setting_and_refuse_unknown_ones() {
             candidates: Candidates::Ideas,
             amounts: true,
             placement: Placement::Plan,
+            tree: 2,
         }
     );
+    assert!(Knobs::parse(r#"{"tree":3}"#).is_err());
     assert_eq!(
         Knobs::parse(r#"{"leaf":"own:2"}"#).unwrap().leaf,
         Leaf::Own(2)

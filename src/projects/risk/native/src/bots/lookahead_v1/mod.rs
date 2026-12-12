@@ -18,6 +18,7 @@ mod candidates;
 mod placement;
 #[cfg(test)]
 mod tests;
+mod tree;
 
 pub use candidates::Candidates;
 pub use placement::Placement;
@@ -73,6 +74,9 @@ pub struct Knobs {
     pub amounts: bool,
     /// Placements searched a step at a time, or as whole plans (`placement.rs`).
     pub placement: Placement,
+    /// Choice points a candidate's line: 2 branches again at the searcher's next decision in the
+    /// turn (`tree.rs`); 1 is the flat search.
+    pub tree: u32,
 }
 
 impl Knobs {
@@ -93,6 +97,7 @@ impl Knobs {
             candidates: Candidates::Grid,
             amounts: false,
             placement: Placement::Step,
+            tree: 1,
         }
     }
 
@@ -110,7 +115,7 @@ impl Knobs {
     /// The plain label's knobs with a tuned label's JSON over them:
     /// `{"weights":"d4-500","pick":"weigh-ends","k":3,"r":6,"margin":0.02,"leaf":"own" (or "own:2"),
     /// "kinds":"reinforce,attack","skipMass":0.95,"cap":600,"turnSearches":0,"searchRows":0,
-    /// "candidates":"grid" (or "ideas"),"amounts":false,"placement":"step" (or "plan")}`.
+    /// "candidates":"grid" (or "ideas"),"amounts":false,"placement":"step" (or "plan"),"tree":1}`.
     pub fn parse(json: &str) -> Result<Knobs, String> {
         let v: serde_json::Value =
             serde_json::from_str(json).map_err(|e| format!("lookahead-v1~{json}: {e}"))?;
@@ -137,6 +142,7 @@ impl Knobs {
                     k.placement =
                         Placement::parse(value.as_str().ok_or_else(bad)?).ok_or_else(bad)?
                 }
+                "tree" => k.tree = int().ok().filter(|&n| n <= 2).ok_or_else(bad)? as u32,
                 "leaf" => {
                     let s = value.as_str().ok_or_else(bad)?;
                     k.leaf = match s {
@@ -191,6 +197,11 @@ pub struct Tally {
     pub rows_decision: u64,
     pub rows_rollout: u64,
     pub rows_leaf: u64,
+    /// Under `"tree":2`, first candidates branched at the second level, rolled out flat after a
+    /// move with dice, and rolled out flat for another reason (no second decision, worlds apart).
+    pub tree_branched: u64,
+    pub tree_flat_dice: u64,
+    pub tree_flat: u64,
 }
 
 impl Tally {
@@ -205,6 +216,9 @@ impl Tally {
         self.rows_decision += o.rows_decision;
         self.rows_rollout += o.rows_rollout;
         self.rows_leaf += o.rows_leaf;
+        self.tree_branched += o.tree_branched;
+        self.tree_flat_dice += o.tree_flat_dice;
+        self.tree_flat += o.tree_flat;
     }
 }
 
@@ -236,6 +250,12 @@ impl LookaheadV1 {
                 "lookahead-v1: {} candidates and {} rollouts is past any budget",
                 knobs.k, knobs.r
             ));
+        }
+        if knobs.tree > 1 && (knobs.placement == Placement::Plan || knobs.amounts) {
+            return Err(
+                "lookahead-v1: the two-level search isn't built with whole placements or the second round over amounts"
+                    .into(),
+            );
         }
         let net = net(&knobs.weights)?;
         Ok(LookaheadV1 {
@@ -468,6 +488,10 @@ impl Bot for LookaheadV1 {
                 .skip(1)
                 .map(|&(_, m, a)| decode(m, a, input.options, me, &owner, &armies)),
         );
+
+        if k.tree > 1 {
+            return tree::search(self, input, &record, log, &candidates, kind, &mut tally);
+        }
 
         // Each candidate is a line of the searcher's own moves: its one move, or under
         // `"placement":"plan"` a whole placement, the rows that built it counted with the search's.
