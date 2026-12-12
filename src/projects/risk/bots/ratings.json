@@ -17,5 +17,16 @@
     "gd-continental": 1068.8,
     "gd-aggressive": 1020.2,
     "gd-stacker": 1080.3
+  },
+  "provisional": {
+    "learned-v4": {
+      "elo": 2055.8,
+      "error": 21.4,
+      "as": "learned-v4",
+      "gauntlets": [
+        "2026-12-04T21:49:14.924Z",
+        "2026-12-04T21:52:34.099Z"
+      ]
+    }
   }
 }

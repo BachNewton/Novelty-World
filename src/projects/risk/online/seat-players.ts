@@ -11,6 +11,7 @@ import { ruleV7_1Bot } from "../bots/rule-v7.1";
 import { learnedV1Bot } from "../bots/learned-v1";
 import { learnedV2Bot } from "../bots/learned-v2";
 import { learnedV3_1Bot } from "../bots/learned-v3.1";
+import { learnedV4Bot } from "../bots/learned-v4";
 import type { BotId } from "./seat-roster";
 
 // The code that plays each seatable bot, apart from the roster of their names (`seat-roster.ts`).
@@ -29,6 +30,7 @@ export const SEAT_PLAYERS: Record<BotId, Bot> = {
   "learned-v1": learnedV1Bot,
   "learned-v2": learnedV2Bot,
   "learned-v3.1": learnedV3_1Bot,
+  "learned-v4": learnedV4Bot,
   "gd-defensive": gdDefensiveBot,
   "gd-continental": gdContinentalBot,
   "gd-aggressive": gdAggressiveBot,

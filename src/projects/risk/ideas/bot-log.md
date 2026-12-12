@@ -1698,3 +1698,8 @@ learned-v3.1 (`bots/learned-v3.1/`) is the same network and weights, d4-500, wit
 
 - **In the harness**, the seat in WebAssembly against the real learned-v3.1 at 5 players (the train-seed gauntlet's first four rounds and the holdout gauntlet's first): alone 60 of 199 (30.2%), in numbers 207 of 244 (84.8%); against rule-v7.1, alone 48 of 66, in numbers 129 of 130. The native seat against the real learned-v3.1 there (a ladder's first round): alone 119 of 314 (37.9%), in numbers 277 of 319 (86.8%). Every 5-player game together: alone 566 of 1,521 (37.2%), in numbers 658 of 762 (86.4%).
 - **The seat check** (`eval/native/seat-check-cli.ts`): a whole game with learned-v4 in WebAssembly and again with the native build, 559 of its decisions, the same game.
+
+## learned-v4 seated: the search at two rollouts, provisional 2056 (2026-12-12)
+
+learned-v4 (`bots/learned-v4/`, `ideas/lookahead-v1.md`) is seated on the owner's ruling: a seat's step alone among four learned-v3.1, about half of one in numbers, and games that end sooner. At 5 players a table of five learned-v3.1 takes 392 player-turns on 150 games in the crate, and a table of five learned-v4 176 on 24; alone among four greedy learned-v3.1 wins 99 of 100 in 52 turns. Its provisional Elo is 2055.8 (standard error 21.4), 88 above learned-v3.1's 1967.3, from its two 5-player gauntlets, each read from its kept games at a fixed number a pairing: on holdout seeds 25 a pairing (+62, standard error 52, the field learned-v3.1 and rule-v7.1), on train seeds 170 against learned-v3.1 (+85, standard error 24). It is first of the seatable bots, so the lobby's default. The seatable ladder has not played it.
+
