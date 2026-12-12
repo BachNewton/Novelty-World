@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { IDEAS } from "@/projects/finland-catalogue/ideas";
 import { TOPICS } from "@/projects/finland-catalogue/topics";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 
 // Microsoft's "Edge Read Aloud" TTS endpoint — same neural voices as Azure
 // Cognitive Services, no API key required (the trustedClientToken is
@@ -28,6 +29,7 @@ function escapeXml(text: string): string {
 }
 
 export async function GET(request: Request): Promise<Response> {
+  meterServerCpu("/api/finland-tts");
   const url = new URL(request.url);
   const kind = url.searchParams.get("kind");
   const slug = url.searchParams.get("slug");

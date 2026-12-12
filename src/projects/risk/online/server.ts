@@ -1,6 +1,8 @@
 import type { PlayerProfile } from "@/shared/lib/profile";
-import type { Answer, RiskEngine } from "../contract";
-import { isBotId, seatable } from "./seat-bots";
+import { processCpuMs } from "@/shared/lib/server-cpu/instance-meter";
+import type { BotInput } from "../bots/bot";
+import type { Answer, Move, RiskEngine } from "../contract";
+import { isBotId, seatable, type BotId } from "./seat-bots";
 import { SEAT_PLAYERS } from "./seat-players";
 import { botInput, extendHistory, replayHistory, type History } from "./drive-input";
 import { applyAnswer, newOnlineGame, pendingSeat, STALE_DECISION, tookAnswer } from "./game";
@@ -101,15 +103,30 @@ export function answerStep(engine: RiskEngine, row: GameRow, answer: Answer): St
   return changed(row, { game: result.game, status }, { ...answer, controller: controllerOf(row, answer.seat) });
 }
 
+/** What a bot's decisions cost: CPU time in milliseconds, over how many decisions. */
+export interface BotCpu {
+  cpuMs: number;
+  decisions: number;
+}
+
+/** What one drive's bots cost, by bot. */
+export type BotCpuUse = ReadonlyMap<BotId, BotCpu>;
+
 export interface ServerDeps {
   engine: RiskEngine;
   store: RowStore;
+  /** Takes what a drive's bots cost, for the site's CPU meter (`src/shared/lib/server-cpu/`),
+   *  where each bot is a share of this route's CPU. It only takes: nothing in play reads it. */
+  noteBotCpu: (use: BotCpuUse) => void;
   /** A fresh row id: the table's key in the database and the open lobby, never shown. */
   newId: () => string;
   /** A fresh game seed. */
   newSeed: () => string;
   /** The time in milliseconds, for a drive's own budget; the clock's when left out. */
   now?: () => number;
+  /** The CPU time this process has used so far, in milliseconds, read either side of a bot's
+   *  decision; the process's own when left out. */
+  cpu?: () => number;
 }
 
 /** The seat a person takes, with the Elo their device brought. */
@@ -217,9 +234,34 @@ export const DRIVE_MS = 150_000;
  * A bot's illegal move is a bug in the bot, and the drive fails loudly on it:
  * a bot is deterministic, so asking it again gives the same move, and playing
  * another bot's move instead would hide the bug behind a game that plays on.
+ *
+ * What its bots' decisions cost in CPU is noted once, as the drive ends,
+ * however it ends.
  */
-export async function drive(deps: Pick<ServerDeps, "engine" | "store" | "now">, id: string): Promise<"done" | "more"> {
-  const { engine, store, now = Date.now } = deps;
+export async function drive(deps: Pick<ServerDeps, "engine" | "store" | "noteBotCpu" | "now" | "cpu">, id: string): Promise<"done" | "more"> {
+  const used = new Map<BotId, BotCpu>();
+  try {
+    return await playBots(deps, id, used);
+  } finally {
+    if (used.size > 0) deps.noteBotCpu(used);
+  }
+}
+
+/** Asks a bot its move, adding what the call cost to `used`, a call that throws included. A
+ *  bot answers in one synchronous call, so the process's CPU either side of it is that
+ *  decision's. */
+function ask(bot: BotId, input: BotInput, cpu: () => number, used: Map<BotId, BotCpu>): Move {
+  const before = cpu();
+  try {
+    return SEAT_PLAYERS[bot](input);
+  } finally {
+    const held = used.get(bot) ?? { cpuMs: 0, decisions: 0 };
+    used.set(bot, { cpuMs: held.cpuMs + cpu() - before, decisions: held.decisions + 1 });
+  }
+}
+
+async function playBots(deps: Pick<ServerDeps, "engine" | "store" | "now" | "cpu">, id: string, used: Map<BotId, BotCpu>): Promise<"done" | "more"> {
+  const { engine, store, now = Date.now, cpu = processCpuMs } = deps;
   const started = now();
   let history: History | null = null;
   for (let made = 0; made < DRIVE_DECISIONS; made++) {
@@ -234,7 +276,7 @@ export async function drive(deps: Pick<ServerDeps, "engine" | "store" | "now">, 
     history = (history && extendHistory(history, game)) ?? replayHistory(engine, game, await store.moves(id));
     const humans = row.seats.map((c) => c.kind === "human");
     const input = botInput(engine, game, history, humans, seat, `${id}/${game.decision.toString()}`);
-    const answer: Answer = { decision: game.decision, seat, move: SEAT_PLAYERS[seatable(controller.bot)](input) };
+    const answer: Answer = { decision: game.decision, seat, move: ask(seatable(controller.bot), input, cpu, used) };
     const tried = applyAnswer(engine, game, answer);
     if (!tried.ok) {
       throw new Error(`Risk game ${id}: bot "${controller.bot}" at seat ${seat.toString()} made an illegal move at decision ${game.decision.toString()} (${tried.reason}): ${JSON.stringify(answer.move)}`);

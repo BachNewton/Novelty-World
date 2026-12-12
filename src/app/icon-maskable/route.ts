@@ -1,4 +1,5 @@
 import { starSvgMarkup } from "@/shared/lib/stars";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 
 const WAVES = `
   <path d="M0 340 Q64 310 128 340 Q192 370 256 340 Q320 310 384 340 Q448 370 512 340 L512 512 L0 512 Z" fill="#0a5e60" opacity="0.6"/>
@@ -8,6 +9,7 @@ const WAVES = `
 `;
 
 export function GET() {
+  meterServerCpu("/icon-maskable");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#0a0a0a"/>
   ${starSvgMarkup(120, 210, 38, "#FF2D95")}

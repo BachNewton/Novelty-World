@@ -3,6 +3,7 @@ import { Socket } from "node:net";
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/shared/lib/supabase/server-admin";
 import { planCheck, type SpotWindow } from "@/projects/spot-access/logic";
+import { meterServerCpu } from "@/shared/lib/server-cpu/report";
 
 const TABLE = "spot_windows";
 const TIMEOUT_MS = 5000;
@@ -45,6 +46,7 @@ function settings() {
 
 /** One availability check, called every minute by pg_cron (supabase/spot-access.sql). */
 export async function POST(request: NextRequest) {
+  meterServerCpu("/api/spot-access/check");
   const { host, port, secret } = settings();
   if (!sameSecret(request.headers.get("x-spot-secret") ?? "", secret)) {
     return NextResponse.json({ error: "Not allowed" }, { status: 401 });

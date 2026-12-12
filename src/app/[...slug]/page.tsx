@@ -92,6 +92,9 @@ const PROJECT_COMPONENTS: Partial<Record<string, React.ComponentType>> = {
   "spot-access": dynamic(() =>
     import("@/projects/spot-access").then((m) => ({ default: m.SpotAccess })),
   ),
+  "server-cpu": dynamic(() =>
+    import("@/projects/server-cpu").then((m) => ({ default: m.ServerCpu })),
+  ),
 };
 
 interface Props {
