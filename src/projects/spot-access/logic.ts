@@ -9,9 +9,9 @@ export interface SpotWindow {
 }
 
 /** The longest time between two checks that still counts as one unbroken
- *  record. The cron checks every minute, so this lets one check go missing;
+ *  record. The cron checks every ten minutes, so this lets one check go missing;
  *  any longer and the time between is unknown, never assumed. */
-export const MAX_GAP_MS = 150_000;
+export const MAX_GAP_MS = 25 * 60_000;
 
 export interface CheckWrite {
   /** Moves an existing window's end, only if its end is still `expectedEndedAt`

@@ -1,5 +1,5 @@
 -- Spot Access: when a friend's GPU machine takes SSH connections, recorded as
--- windows of one state each. Every minute pg_cron has pg_net call the check
+-- windows of one state each. Every ten minutes pg_cron has pg_net call the check
 -- route (src/app/api/spot-access/check/route.ts), which tests whether the
 -- machine's SSH port opens and writes the result here. Idempotent: safe to
 -- re-run.
@@ -53,7 +53,7 @@ end $$;
 -- Scheduling a job under a name it already has replaces it.
 select cron.schedule(
   'spot-access-check',
-  '* * * * *',
+  '*/10 * * * *',
   $job$
     select net.http_post(
       url := config.url,

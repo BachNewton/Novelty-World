@@ -44,7 +44,7 @@ function settings() {
   return { host, port, secret };
 }
 
-/** One availability check, called every minute by pg_cron (supabase/spot-access.sql). */
+/** One availability check, called every ten minutes by pg_cron (supabase/spot-access.sql). */
 export async function POST(request: NextRequest) {
   meterServerCpu("/api/spot-access/check");
   const { host, port, secret } = settings();
