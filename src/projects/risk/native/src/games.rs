@@ -48,6 +48,12 @@ struct Outcome {
     winner: Option<u8>,
     turns: u32,
     seats: Vec<Timing>,
+    /// The turn on which only two seats were left, and the turn on which a seat first held two
+    /// thirds of the territories: how long a game takes to close is read from them.
+    #[serde(default)]
+    duel: Option<u32>,
+    #[serde(default)]
+    lead: Option<u32>,
 }
 
 /// One machine's share of a run.
@@ -255,12 +261,20 @@ fn play(game: usize, spec: &Spec, max_turns: u32) -> Played {
         .collect();
     let mut seats: Vec<Timing> = spec.labels.iter().map(|_| Timing::default()).collect();
     let mut last_turn = vec![0u32; spec.labels.len()];
+    let (mut duel, mut lead) = (None, None);
     let result = drive(
         &spec.seed,
         spec.labels.len(),
         max_turns,
         |_, input| {
             let seat = input.seat as usize;
+            let owned = &input.view.owned;
+            if duel.is_none() && owned.iter().filter(|&&m| m != 0).count() <= 2 {
+                duel = Some(input.view.turn);
+            }
+            if lead.is_none() && owned.iter().any(|m| m.count_ones() >= 28) {
+                lead = Some(input.view.turn);
+            }
             if input.view.turn != last_turn[seat] {
                 last_turn[seat] = input.view.turn;
                 seats[seat].turns += 1;
@@ -285,6 +299,8 @@ fn play(game: usize, spec: &Spec, max_turns: u32) -> Played {
                 winner: record.winner,
                 turns: record.turns,
                 seats,
+                duel,
+                lead,
             })
             .map_err(|e| format!("{}: {e}", spec.seed)),
     }
