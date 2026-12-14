@@ -158,13 +158,6 @@ const eslintConfig = defineConfig([
     },
   },
   {
-    // Tools that read only the repo's own story folders, and the novel build, which writes where it's told.
-    files: ["src/projects/stories/novel/*.ts", "src/projects/stories/tools/*.ts"],
-    rules: {
-      "security/detect-non-literal-fs-filename": "off",
-    },
-  },
-  {
     files: ["**/*.mjs", "public/**/*.js"],
     languageOptions: {
       parserOptions: { project: false },

@@ -21,7 +21,7 @@ The owner hands over a folder of chapter audio, optional chapter images and an o
 
 ## Performing stories
 
-`production/` is where the owner's stories (written in the Stories project, `src/projects/stories/`) are performed by AI voices and become books here: voice casting, text-to-speech renders and the files the upload tool takes. Its `CLAUDE.md` covers how.
+`production/` is where the owner's stories (written in their writing repository, `~/hobby/writing`) are performed by AI voices and become books here: voice casting, text-to-speech renders and the files the upload tool takes. Its `CLAUDE.md` covers how.
 
 ## Layout
 
